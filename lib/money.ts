@@ -24,9 +24,14 @@ export function centavosToNumber(centavos: bigint | number): number {
 
 /**
  * Formatea centavos como un monto en pesos argentinos: "$ 1.234,56".
- * Los negativos se muestran como "-$ 1.234,56".
+ * Los negativos se muestran como "-$ 1.234,56". Con `sinCentavosCeros`, un
+ * monto en pesos exactos omite la coma ("$ 1.234" en vez de "$ 1.234,00");
+ * si tiene centavos se muestran igual.
  */
-export function formatCentavos(centavos: bigint | number): string {
+export function formatCentavos(
+  centavos: bigint | number,
+  opciones?: { sinCentavosCeros?: boolean },
+): string {
   const asBigInt =
     typeof centavos === "bigint" ? centavos : BigInt(Math.round(centavos));
 
@@ -44,6 +49,7 @@ export function formatCentavos(centavos: bigint | number): string {
   const centsStr = cents.toString().padStart(2, "0");
 
   const sign = negative && abs !== zero ? "-" : "";
+  if (opciones?.sinCentavosCeros && cents === zero) return `${sign}$ ${grouped}`;
   return `${sign}$ ${grouped},${centsStr}`;
 }
 

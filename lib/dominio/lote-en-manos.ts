@@ -9,8 +9,10 @@ import { stockPorEntrega, type EntregaItemFifo, type VentaFifo } from "@/lib/dom
  * que `v_stock_revendedor.en_poder` para ese producto (salvo stock
  * negativo por datos inconsistentes, que acá no se muestra).
  *
- * Entregas viejas sin `lote_id` quedan con `loteId: null`: no aparecen en
- * ningún lote.
+ * Entregas viejas sin `lote_id` sí devuelven filas, con `loteId: null`: no
+ * pertenecen a ningún lote y quien las muestre decide dónde ponerlas (la
+ * tabla "Botellas vendidas por lote" las suma a "Anteriores";
+ * `totalEnManosPorLoteProducto` y `enManosDeLote` las saltean).
  */
 
 export interface EntregaItemVendedor extends EntregaItemFifo {

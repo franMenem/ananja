@@ -9,7 +9,9 @@ import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
 import { agruparValorStockPorVendedor } from "@/lib/dominio/calculos";
 import { ordenarPorDeuda, resumenEquipo, textoBotellas, type FilaRevendedor } from "@/lib/dominio/personas";
 import { sumarPendientesPorVendedor } from "@/lib/data/pagos-revendedor";
-import { cargarBotellasAdeudadas } from "@/lib/data/botellas-adeudadas";
+import { cargarBotellasAdeudadas, datosParaTablaPorLote, leerDatosBotellas } from "@/lib/data/botellas-adeudadas";
+import { tablaPorLote } from "@/lib/dominio/botellas-por-lote";
+import { TablaBotellasPorLote } from "@/components/personas/tabla-botellas-por-lote";
 import {
   listarAdminsActivos,
   listarAdminsConEspacio,
@@ -23,7 +25,7 @@ import {
   type ResumenRevendedorRow,
   type VendedorRow,
 } from "@/lib/data/revendedores";
-import { formatFechaHora } from "@/lib/fechas";
+import { formatFechaHora, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 import { LinkBoton } from "@/components/ui/link-boton";
@@ -64,6 +66,10 @@ type Vendedor = VendedorRow;
 export default async function RevendedoresPage() {
   const supabase = await createClient();
 
+  // Una sola lectura para "Botellas adeudadas" y la tabla por lote. Cada uno
+  // la atrapa por separado: si falla, solo su bloque avisa.
+  const lecturaBotellas = leerDatosBotellas(supabase, { tipo: "todo" });
+
   const [
     { data: pendientes },
     { data: revendedoresRol },
@@ -95,7 +101,7 @@ export default async function RevendedoresPage() {
     listarValorStockRevendedorTodos(supabase),
     // "Se le deben a Ananja N botellas": si falla, el bloque dice "No se
     // pudo calcular." y el resto del listado se ve igual.
-    cargarBotellasAdeudadas(supabase, { tipo: "todo" }).catch((error) => {
+    cargarBotellasAdeudadas(supabase, { tipo: "todo" }, lecturaBotellas).catch((error) => {
       console.error("cargarBotellasAdeudadas", error);
       return null;
     }),
@@ -158,6 +164,21 @@ export default async function RevendedoresPage() {
     ...(coordinadores ?? []).map((c) => filaDe(c, "coordinadora")),
   ]);
   const totales = resumenEquipo(filas);
+  const tablaLotes = await lecturaBotellas
+    .then((datos) => {
+      const { enManos, ventas, lotes } = datosParaTablaPorLote(datos);
+      return tablaPorLote(
+        filas.map((f) => ({ id: f.id, nombre: f.nombre })),
+        enManos,
+        ventas,
+        lotes,
+        hoyISO(),
+      );
+    })
+    .catch((error) => {
+      console.error("tablaPorLote", error);
+      return null;
+    });
   const cantidadEquipo = (admins ?? []).length + (pendientes ?? []).length;
 
   return (
@@ -188,6 +209,8 @@ export default async function RevendedoresPage() {
       )}
 
       <ListaRevendedores filas={filas} />
+
+      <TablaBotellasPorLote tabla={tablaLotes} />
 
       <BotellasAdeudadas resumen={botellas} variante="equipo" mostrarPorPersona />
 

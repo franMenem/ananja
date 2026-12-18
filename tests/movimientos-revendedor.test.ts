@@ -5,9 +5,11 @@ import {
   fusionarMovimientos,
   LIMITE_MOVIMIENTOS_VISIBLES,
   primerGrupoSinPrecio,
+  sufijoLotesDeVenta,
   ventasComoMovimientos,
   type MovimientoEntrega,
   type MovimientoVenta,
+  type VentaParaMovimiento,
 } from "@/lib/dominio/movimientos-revendedor";
 
 function entrega(fecha: string, createdAt: string, id = `e-${fecha}`): MovimientoEntrega {
@@ -30,6 +32,8 @@ function venta(
     tipo: "venta",
     id: `v-${fecha}-${createdAt}`,
     grupoId: `g-${fecha}-${createdAt}`,
+    primeroDelGrupo: true,
+    lotes: [{ loteId: null, cantidad: 1 }],
     fecha,
     createdAt,
     productoId: "p1",
@@ -290,5 +294,83 @@ describe("ventasComoMovimientos", () => {
     ]);
     expect(m.cargadaPorAdmin).toBe(true);
     expect(m.precioVentaCentavos).toBeNull();
+  });
+
+  const fila = (o: Partial<VentaParaMovimiento> & { id: string }): VentaParaMovimiento => ({
+    grupo_id: "g1",
+    fecha: "2026-09-14",
+    created_at: "2026-09-14T10:00:00Z",
+    producto_id: "p1",
+    cantidad: 1,
+    precio_venta_centavos: 27_000,
+    medio_pago: null,
+    registrada_por: null,
+    ...o,
+  });
+
+  it("grupo con dos lotes del mismo producto: un movimiento, cantidad sumada y desglose", () => {
+    const [m, ...resto] = ventasComoMovimientos([
+      fila({ id: "v1", cantidad: 3, lote_id: "L1" }),
+      fila({ id: "v2", cantidad: 2, lote_id: "L2" }),
+      fila({ id: "v3", cantidad: 1, lote_id: "L1" }),
+    ]);
+    expect(resto).toHaveLength(0);
+    expect(m.cantidad).toBe(6);
+    expect(m.lotes).toEqual([
+      { loteId: "L1", cantidad: 4 },
+      { loteId: "L2", cantidad: 2 },
+    ]);
+    expect(m.primeroDelGrupo).toBe(true);
+  });
+
+  it("el lote sale de la venta o, si no tiene, del ítem de entrega; sin ninguno es null", () => {
+    const [m] = ventasComoMovimientos(
+      [
+        fila({ id: "v1", cantidad: 1, lote_id: "L1" }),
+        fila({ id: "v2", cantidad: 2, lote_id: null, entrega_item_id: "ei1" }),
+        fila({ id: "v3", cantidad: 4, lote_id: null, entrega_item_id: null }),
+      ],
+      new Map([["ei1", "L9"]]),
+    );
+    expect(m.lotes).toEqual([
+      { loteId: "L1", cantidad: 1 },
+      { loteId: "L9", cantidad: 2 },
+      { loteId: null, cantidad: 4 },
+    ]);
+  });
+
+  it("grupo con dos productos: dos movimientos, solo el de menor producto_id es el primero", () => {
+    const movs = ventasComoMovimientos([
+      fila({ id: "v1", producto_id: "p2", cantidad: 1 }),
+      fila({ id: "v2", producto_id: "p1", cantidad: 2 }),
+    ]);
+    expect(movs.map((m) => [m.productoId, m.cantidad, m.primeroDelGrupo])).toEqual([
+      ["p1", 2, true],
+      ["p2", 1, false],
+    ]);
+    // Misma fecha y hora para todo el grupo: al fusionar, el primero sigue primero.
+    expect(movs[0].fecha).toBe(movs[1].fecha);
+    expect(movs[0].createdAt).toBe(movs[1].createdAt);
+    expect(fusionarMovimientos([], movs).map((m) => (m as MovimientoVenta).productoId)).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("sufijoLotesDeVenta", () => {
+  const rotular = (id: string) => `Pedido ${id}`;
+  it("cubre los casos del plan", () => {
+    expect(sufijoLotesDeVenta([{ loteId: "A", cantidad: 1 }], rotular)).toBe("Pedido A");
+    expect(sufijoLotesDeVenta([{ loteId: null, cantidad: 1 }], rotular)).toBe("sin pedido");
+    expect(
+      sufijoLotesDeVenta([{ loteId: "A", cantidad: 1 }, { loteId: "B", cantidad: 1 }], rotular),
+    ).toBe("2 pedidos");
+    expect(
+      sufijoLotesDeVenta([{ loteId: "A", cantidad: 1 }, { loteId: null, cantidad: 1 }], rotular),
+    ).toBe("Pedido A + sin pedido");
+    expect(
+      sufijoLotesDeVenta(
+        [{ loteId: "A", cantidad: 1 }, { loteId: "B", cantidad: 1 }, { loteId: null, cantidad: 1 }],
+        rotular,
+      ),
+    ).toBe("2 pedidos + sin pedido");
   });
 });

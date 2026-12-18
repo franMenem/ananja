@@ -30,7 +30,8 @@ import {
   type ResumenBotellas,
   type VentaBotellas,
 } from "@/lib/dominio/botellas-adeudadas";
-import type { EntregaItemVendedor, VentaVendedor } from "@/lib/dominio/lote-en-manos";
+import type { VentaConLoteYFecha } from "@/lib/dominio/botellas-por-lote";
+import type { EnManosFila, EntregaItemVendedor, VentaVendedor } from "@/lib/dominio/lote-en-manos";
 import { stockRevendedorasPorLote } from "@/lib/dominio/lote-en-manos";
 import type { RendicionConParteAnanja } from "@/lib/dominio/plata-por-lote";
 import { leerTodasLasPaginas } from "@/lib/paginado";
@@ -81,11 +82,52 @@ async function leer<T>(ids: string[] | null, que: string, consulta: Consulta<T>)
   return partes.flat();
 }
 
+type Tabla<T extends keyof Database["public"]["Tables"]> = Database["public"]["Tables"][T]["Row"];
+
 /**
- * Botellas que se le deben a Ananja, abiertas por estado, producto, lote y
- * persona, para el `alcance` pedido. Lanza si falla cualquier lectura.
+ * Todo lo que se lee de la base para un alcance: catálogos, ventas (con
+ * `fecha` y ordenadas por `(fecha, created_at, id)`, porque `calcularSinPagar`
+ * depende de ese orden), rendiciones, entregas, ítems con sus costos y lo de
+ * la plata de las coordinadoras. Es el único juego de consultas: lo usan
+ * `cargarBotellasAdeudadas` y la tabla "Botellas vendidas por lote"
+ * (`datosParaTablaPorLote`) en la página de /revendedores, así no se lee dos
+ * veces lo mismo.
  */
-export async function cargarBotellasAdeudadas(supabase: Supa, alcance: AlcanceBotellas): Promise<ResumenBotellas> {
+export interface DatosBotellas {
+  alcance: AlcanceBotellas;
+  productos: ProductoRef[];
+  vendedores: Pick<Tabla<"vendedores">, "id" | "nombre" | "rol">[];
+  lotes: Pick<Tabla<"lotes_produccion">, "id" | "fecha">[];
+  /** `null` = todas las revendedoras. */
+  idsAB: string[] | null;
+  coordinadoraIds: string[];
+  ventasDb: Pick<
+    Tabla<"ventas_revendedor">,
+    "id" | "vendedor_id" | "producto_id" | "cantidad" | "precio_costo_centavos" | "lote_id" | "entrega_item_id" | "fecha"
+  >[];
+  rendicionesDb: Pick<Tabla<"rendiciones">, "id" | "vendedor_id" | "tenedor_id" | "monto_centavos" | "via">[];
+  entregasDb: Pick<Tabla<"entregas_revendedor">, "id" | "vendedor_id" | "tipo" | "fecha" | "created_at">[];
+  partesDb: { rendicion_id: string | null; monto_ananja_centavos: number | null }[];
+  depositosDb: { tenedor_id: string; monto_centavos: number }[];
+  totalesDb: { tenedor_id: string | null; total_centavos: number | null }[];
+  itemsDb: (Pick<
+    Tabla<"entrega_items">,
+    | "id"
+    | "entrega_id"
+    | "producto_id"
+    | "lote_id"
+    | "cantidad"
+    | "costo_ananja_unitario_centavos"
+    | "precio_sugerido_centavos"
+  > & { costo_lote_unitario_centavos: number | null })[];
+}
+
+/**
+ * Lee de la base todo lo que necesita `alcance`. Lanza si falla cualquier
+ * lectura. Para el alcance `todo`, una misma lectura se puede compartir entre
+ * `cargarBotellasAdeudadas` y `datosParaTablaPorLote` (ver `DatosBotellas`).
+ */
+export async function leerDatosBotellas(supabase: Supa, alcance: AlcanceBotellas): Promise<DatosBotellas> {
   // 1) Catálogos chicos (productos, personas, lotes) y, para una coordinadora,
   //    las revendedoras cuyas rendiciones recibió (su C las necesita aunque ya
   //    no las tenga a cargo).
@@ -134,43 +176,36 @@ export async function cargarBotellasAdeudadas(supabase: Supa, alcance: AlcanceBo
     coordinadoraIds = [];
   }
 
-  const nombres = new Map(vendedores.map((v) => [v.id, v.nombre]));
-  const armar = (filas: FilaBotellas[], sinBotella: { coordinadoraId: string; centavos: number }[]) =>
-    armarResumenBotellas({
-      filas,
-      sinBotella,
-      productos,
-      nombres,
-      coordinadoraIds: new Set(coordinadoraIds),
-      lotes,
-    });
-  if (idsVentas !== null && idsVentas.length === 0 && coordinadoraIds.length === 0) return armar([], []);
+  const base = { alcance, productos, vendedores, lotes, idsAB, coordinadoraIds };
+  if (idsVentas !== null && idsVentas.length === 0 && coordinadoraIds.length === 0) {
+    return { ...base, ventasDb: [], rendicionesDb: [], entregasDb: [], partesDb: [], depositosDb: [], totalesDb: [], itemsDb: [] };
+  }
 
   // 3) Ventas, rendiciones, entregas y lo de la plata de las coordinadoras.
   const [ventasDb, rendicionesDb, entregasDb, partesDb, depositosDb, totalesDb] = await Promise.all([
     leer(idsVentas, "ventas", (ids, desde, hasta) => {
-      const base = supabase
+      const consulta = supabase
         .from("ventas_revendedor")
-        .select("id, vendedor_id, producto_id, cantidad, precio_costo_centavos, lote_id, entrega_item_id");
-      return (ids ? base.in("vendedor_id", ids) : base)
+        .select("id, vendedor_id, producto_id, cantidad, precio_costo_centavos, lote_id, entrega_item_id, fecha");
+      return (ids ? consulta.in("vendedor_id", ids) : consulta)
         .order("fecha")
         .order("created_at")
         .order("id")
         .range(desde, hasta);
     }),
     leer(idsVentas, "rendiciones", (ids, desde, hasta) => {
-      const base = supabase.from("rendiciones").select("id, vendedor_id, tenedor_id, monto_centavos, via");
-      return (ids ? base.in("vendedor_id", ids) : base).order("created_at").order("id").range(desde, hasta);
+      const consulta = supabase.from("rendiciones").select("id, vendedor_id, tenedor_id, monto_centavos, via");
+      return (ids ? consulta.in("vendedor_id", ids) : consulta).order("created_at").order("id").range(desde, hasta);
     }),
     leer(idsVentas, "entregas", (ids, desde, hasta) => {
-      const base = supabase.from("entregas_revendedor").select("id, vendedor_id, tipo, fecha, created_at");
-      return (ids ? base.in("vendedor_id", ids) : base).order("id").range(desde, hasta);
+      const consulta = supabase.from("entregas_revendedor").select("id, vendedor_id, tipo, fecha, created_at");
+      return (ids ? consulta.in("vendedor_id", ids) : consulta).order("id").range(desde, hasta);
     }),
     coordinadoraIds.length === 0
       ? Promise.resolve([] as { rendicion_id: string | null; monto_ananja_centavos: number | null }[])
       : leer(idsVentas, "v_rendiciones_ananja", (ids, desde, hasta) => {
-          const base = supabase.from("v_rendiciones_ananja").select("rendicion_id, monto_ananja_centavos");
-          return (ids ? base.in("vendedor_id", ids) : base).order("rendicion_id").range(desde, hasta);
+          const consulta = supabase.from("v_rendiciones_ananja").select("rendicion_id, monto_ananja_centavos");
+          return (ids ? consulta.in("vendedor_id", ids) : consulta).order("rendicion_id").range(desde, hasta);
         }),
     coordinadoraIds.length === 0
       ? Promise.resolve([] as { tenedor_id: string; monto_centavos: number }[])
@@ -222,11 +257,13 @@ export async function cargarBotellasAdeudadas(supabase: Supa, alcance: AlcanceBo
     ...i,
     costo_lote_unitario_centavos: costoPorItem.get(i.id)?.costo_lote_unitario_centavos ?? null,
   }));
-  const itemPorId = new Map(itemsDb.map((i) => [i.id, i]));
-  const entregaPorId = new Map(entregasDb.map((e) => [e.id, e]));
+  return { ...base, ventasDb, rendicionesDb, entregasDb, partesDb, depositosDb, totalesDb, itemsDb };
+}
 
-  // A. En poder.
-  const itemsFifo: EntregaItemVendedor[] = itemsDb.flatMap((i) => {
+/** Ítems de entrega y ventas con la forma que usa el reparto FIFO del stock en poder. */
+function paraStock(datos: DatosBotellas): { items: EntregaItemVendedor[]; ventas: VentaVendedor[] } {
+  const entregaPorId = new Map(datos.entregasDb.map((e) => [e.id, e]));
+  const items = datos.itemsDb.flatMap((i): EntregaItemVendedor[] => {
     const entrega = entregaPorId.get(i.entrega_id);
     if (!entrega) return [];
     return [
@@ -245,12 +282,75 @@ export async function cargarBotellasAdeudadas(supabase: Supa, alcance: AlcanceBo
       },
     ];
   });
-  const ventasStock: VentaVendedor[] = ventasDb.map((v) => ({
-    vendedorId: v.vendedor_id,
-    productoId: v.producto_id,
-    cantidad: v.cantidad,
-    entregaItemId: v.entrega_item_id,
-  }));
+  const ventas = datos.ventasDb.map(
+    (v): VentaVendedor => ({
+      vendedorId: v.vendedor_id,
+      productoId: v.producto_id,
+      cantidad: v.cantidad,
+      entregaItemId: v.entrega_item_id,
+    }),
+  );
+  return { items, ventas };
+}
+
+/**
+ * Lo que necesita `tablaPorLote` (lib/dominio/botellas-por-lote.ts), sacado
+ * de la lectura compartida: stock en poder por lote, ventas con su lote
+ * (`venta.lote_id ?? item.lote_id ?? null`, la misma regla que `ventas_base`
+ * de la vista, 0061) y las fechas de los lotes. No hace ninguna lectura más.
+ */
+export function datosParaTablaPorLote(datos: DatosBotellas): {
+  enManos: EnManosFila[];
+  ventas: VentaConLoteYFecha[];
+  lotes: { id: string; fecha: string }[];
+} {
+  const { items, ventas: ventasStock } = paraStock(datos);
+  const itemPorId = new Map(datos.itemsDb.map((i) => [i.id, i]));
+  return {
+    enManos: stockRevendedorasPorLote(items, ventasStock),
+    ventas: datos.ventasDb.map((v) => ({
+      vendedorId: v.vendedor_id,
+      cantidad: v.cantidad,
+      fecha: v.fecha,
+      loteId: v.lote_id ?? (v.entrega_item_id ? itemPorId.get(v.entrega_item_id)?.lote_id : null) ?? null,
+    })),
+    lotes: datos.lotes.map((l) => ({ id: l.id, fecha: l.fecha })),
+  };
+}
+
+/**
+ * Botellas que se le deben a Ananja, abiertas por estado, producto, lote y
+ * persona, para el `alcance` pedido. Lanza si falla cualquier lectura.
+ *
+ * `datos` (opcional, solo para el alcance `todo`): la lectura ya hecha (o su
+ * promesa) por `leerDatosBotellas(supabase, { tipo: "todo" })`, para no leer
+ * dos veces lo mismo. Sin ella, esta función lee sola.
+ */
+export async function cargarBotellasAdeudadas(
+  supabase: Supa,
+  alcance: AlcanceBotellas,
+  datos?: DatosBotellas | Promise<DatosBotellas>,
+): Promise<ResumenBotellas> {
+  if (datos && alcance.tipo !== "todo") {
+    throw new Error("cargarBotellasAdeudadas: la lectura compartida solo sirve para el alcance todo");
+  }
+  const d = datos ? await datos : await leerDatosBotellas(supabase, alcance);
+  const { productos, vendedores, lotes, idsAB, coordinadoraIds, ventasDb, rendicionesDb, partesDb, depositosDb, totalesDb, itemsDb } = d;
+
+  const nombres = new Map(vendedores.map((v) => [v.id, v.nombre]));
+  const armar = (filas: FilaBotellas[], sinBotella: { coordinadoraId: string; centavos: number }[]) =>
+    armarResumenBotellas({
+      filas,
+      sinBotella,
+      productos,
+      nombres,
+      coordinadoraIds: new Set(coordinadoraIds),
+      lotes,
+    });
+  const itemPorId = new Map(itemsDb.map((i) => [i.id, i]));
+
+  // A. En poder.
+  const { items: itemsFifo, ventas: ventasStock } = paraStock(d);
   const filasA = filasEnPoder(stockRevendedorasPorLote(itemsFifo, ventasStock));
 
   // B. Vendidas sin pagar. La misma cadena de costo y lote que `ventas_base` de la vista (0061).
@@ -286,8 +386,8 @@ export async function cargarBotellasAdeudadas(supabase: Supa, alcance: AlcanceBo
       montoAnanjaCentavos: parteAnanjaPorId.get(r.id) ?? 0,
     }));
   const depositosPorTenedor = new Map<string, number>();
-  for (const d of depositosDb) {
-    depositosPorTenedor.set(d.tenedor_id, (depositosPorTenedor.get(d.tenedor_id) ?? 0) + d.monto_centavos);
+  for (const dep of depositosDb) {
+    depositosPorTenedor.set(dep.tenedor_id, (depositosPorTenedor.get(dep.tenedor_id) ?? 0) + dep.monto_centavos);
   }
   const totalPorTenedor = new Map(totalesDb.map((t) => [t.tenedor_id, t.total_centavos ?? 0]));
   const sinPasar = calcularSinPasar({

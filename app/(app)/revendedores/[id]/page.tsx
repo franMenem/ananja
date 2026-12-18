@@ -237,10 +237,13 @@ export default async function RevendedorDetallePage({
     ]);
     // Fecha de los lotes de esas entregas, para rotular "Lote del D/M" en
     // el hilo de movimientos (depende de los ítems, así que va después).
-    const { data: lotes } = await listarFechasDeLotes(
-      supabase,
-      entregaItems.flatMap((i) => (i.lote_id ? [i.lote_id] : [])),
-    );
+    // También los lotes de las ventas (ventas viejas con `lote_id` propio).
+    const { data: lotes } = await listarFechasDeLotes(supabase, [
+      ...new Set([
+        ...entregaItems.flatMap((i) => (i.lote_id ? [i.lote_id] : [])),
+        ...ventas.flatMap((v) => (v.lote_id ? [v.lote_id] : [])),
+      ]),
+    ]);
     return {
       productos,
       precios,
@@ -376,7 +379,7 @@ export default async function RevendedorDetallePage({
   // vieja y quede fuera de lo que se ve de entrada.
   const movimientos = fusionarMovimientos(
     entregasComoMovimientos(entregas ?? [], entregaItems ?? [], fechaPorLote),
-    ventasComoMovimientos(ventas),
+    ventasComoMovimientos(ventas, new Map((entregaItems ?? []).map((i) => [i.id, i.lote_id]))),
     Number.POSITIVE_INFINITY,
   );
   const grupoSinPrecio = primerGrupoSinPrecio(movimientos);
@@ -456,6 +459,8 @@ export default async function RevendedorDetallePage({
         gruposConRendicion={(rendiciones ?? []).flatMap((r) => (r.venta_grupo_id ? [r.venta_grupo_id] : []))}
         items={lineaDeTiempo}
         nombrePorProducto={nombrePorProducto}
+        presentacionPorProducto={new Map((productos ?? []).map((p) => [p.id, p.presentacion_ml]))}
+        fechaPorLote={fechaPorLote}
         primerGrupoSinPrecio={grupoSinPrecio}
         eliminarRendicion={eliminarRendicion}
       />

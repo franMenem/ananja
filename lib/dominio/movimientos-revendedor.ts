@@ -43,10 +43,22 @@ export interface MovimientoEntrega {
   items: ItemMovimientoEntrega[];
 }
 
+/** De qué lote salieron `cantidad` botellas de una venta (`loteId` null = sin pedido). */
+export interface LoteDeVenta {
+  loteId: string | null;
+  cantidad: number;
+}
+
 export interface MovimientoVenta {
   tipo: "venta";
   id: string;
   grupoId: string;
+  /** Es el primer movimiento de su `grupoId` (el que lleva el ancla "sin
+   * precio", el formulario de precio y las acciones del grupo). Siempre
+   * `true` salvo que un mismo grupo tenga más de un producto. */
+  primeroDelGrupo: boolean;
+  /** Desglose por lote (una venta puede salir de más de uno por FIFO). */
+  lotes: LoteDeVenta[];
   fecha: string;
   createdAt: string;
   productoId: string;
@@ -119,28 +131,53 @@ export interface VentaParaMovimiento {
   precio_venta_centavos: number | null;
   medio_pago: MedioPago | null;
   registrada_por: string | null;
+  /** Lote copiado del ítem de entrega al vender (null en ventas viejas). */
+  lote_id?: string | null;
+  entrega_item_id?: string | null;
 }
 
 /**
- * `ventas_revendedor` (filas crudas) → un movimiento por venta. Una venta
- * que salió de dos entregas son dos filas con el mismo `grupo_id`
- * (0040_revendedores_pagos_precios.sql § 2): se suman en un solo
- * movimiento.
+ * `ventas_revendedor` (filas crudas, ya ordenadas) → un movimiento por venta
+ * y producto. Una venta que salió de dos entregas son dos filas con el mismo
+ * `grupo_id` (0040_revendedores_pagos_precios.sql § 2): se suman en un solo
+ * movimiento, con el desglose por lote en `lotes`. Con las RPC vigentes un
+ * grupo tiene un solo producto; por si algún día tiene más, se agrupa por
+ * `grupo_id + producto_id` y solo el primero del grupo es `primeroDelGrupo`.
+ *
+ * El lote de cada fila es `lote_id ?? lote del ítem de entrega`
+ * (`loteDeItem`: id de `entrega_items` → su `lote_id`), o null.
  */
-export function ventasComoMovimientos(ventas: VentaParaMovimiento[]): MovimientoVenta[] {
-  const porGrupo = new Map<string, MovimientoVenta>();
+export function ventasComoMovimientos(
+  ventas: VentaParaMovimiento[],
+  loteDeItem: ReadonlyMap<string, string | null> = new Map(),
+): MovimientoVenta[] {
+  // Fecha, hora e id del grupo = los de su primera fila: así todos los
+  // movimientos del grupo caen juntos al ordenar por fecha.
+  const primeraDelGrupo = new Map<string, VentaParaMovimiento>();
   for (const v of ventas) {
-    const existente = porGrupo.get(v.grupo_id);
+    if (!primeraDelGrupo.has(v.grupo_id)) primeraDelGrupo.set(v.grupo_id, v);
+  }
+  const porClave = new Map<string, MovimientoVenta>();
+  for (const v of ventas) {
+    const loteId = v.lote_id ?? (v.entrega_item_id ? (loteDeItem.get(v.entrega_item_id) ?? null) : null);
+    const clave = `${v.grupo_id}|${v.producto_id}`;
+    const existente = porClave.get(clave);
     if (existente) {
       existente.cantidad += v.cantidad;
+      const lote = existente.lotes.find((l) => l.loteId === loteId);
+      if (lote) lote.cantidad += v.cantidad;
+      else existente.lotes.push({ loteId, cantidad: v.cantidad });
       continue;
     }
-    porGrupo.set(v.grupo_id, {
+    const primera = primeraDelGrupo.get(v.grupo_id) ?? v;
+    porClave.set(clave, {
       tipo: "venta",
-      id: v.id,
+      id: primera.id,
       grupoId: v.grupo_id,
-      fecha: v.fecha,
-      createdAt: v.created_at,
+      primeroDelGrupo: false,
+      lotes: [{ loteId, cantidad: v.cantidad }],
+      fecha: primera.fecha,
+      createdAt: primera.created_at,
       productoId: v.producto_id,
       cantidad: v.cantidad,
       precioVentaCentavos: v.precio_venta_centavos,
@@ -148,7 +185,38 @@ export function ventasComoMovimientos(ventas: VentaParaMovimiento[]): Movimiento
       cargadaPorAdmin: v.registrada_por !== null,
     });
   }
-  return [...porGrupo.values()];
+  // Dentro de un grupo, por producto_id: el primero es también el primero
+  // que se ve al fusionar (el orden es estable a igual fecha y hora).
+  const salida: MovimientoVenta[] = [];
+  const porGrupo = new Map<string, MovimientoVenta[]>();
+  for (const m of porClave.values()) {
+    const lista = porGrupo.get(m.grupoId) ?? [];
+    lista.push(m);
+    porGrupo.set(m.grupoId, lista);
+  }
+  for (const lista of porGrupo.values()) {
+    lista.sort((a, b) => a.productoId.localeCompare(b.productoId));
+    lista[0].primeroDelGrupo = true;
+    // Un movimiento que no es el primero no comparte `id` con él (se usa de clave y de ruta).
+    for (const m of lista.slice(1)) {
+      m.id = ventas.find((v) => v.grupo_id === m.grupoId && v.producto_id === m.productoId)?.id ?? m.id;
+    }
+    salida.push(...lista);
+  }
+  return salida;
+}
+
+/**
+ * Rótulo corto de los lotes de una venta para el renglón ancho: "· Pedido
+ * del 3/11", "· sin pedido", "· 2 pedidos", "· Pedido del 3/11 + sin pedido"…
+ * `rotular` arma "Pedido del D/M" (o "Pedido sin fecha") para un lote.
+ */
+export function sufijoLotesDeVenta(lotes: LoteDeVenta[], rotular: (loteId: string) => string): string {
+  const conLote = lotes.filter((l): l is { loteId: string; cantidad: number } => l.loteId !== null);
+  const haySinPedido = lotes.some((l) => l.loteId === null);
+  if (conLote.length === 0) return haySinPedido ? "sin pedido" : "";
+  const base = conLote.length === 1 ? rotular(conLote[0].loteId) : `${conLote.length} pedidos`;
+  return haySinPedido ? `${base} + sin pedido` : base;
 }
 
 /** Cuántos movimientos se ven de entrada en la ficha de la revendedora
