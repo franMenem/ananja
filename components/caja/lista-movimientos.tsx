@@ -3,10 +3,11 @@ import Link from "next/link";
 import { AjusteCajaAcciones } from "@/components/caja/ajuste-caja-acciones";
 import { EliminarDepositoAccion } from "@/components/caja/eliminar-deposito-accion";
 import { EliminarMovimientoAccion } from "@/components/caja/eliminar-movimiento-accion";
-import { Fila } from "@/components/ui/fila";
+import { ListaRenglones, RenglonMovimiento, type TonoIcono } from "@/components/ui/renglon-movimiento";
 import { formatFecha } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import type { FilaMovimiento } from "@/lib/data/plata";
+import type { MovimientoPlata } from "@/lib/dominio/movimientos-plata";
 
 export interface ItemMovimiento {
   fila: FilaMovimiento;
@@ -18,11 +19,39 @@ export interface ItemMovimiento {
   mostrarDonde?: boolean;
 }
 
+/** Ícono y color de cada tipo de movimiento de plata (colores del tema). */
+function iconoDe(mov: MovimientoPlata): { glifo: string; tono: TonoIcono } {
+  switch (mov.tipo) {
+    case "comprobante":
+    case "cobro":
+      return { glifo: "↗", tono: "success" };
+    case "gasto":
+    case "pago_deuda":
+      return { glifo: "↑", tono: "neutro" };
+    case "ajuste":
+      return { glifo: "±", tono: "neutro" };
+    case "rendicion":
+      return { glifo: "$", tono: "neutro" };
+    case "transferencia":
+      return { glifo: "⇄", tono: "neutro" };
+    case "deposito":
+      return { glifo: "↓", tono: "info" };
+    default: {
+      const _exhaustivo: never = mov;
+      return _exhaustivo;
+    }
+  }
+}
+
+const CLASE_LINK = "inline-flex min-h-11 items-center self-start text-[15px] font-semibold text-primary hover:underline";
+
 /**
- * Filas de movimientos de plata (Plata, Mercado Pago / Banco, "en manos
- * de") con la pieza `Fila`: título y detalle a la izquierda, monto con signo
- * a la derecha. El título hace salto de línea en vez de cortarse y el monto
- * no se achica. Va dentro de una `Tarjeta`.
+ * Movimientos de plata (Plata, Mercado Pago / Banco, "en manos de") con el
+ * renglón compartido `RenglonMovimiento`: ícono por tipo, título, monto con
+ * signo (entrada en verde, transferencia neutra con "⇄"). Tocar el renglón
+ * abre su detalle: ahí viven el link al comprobante/pedido y las acciones
+ * (editar o eliminar ajuste, ver comprobante, eliminar, dónde se corrige).
+ * Va dentro de una `Tarjeta`.
  */
 export function ListaMovimientos({
   items,
@@ -36,44 +65,31 @@ export function ListaMovimientos({
   }
 
   return (
-    <div className="flex flex-col divide-y divide-line">
+    <ListaRenglones>
       {items.map(({ fila, montoCentavos, neutro = false, mostrarDonde = false }) => {
         const positivo = montoCentavos >= 0;
         const signo = neutro ? "⇄" : positivo ? "+" : "−";
-        const detalle = [mostrarDonde ? fila.donde : null, fila.detalle, formatFecha(fila.fecha)]
-          .filter(Boolean)
-          .join(" · ");
+        const monto = `${signo} ${formatCentavos(Math.abs(montoCentavos))}`;
+        const montoAngosto = `${signo} ${formatCentavos(Math.abs(montoCentavos), { sinCentavosCeros: true })}`;
 
         return (
-          <div key={fila.key} className="flex flex-col">
-            <Fila
-              titulo={
-                fila.href ? (
-                  <Link
-                    prefetch={false}
-                    href={fila.href}
-                    className="inline-flex min-h-11 items-center break-words underline decoration-border underline-offset-4 hover:text-primary"
-                  >
-                    {fila.titulo}
-                  </Link>
-                ) : (
-                  <span className="break-words">{fila.titulo}</span>
-                )
-              }
-              detalle={<span className="break-words">{detalle}</span>}
-              valor={
-                neutro ? (
-                  <span className="text-text-muted">
-                    <span aria-hidden="true">⇄ </span>
-                    {formatCentavos(Math.abs(montoCentavos))}
-                  </span>
-                ) : (
-                  <>
-                    {signo} {formatCentavos(Math.abs(montoCentavos))}
-                  </>
-                )
-              }
-            />
+          <RenglonMovimiento
+            key={fila.key}
+            icono={iconoDe(fila.mov)}
+            fecha={fila.fecha}
+            frase={fila.titulo}
+            sufijo={mostrarDonde ? fila.donde : undefined}
+            monto={monto}
+            montoAngosto={montoAngosto}
+            tonoMonto={neutro ? "neutro" : positivo ? "positivo" : "negativo"}
+          >
+            {fila.detalle && <p>{fila.detalle}</p>}
+            <p>{[fila.donde, formatFecha(fila.fecha)].filter(Boolean).join(" · ")}</p>
+            {fila.href && fila.href !== fila.corregirEn?.href && (
+              <Link prefetch={false} href={fila.href} className={CLASE_LINK}>
+                Ver el detalle
+              </Link>
+            )}
             {fila.ajuste && (
               <AjusteCajaAcciones
                 ajusteId={fila.id}
@@ -81,11 +97,11 @@ export function ListaMovimientos({
                 montoCentavos={fila.ajuste.montoCentavos}
                 nota={fila.ajuste.nota}
                 fecha={fila.fecha}
-                className="-mt-1 flex gap-3 pb-2"
+                className="flex gap-3"
               />
             )}
             {fila.deposito && (
-              <div className="-mt-1 flex gap-3 pb-2">
+              <div className="flex gap-3">
                 {fila.comprobanteUrl && (
                   <a
                     href={fila.comprobanteUrl}
@@ -107,27 +123,19 @@ export function ListaMovimientos({
                 />
               </div>
             )}
-            {fila.eliminar && (
-              <EliminarMovimientoAccion
-                id={fila.id}
-                accion={fila.eliminar}
-                className="-mt-1 flex gap-3 pb-2"
-              />
-            )}
+            {fila.eliminar && <EliminarMovimientoAccion id={fila.id} accion={fila.eliminar} className="flex gap-3" />}
             {fila.corregirEn && (
-              <div className="-mt-1 flex gap-3 pb-2">
-                <Link
-                  prefetch={false}
-                  href={fila.corregirEn.href}
-                  className="inline-flex min-h-11 items-center break-words text-[14px] text-text-muted hover:text-primary"
-                >
-                  {fila.corregirEn.texto}
-                </Link>
-              </div>
+              <Link
+                prefetch={false}
+                href={fila.corregirEn.href}
+                className="inline-flex min-h-11 items-center self-start break-words text-[14px] text-text-muted hover:text-primary"
+              >
+                {fila.corregirEn.texto}
+              </Link>
             )}
-          </div>
+          </RenglonMovimiento>
         );
       })}
-    </div>
+    </ListaRenglones>
   );
 }

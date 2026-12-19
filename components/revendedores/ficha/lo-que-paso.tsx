@@ -7,7 +7,8 @@ import { EliminarMovimientoAccion } from "@/components/caja/eliminar-movimiento-
 import { EliminarVentaButton } from "@/components/mi/eliminar-venta-button";
 import { CargarPrecioVenta } from "@/components/revendedores/cargar-precio-venta";
 import { LoteLink } from "@/components/revendedores/ficha/lote-link";
-import { Pastilla, type VariantePastilla } from "@/components/ui/pastilla";
+import type { VariantePastilla } from "@/components/ui/pastilla";
+import { ListaRenglones, RenglonMovimiento, type EstadoAngosto, type TonoIcono } from "@/components/ui/renglon-movimiento";
 import { Tarjeta } from "@/components/ui/tarjeta";
 import { LinkBoton } from "@/components/ui/link-boton";
 import { MEDIO_PAGO_LABELS } from "@/lib/dominio/caja";
@@ -22,28 +23,22 @@ import { ESTADO_PAGO_LABELS, ESTADO_PAGO_VARIANTE, type MovimientoPago } from "@
 import { decidirEdicionVentaRevendedor } from "@/lib/dominio/ventas-revendedor";
 import { etiquetaEntregaAutomatica } from "@/lib/dominio/venta-directa";
 import { EVENTO_MOSTRAR_TODOS_MOVIMIENTOS } from "@/lib/eventos-cliente";
-import { formatDiaMes, formatFecha, formatFechaSinAnio } from "@/lib/fechas";
+import { formatFechaSinAnio } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { formatPresentacion, NEGOCIO } from "@/lib/negocio";
 
 /** Cuántas líneas se ven de entrada antes de "Ver todo". */
 export const LINEAS_VISIBLES = 10;
 
-type TipoRenglon = "entrega" | "devolucion" | "venta" | "pago";
-
 /** Ícono y color de cada tipo (los colores son los del tema). */
-const ICONO: Record<TipoRenglon, { glifo: string; clases: string }> = {
-  entrega: { glifo: "↓", clases: "bg-info-tint text-info" },
-  devolucion: { glifo: "↩", clases: "bg-warning-tint text-warning" },
-  venta: { glifo: "↗", clases: "bg-success-tint text-secondary" },
-  pago: { glifo: "$", clases: "bg-line text-text" },
+const ICONO: Record<"entrega" | "devolucion" | "venta" | "pago", { glifo: string; tono: TonoIcono }> = {
+  entrega: { glifo: "↓", tono: "info" },
+  devolucion: { glifo: "↩", tono: "warning" },
+  venta: { glifo: "↗", tono: "success" },
+  pago: { glifo: "$", tono: "neutro" },
 };
 
-/** Cómo se ve el estado de un renglón en la versión angosta. */
-type EstadoAngosto =
-  | { tipo: "punto"; texto: string; clase: string }
-  | { tipo: "palabra"; texto: string; clase: string }
-  | null;
+type TipoRenglon = keyof typeof ICONO;
 
 interface DatosRenglon {
   tipo: TipoRenglon;
@@ -63,26 +58,7 @@ interface DatosRenglon {
   estadoAngosto: EstadoAngosto;
 }
 
-function IconoTipo({ tipo }: { tipo: TipoRenglon }) {
-  const { glifo, clases } = ICONO[tipo];
-  return (
-    <span
-      aria-hidden="true"
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[14px] leading-none font-semibold ${clases}`}
-    >
-      {glifo}
-    </span>
-  );
-}
-
-/**
- * Un movimiento en un renglón: `<details>` cuyo `<summary>` es el renglón
- * entero (clic o Enter en cualquier parte lo abre) y el contenido
- * (`children`) es el detalle con las acciones. Dentro del `<summary>` no va
- * ningún link ni botón. Debajo de `@3xl` el renglón es angosto (ícono ·
- * frase hasta 2 líneas · plata arriba y fecha + estado abajo); desde `@3xl`
- * es el renglón completo en columnas alineadas.
- */
+/** Renglón de la ficha: traduce `DatosRenglon` al componente compartido. */
 function Renglon({
   datos,
   id,
@@ -92,54 +68,22 @@ function Renglon({
   id?: string;
   children: ReactNode;
 }) {
-  const { estadoAngosto: ea } = datos;
   return (
-    <details id={id} className="group scroll-mt-24">
-      <summary className="-mx-2 block min-h-11 cursor-pointer list-none rounded-lg px-2 py-2 hover:bg-background [&::-webkit-details-marker]:hidden">
-        {/* Angosto */}
-        <span className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-2 @3xl:hidden">
-          <IconoTipo tipo={datos.tipo} />
-          <span className="line-clamp-2 min-w-0 text-[16px] break-words text-text">{datos.fraseAngosta}</span>
-          <span className="flex flex-col items-end text-right">
-            {datos.plataAngosta && (
-              <span className="text-[16px] font-semibold whitespace-nowrap tabular-nums text-text">{datos.plataAngosta}</span>
-            )}
-            <span className="flex flex-col items-end text-[13px] text-text-muted">
-              <span className="tabular-nums" title={formatFecha(datos.fecha)}>
-                {formatDiaMes(datos.fecha)}
-              </span>
-              {ea?.tipo === "punto" && (
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden="true" className={`h-2 w-2 rounded-full ${ea.clase}`} />
-                  <span className="sr-only">{ea.texto}</span>
-                </span>
-              )}
-              {ea?.tipo === "palabra" && <span className={`font-semibold ${ea.clase}`}>{ea.texto}</span>}
-            </span>
-          </span>
-        </span>
-        {/* Ancho */}
-        <span className="hidden grid-cols-[1.75rem_3rem_minmax(0,1fr)_4.5rem_8.5rem_11rem_1rem] items-center gap-x-3 @3xl:grid">
-          <IconoTipo tipo={datos.tipo} />
-          <span className="text-[14px] tabular-nums text-text-muted" title={formatFecha(datos.fecha)}>
-            {formatDiaMes(datos.fecha)}
-          </span>
-          <span className="min-w-0 text-[16px] break-words text-text">
-            {datos.fraseAncha}
-            {datos.sufijoLote && <span className="text-text-muted"> · {datos.sufijoLote}</span>}
-          </span>
-          <span className="text-right text-[16px] tabular-nums text-text">{datos.botellas}</span>
-          <span className="text-right text-[16px] font-semibold tabular-nums text-text">{datos.plata}</span>
-          <span className="flex justify-end">
-            {datos.estadoAncho && <Pastilla variante={datos.estadoAncho.variante}>{datos.estadoAncho.texto}</Pastilla>}
-          </span>
-          <span aria-hidden="true" className="text-text-muted group-open:rotate-90">
-            ⋯
-          </span>
-        </span>
-      </summary>
-      <div className="flex flex-col gap-2 pb-3 pl-[2.75rem] text-[14px] break-words text-text-muted">{children}</div>
-    </details>
+    <RenglonMovimiento
+      id={id}
+      icono={ICONO[datos.tipo]}
+      fecha={datos.fecha}
+      frase={datos.fraseAncha}
+      fraseAngosta={datos.fraseAngosta}
+      sufijo={datos.sufijoLote}
+      cantidad={datos.botellas}
+      monto={datos.plata}
+      montoAngosto={datos.plataAngosta}
+      estado={datos.estadoAncho}
+      estadoAngosto={datos.estadoAngosto}
+    >
+      {children}
+    </RenglonMovimiento>
   );
 }
 
@@ -207,7 +151,7 @@ function datosEntrega(m: MovimientoEntrega): DatosRenglon {
     tipo: esEntrega ? "entrega" : "devolucion",
     fecha: m.fecha,
     fraseAncha: esEntrega ? `Entrega de ${textoBotellas(n)}` : `Devolvió ${textoBotellas(n)}`,
-    fraseAngosta: esEntrega ? `Entrega ${n}` : `Devolvió ${n}`,
+    fraseAngosta: esEntrega ? `Entrega ${textoBotellas(n)}` : `Devolvió ${textoBotellas(n)}`,
     botellas: `${esEntrega ? "+" : "−"}${n}`,
     plata: null,
     plataAngosta: null,
@@ -388,14 +332,14 @@ export function LoQuePasoFicha({
   const ocultos = items.length - visibles.length;
 
   return (
-    <Tarjeta como="section" aria-labelledby="ficha-paso" className="@container flex flex-col gap-1">
+    <Tarjeta como="section" aria-labelledby="ficha-paso" className="flex flex-col gap-1">
       <h2 id="ficha-paso" className="text-[20px] leading-tight font-semibold text-text">
         Lo que pasó
       </h2>
       {items.length === 0 ? (
         <p className="py-2 text-[16px] text-text-muted">Todavía no hay movimientos.</p>
       ) : (
-        <div className="flex flex-col divide-y divide-line">
+        <ListaRenglones>
           {visibles.map((it) => {
             if (it.clase === "pago")
               return (
@@ -422,7 +366,7 @@ export function LoQuePasoFicha({
             }
             return <LineaEntrega key={`entrega-${m.id}`} m={m} nombrePorProducto={nombrePorProducto} />;
           })}
-        </div>
+        </ListaRenglones>
       )}
       {ocultos > 0 && (
         <button

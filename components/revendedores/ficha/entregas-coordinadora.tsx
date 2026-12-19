@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { ListaRenglones, RenglonMovimiento } from "@/components/ui/renglon-movimiento";
 import { Tarjeta } from "@/components/ui/tarjeta";
 import { LoteLink } from "@/components/revendedores/ficha/lote-link";
 import {
@@ -8,7 +9,6 @@ import {
   type FilaEntregaCoordinadora,
 } from "@/lib/dominio/entregas-coordinador";
 import { etiquetaEntregaAutomatica } from "@/lib/dominio/venta-directa";
-import { formatFecha } from "@/lib/fechas";
 import { envase } from "@/lib/negocio";
 
 export type EntregasCoordinadoraProps = {
@@ -69,11 +69,11 @@ function Cuerpo({ entregas }: EntregasCoordinadoraProps) {
         )}
       </div>
 
-      <div className="flex flex-col">
+      <ListaRenglones>
         {recientes.map((f) => (
           <FilaEntrega key={f.id} fila={f} />
         ))}
-      </div>
+      </ListaRenglones>
 
       {anteriores.length > 0 && (
         <details className="group">
@@ -83,11 +83,11 @@ function Cuerpo({ entregas }: EntregasCoordinadoraProps) {
             </span>
             Ver las anteriores ({anteriores.length})
           </summary>
-          <div className="mt-2 flex flex-col">
+          <ListaRenglones className="mt-2">
             {anteriores.map((f) => (
               <FilaEntrega key={f.id} fila={f} />
             ))}
-          </div>
+          </ListaRenglones>
         </details>
       )}
     </div>
@@ -95,39 +95,36 @@ function Cuerpo({ entregas }: EntregasCoordinadoraProps) {
 }
 
 function FilaEntrega({ fila }: { fila: FilaEntregaCoordinadora }) {
-  const link = (
-    <Link
-      prefetch={false}
-      href={`/revendedores/${fila.revendedoraId}`}
-      className="inline-flex min-h-11 items-center font-semibold text-text underline decoration-border underline-offset-4 hover:text-primary"
-    >
-      {fila.revendedoraNombre}
-    </Link>
-  );
+  const esDevolucion = fila.tipo === "devolucion";
+  const botellas = fila.items.reduce((acc, it) => acc + it.cantidad, 0);
+  const frase = esDevolucion ? `Devolvió ${fila.revendedoraNombre}` : `A ${fila.revendedoraNombre}`;
 
   return (
-    <div className="flex flex-col gap-1 border-b border-line py-3 text-[16px] last:border-b-0">
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <span className="shrink-0 text-[14px] tabular-nums text-text-muted">{formatFecha(fila.fecha)}</span>
-        <span className="min-w-0 break-words text-text">
-          {fila.tipo === "devolucion" ? <>Devolvió {link}</> : <>A {link}</>}
-        </span>
-      </div>
-      {fila.items.length > 0 && (
-        <ul className="flex flex-col gap-0.5 text-[16px] text-text">
-          {fila.items.map((it, i) => (
-            <li key={i} className="min-w-0 break-words">
-              <span className="tabular-nums">{it.cantidad}</span> × {it.productoNombre}
-              <span className="text-text-muted"> · </span>
-              <LoteLink loteId={it.loteId} fecha={it.loteFecha} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {fila.automatica && (
-        <p className="text-[14px] text-text-muted">{etiquetaEntregaAutomatica(fila.tipo, true)}</p>
-      )}
-      {fila.cargadaPor !== null && <p className="text-[14px] text-text-muted">la cargó {fila.cargadaPor}</p>}
-    </div>
+    <RenglonMovimiento
+      icono={esDevolucion ? { glifo: "↩", tono: "warning" } : { glifo: "↓", tono: "info" }}
+      fecha={fila.fecha}
+      frase={frase}
+      fraseAngosta={`${frase} · ${botellas} ${envase(botellas)}`}
+      cantidad={`${esDevolucion ? "−" : "+"}${botellas}`}
+    >
+      {fila.items.map((it, i) => (
+        <p key={i}>
+          <span className="text-text">
+            <span className="tabular-nums">{it.cantidad}</span> × {it.productoNombre}
+          </span>
+          {" · "}
+          <LoteLink loteId={it.loteId} fecha={it.loteFecha} />
+        </p>
+      ))}
+      {fila.automatica && <p>{etiquetaEntregaAutomatica(fila.tipo, true)}</p>}
+      {fila.cargadaPor !== null && <p>la cargó {fila.cargadaPor}</p>}
+      <Link
+        prefetch={false}
+        href={`/revendedores/${fila.revendedoraId}`}
+        className="inline-flex min-h-11 items-center self-start text-[15px] font-semibold text-primary hover:underline"
+      >
+        Ver ficha de {fila.revendedoraNombre}
+      </Link>
+    </RenglonMovimiento>
   );
 }

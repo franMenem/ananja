@@ -12,7 +12,7 @@ import { EVENTO_MOSTRAR_TODOS_MOVIMIENTOS } from "@/lib/eventos-cliente";
  *
  * El destino es el `<details>` de la venta sin precio (`LoQuePasoFicha`):
  * se abre al llegar. Puede estar oculto detrás de "Ver todos los movimientos"
- * (`MovimientosFicha` recorta a `LIMITE_MOVIMIENTOS_VISIBLES`): si no se
+ * (`LoQuePasoFicha` recorta a `LINEAS_VISIBLES`): si no se
  * encuentra al primer intento, se dispara `EVENTO_MOSTRAR_TODOS_MOVIMIENTOS`
  * para que se expanda y se reintenta una vez.
  */

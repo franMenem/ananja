@@ -1,7 +1,5 @@
-import { Fila } from "@/components/ui/fila";
-import { Pastilla } from "@/components/ui/pastilla";
+import { ListaRenglones, RenglonMovimiento, type EstadoAngosto } from "@/components/ui/renglon-movimiento";
 import { MEDIO_PAGO_LABELS } from "@/lib/dominio/caja";
-import { formatFecha } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import {
   ESTADO_PAGO_LABELS,
@@ -16,10 +14,20 @@ type HistorialPagosProps = {
   vacio: string;
 };
 
+/** Cómo se ve el estado del pago en el renglón angosto (igual que en la ficha de admin). */
+function estadoAngostoDePago(pago: MovimientoPago, texto: string): EstadoAngosto {
+  if (pago.origen === "rendicion") return { tipo: "punto", texto, clase: "bg-text-muted" };
+  if (pago.estado === "confirmado") return { tipo: "punto", texto, clase: "bg-secondary" };
+  if (pago.estado === "pendiente") return { tipo: "palabra", texto, clase: "text-info" };
+  return { tipo: "palabra", texto, clase: "text-accent" };
+}
+
 /**
- * Lista de pagos de una revendedora: fecha y medio, monto y una pastilla con
- * el estado (por confirmar / confirmado / rechazado + motivo). Las filas van
- * sueltas: las envuelve la tarjeta de quien la usa. Server Component.
+ * Lista de pagos de una revendedora, un renglón por pago ("Pagó · medio",
+ * monto y estado: por confirmar / confirmado / rechazado / registrado por un
+ * admin). Tocar el renglón despliega el estado y, si fue rechazado, el motivo.
+ * Es solo lectura. Las filas van sueltas: las envuelve la tarjeta de quien la
+ * usa. Server Component.
  */
 export function HistorialPagos({ movimientos, limite, vacio }: HistorialPagosProps) {
   const filas = limite ? movimientos.slice(0, limite) : movimientos;
@@ -29,26 +37,28 @@ export function HistorialPagos({ movimientos, limite, vacio }: HistorialPagosPro
   }
 
   return (
-    <div className="flex flex-col divide-y divide-line">
+    <ListaRenglones>
       {filas.map((m) => {
+        const registrado = m.origen === "rendicion";
+        const estadoTexto = registrado ? "Registrado por un admin" : ESTADO_PAGO_LABELS[m.estado];
         return (
-          <Fila
+          <RenglonMovimiento
             key={m.id}
-            titulo={`${formatFecha(m.fecha)} · ${MEDIO_PAGO_LABELS[m.medioPago]}`}
-            detalle={
-              <span className="flex flex-col items-start gap-1 pt-1">
-                {m.origen === "rendicion" ? (
-                  <Pastilla variante="neutra">Registrado por un admin</Pastilla>
-                ) : (
-                  <Pastilla variante={ESTADO_PAGO_VARIANTE[m.estado]}>{ESTADO_PAGO_LABELS[m.estado]}</Pastilla>
-                )}
-                {m.estado === "rechazado" && m.motivoRechazo && <span>Motivo: {m.motivoRechazo}</span>}
-              </span>
-            }
-            valor={formatCentavos(m.montoCentavos)}
-          />
+            icono={{ glifo: "$", tono: "neutro" }}
+            fecha={m.fecha}
+            frase={`Pagó · ${MEDIO_PAGO_LABELS[m.medioPago]}`}
+            monto={formatCentavos(m.montoCentavos)}
+            montoAngosto={formatCentavos(m.montoCentavos, { sinCentavosCeros: true })}
+            estado={{ variante: registrado ? "neutra" : ESTADO_PAGO_VARIANTE[m.estado], texto: estadoTexto }}
+            estadoAngosto={estadoAngostoDePago(m, estadoTexto)}
+          >
+            <p>
+              <span className="font-semibold text-text">Estado:</span> {estadoTexto}
+            </p>
+            {m.estado === "rechazado" && m.motivoRechazo && <p>Motivo: {m.motivoRechazo}</p>}
+          </RenglonMovimiento>
         );
       })}
-    </div>
+    </ListaRenglones>
   );
 }
