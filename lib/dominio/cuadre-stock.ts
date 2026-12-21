@@ -37,9 +37,10 @@ export function etiquetaTipo(t: TipoMovimientoStock): string {
 }
 
 /**
- * PENDIENTE de decisión de Fran: un egreso manual cargado con motivo "Venta"
- * pero sin comprobante, ¿en qué columna va? Default provisorio: "Otras
- * salidas". Para cambiarlo basta con poner acá `"venta"`.
+ * Decisión de Fran (2026-12-21): las salidas manuales viejas con motivo
+ * "Venta" (sin comprobante) quedan en "Otras salidas". Desde esa fecha el
+ * formulario de egreso manual ya no ofrece ese motivo: si se vendió, se carga
+ * como venta con quién la vendió y a cuánto.
  */
 export const CLASE_EGRESO_MANUAL_MOTIVO_VENTA: TipoMovimientoStock = "salida";
 

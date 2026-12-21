@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { MovimientoForm } from "@/components/stock/movimiento-form";
+import { MOTIVOS_EGRESO_MANUAL, type MotivoEgresoManual } from "@/lib/dominio/movimientos-stock";
 import { listarProductos } from "@/lib/data/stock";
 import { obtenerLotesConStock } from "@/lib/data/lotes";
 import { createClient } from "@/lib/supabase/server";
@@ -10,8 +11,8 @@ export const dynamic = "force-dynamic";
 
 const TIPOS_VALIDOS: Enums<"tipo_movimiento">[] = ["ingreso", "egreso"];
 
-const MOTIVOS_VALIDOS = ["venta", "degustacion", "rotura", "regalo", "otro"] as const;
-type MotivoEgreso = (typeof MOTIVOS_VALIDOS)[number];
+const MOTIVOS_VALIDOS = MOTIVOS_EGRESO_MANUAL.map((m) => m.value);
+type MotivoEgreso = MotivoEgresoManual;
 
 export default async function StockNuevoPage({
   searchParams,

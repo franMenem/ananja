@@ -179,6 +179,19 @@ describe("Ningún formulario toca las palabras caja ni lote", () => {
   }
 });
 
+describe("Sacar botellas: motivos", () => {
+  it("ofrece solo degustación, rotura y regalo, y manda a cargar la venta", async () => {
+    const c = await montar(<MovimientoForm productos={PRODUCTOS} lotesConStock={[]} />);
+    const opciones = Array.from(c.querySelectorAll("select option")).map((o) => o.textContent);
+    expect(opciones).toEqual(["Degustación", "Rotura", "Regalo"]);
+    expect((c.querySelector("select") as HTMLSelectElement).value).toBe("degustacion");
+    expect(c.textContent).toContain("¿La vendiste? Cargala como venta");
+    const hrefs = Array.from(c.querySelectorAll("a")).map((a) => a.getAttribute("href"));
+    expect(hrefs).toContain("/comprobantes/nuevo");
+    expect(hrefs).toContain("/revendedores");
+  });
+});
+
 describe("Pagar el pedido", () => {
   it("título con la fecha y el pendiente a la vista", async () => {
     const c = await montar(

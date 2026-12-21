@@ -26,9 +26,14 @@ const ETIQUETA_MOTIVO: Record<MotivoMovimientoStock, string> = {
 
 /** Motivos que ofrece el formulario de egreso manual
  * (`components/stock/movimiento-form.tsx`), con las mismas etiquetas que se
- * muestran en el historial. */
-export const MOTIVOS_EGRESO_MANUAL: { value: Exclude<MotivoMovimientoStock, "ajuste">; label: string }[] = (
-  ["venta", "degustacion", "rotura", "regalo", "otro"] as const
+ * muestran en el historial. Desde 2026-12-21 son solo estos tres: si se
+ * vendió, se carga como venta (con quién la vendió y a cuánto). La base y
+ * {@link MotivoMovimientoStock} siguen aceptando "venta", "otro" y "ajuste"
+ * porque las filas viejas los tienen. */
+export type MotivoEgresoManual = "degustacion" | "rotura" | "regalo";
+
+export const MOTIVOS_EGRESO_MANUAL: { value: MotivoEgresoManual; label: string }[] = (
+  ["degustacion", "rotura", "regalo"] as const
 ).map((value) => ({ value, label: ETIQUETA_MOTIVO[value] }));
 
 /** Etiqueta de un motivo, o `null` si no hay motivo (`null` = legado) o no se

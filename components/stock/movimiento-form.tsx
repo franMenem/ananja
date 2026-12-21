@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -32,14 +33,15 @@ type Producto = Pick<
  * `supabase/migrations/0029_costos_reales_lote.sql`). "Ajuste" queda
  * afuera de este selector a propósito: los ajustes de stock tienen su
  * propio flujo (`/stock/insumos/ajuste`), acá el egreso manual es siempre
- * una venta suelta, una degustación, una rotura o un regalo — u "otro". */
+ * una degustación, una rotura o un regalo (desde 2026-12-21; si se vendió
+ * se carga como venta, ver el aviso debajo del selector). */
 type MotivoEgreso = (typeof MOTIVOS_EGRESO_MANUAL)[number]["value"];
 
 type MovimientoFormProps = {
   productos: Producto[];
   /** Lotes con stock del producto elegido — ver `lib/lotes-disponibles.ts`. */
   lotesConStock: LoteConStockDeProducto[];
-  /** Motivo con el que arranca el selector — "otro" por default, salvo que
+  /** Motivo con el que arranca el selector — "degustacion" por default, salvo que
    * venga de un atajo tipo "registrar degustación" (`?motivo=degustacion`
    * en `/stock/nuevo`). */
   motivoInicial?: MotivoEgreso;
@@ -70,7 +72,7 @@ const ERRORES: Record<string, string> = {
 export function MovimientoForm({
   productos,
   lotesConStock,
-  motivoInicial = "otro",
+  motivoInicial = "degustacion",
 }: MovimientoFormProps) {
   const router = useRouter();
   const { vendedor, loading: vendedorLoading } = useVendedorActual();
@@ -210,6 +212,18 @@ export function MovimientoForm({
               ))}
             </Selector>
           </Campo>
+
+          <p className="text-[14px] text-text-muted">
+            ¿La vendiste? Cargala como venta así queda quién la vendió y a cuánto:{" "}
+            <Link href="/comprobantes/nuevo" prefetch={false} className="font-semibold text-primary underline">
+              venta a un cliente
+            </Link>{" "}
+            o{" "}
+            <Link href="/revendedores" prefetch={false} className="font-semibold text-primary underline">
+              venta de una revendedora
+            </Link>
+            .
+          </p>
 
           <Campo id="nota" etiqueta="Nota" opcional>
             <Entrada

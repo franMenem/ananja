@@ -39,12 +39,17 @@ describe("etiquetaMotivo", () => {
       expect(etiquetaMotivo(m.value)).toBe(m.label);
     }
     expect(MOTIVOS_EGRESO_MANUAL.map((m) => m.label)).toEqual([
-      "Venta",
       "Degustación",
       "Rotura",
       "Regalo",
-      "Otro",
     ]);
+  });
+
+  it("las filas viejas con motivo venta/otro se siguen mostrando con su etiqueta", () => {
+    expect(etiquetaMotivo("venta")).toBe("Venta");
+    expect(etiquetaMotivo("otro")).toBe("Otro");
+    expect(MOTIVOS_EGRESO_MANUAL.some((m) => m.value === ("venta" as string))).toBe(false);
+    expect(MOTIVOS_EGRESO_MANUAL.some((m) => m.value === ("otro" as string))).toBe(false);
   });
 
   it("reconoce 'ajuste' (existe en la base aunque el formulario no lo ofrezca)", () => {
