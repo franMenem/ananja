@@ -13,9 +13,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push:
 
 import { AccionesFicha, hrefsAcciones } from "@/components/revendedores/ficha/acciones";
 import { LoteLink } from "@/components/revendedores/ficha/lote-link";
-import { HeroeBotellas } from "@/components/stock/deposito/heroe-botellas";
 import { ParaProducir } from "@/components/stock/deposito/para-producir";
-import { detallePresentacion, PresentacionDeposito } from "@/components/stock/deposito/presentacion-deposito";
 import { FilaInsumo, textoAlcance, textoCantidadInsumo } from "@/components/stock/insumos/fila-insumo";
 import { BotellasPedido } from "@/components/stock/pedido/botellas-pedido";
 import { PastillaEstadoPedido } from "@/components/stock/pedido/estado-pedido";
@@ -29,7 +27,6 @@ import { HeroePedido } from "@/components/stock/pedido/heroe-pedido";
 import { PagoPedido } from "@/components/stock/pedido/pago-pedido";
 import {
   alcancePorPresentacion,
-  porcentajeDeposito,
   repartoPorTamano,
   totalBotellas,
 } from "@/lib/dominio/botellas";
@@ -51,27 +48,8 @@ describe("total de botellas", () => {
     );
     expect(t).toEqual({ deposito: 150, revendedoras: 50, total: 200 });
   });
-  it("sin nada es 0 y la barra no se parte por cero", () => {
-    const t = totalBotellas([], []);
-    expect(t.total).toBe(0);
-    expect(porcentajeDeposito(t)).toBe(0);
-  });
-  it("la barra mide la parte del depósito", () => {
-    expect(porcentajeDeposito({ deposito: 150, total: 200 })).toBe(75);
-    expect(porcentajeDeposito({ deposito: 5, total: 5 })).toBe(100);
-  });
-  it("el héroe muestra el total y la leyenda", () => {
-    const html = renderToStaticMarkup(<HeroeBotellas deposito={150} revendedoras={50} />);
-    const texto = textoVisible(html);
-    expect(texto).toContain("200");
-    expect(texto).toContain("en total");
-    expect(texto).toContain("150 en el depósito · 50 en revendedoras");
-    expect(html).toContain("width:75%");
-  });
-  it("si no se pudo leer lo de las revendedoras, muestra solo el depósito", () => {
-    const html = renderToStaticMarkup(<HeroeBotellas deposito={150} revendedoras={null} />);
-    expect(textoVisible(html)).toContain("150");
-    expect(html).not.toContain("width:");
+  it("sin nada es 0", () => {
+    expect(totalBotellas([], []).total).toBe(0);
   });
 });
 
@@ -91,27 +69,6 @@ describe("reparto por tamaño", () => {
       ["a", 3, 10, true],
       ["b", 80, 25, false],
     ]);
-  });
-  it("el detalle dice dónde están y, si quedan pocas, el mínimo", () => {
-    const [a, b] = repartoPorTamano(deposito, enManos);
-    expect(detallePresentacion(a)).toBe("3 en depósito · 10 en revendedoras · mínimo 10");
-    expect(detallePresentacion(b)).toBe("80 en depósito · 25 en revendedoras");
-  });
-  it("la fila de una presentación con pocas lleva la pastilla de aviso", () => {
-    const [a, b] = repartoPorTamano(deposito, enManos);
-    const poca = renderToStaticMarkup(<PresentacionDeposito presentacion={a} segmentos={[]} />);
-    expect(poca).toContain("Quedan pocas");
-    expect(poca).toContain("bg-warning-tint");
-    const bien = renderToStaticMarkup(<PresentacionDeposito presentacion={b} segmentos={[]} />);
-    expect(bien).not.toContain("Quedan pocas");
-  });
-  it("al tocarla muestra de qué pedido es lo que queda, con link", () => {
-    const [, b] = repartoPorTamano(deposito, enManos);
-    const html = renderToStaticMarkup(
-      <PresentacionDeposito presentacion={b} segmentos={[{ texto: "todo del pedido 2/10", loteId: "x1" }]} />,
-    );
-    expect(html).toContain('href="/stock/lotes/x1"');
-    expect(textoVisible(html)).toContain("todo del pedido 2/10");
   });
 });
 
@@ -325,7 +282,6 @@ describe("la palabra 'lote' no se ve", () => {
       renderToStaticMarkup(<LoteLink loteId="x" fecha="2026-10-21" />),
       renderToStaticMarkup(<LoteLink loteId="x" fecha={null} />),
       renderToStaticMarkup(<LoteLink loteId={null} fecha={null} />),
-      renderToStaticMarkup(<HeroeBotellas deposito={1} revendedoras={2} />),
     ];
     for (const html of vistas) expect(textoVisible(html)).not.toMatch(LOTE);
   });

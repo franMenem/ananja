@@ -37,12 +37,6 @@ export function totalBotellas(deposito: Pick<FilaDeposito, "stock">[], enManos: 
   return { deposito: enDeposito, revendedoras: enRevendedoras, total: enDeposito + enRevendedoras };
 }
 
-/** Parte (0 a 100) de la barra que corresponde al depósito. Sin botellas, 0. */
-export function porcentajeDeposito(t: Pick<TotalBotellas, "deposito" | "total">): number {
-  if (t.total <= 0) return 0;
-  return Math.min(100, Math.max(0, Math.round((t.deposito / t.total) * 100)));
-}
-
 export type PresentacionBotellas = {
   productoId: string;
   nombre: string;

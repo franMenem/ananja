@@ -1,50 +1,51 @@
 import Link from "next/link";
 
-import { HeroeBotellas } from "@/components/stock/deposito/heroe-botellas";
 import { ParaProducir } from "@/components/stock/deposito/para-producir";
-import { PresentacionDeposito } from "@/components/stock/deposito/presentacion-deposito";
-import { BOTON_SECUNDARIO } from "@/components/ui/boton";
+import { TablaBotellasPorPedido } from "@/components/stock/tabla-botellas-por-pedido";
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
-import { Tarjeta } from "@/components/ui/tarjeta";
+import { LinkBoton } from "@/components/ui/link-boton";
+import { listarEnManosConNombres } from "@/lib/data/botellas-por-pedido";
 import { obtenerDeposito } from "@/lib/data/stock";
 import { alcancePorPresentacion, repartoPorTamano, totalBotellas } from "@/lib/dominio/botellas";
-import { segmentosDeposito, type LoteConQuedan } from "@/lib/dominio/deposito-lotes";
+import { armarTablaPorPedido } from "@/lib/dominio/botellas-por-pedido";
 import { leerFormasProveedor } from "@/lib/proveedor-servidor";
 import { createClient } from "@/lib/supabase/server";
-import { LinkBoton } from "@/components/ui/link-boton";
 
 // Datos en vivo: nunca cachear el stock (debe reflejar el último movimiento).
 export const dynamic = "force-dynamic";
 
 /**
- * "Botellas": responde "¿cuántas tengo y dónde están?". El héroe suma el
- * depósito (`v_stock_actual`) y lo que tienen las revendedoras
- * (`v_stock_revendedor`, la misma suma que `/revendedores`); "Por tamaño"
- * baja a cada presentación, con el reparto por pedido de lo que queda en el
- * depósito (`lib/dominio/deposito-lotes.ts`); y "Para producir" resume el
+ * "Botellas": responde "¿cuántas tengo y dónde están?". El centro es una
+ * tabla por tamaño × pedido (`lib/dominio/botellas-por-pedido.ts`): lo que
+ * queda en el depósito de lo que llegó en cada pedido, y lo que tienen las
+ * revendedoras (`v_stock_revendedor`, la misma suma que `/revendedores`), con
+ * el detalle de quién tiene qué al tocar una celda. "Para producir" resume el
  * aceite y las etiquetas que quedan en el proveedor. Los costos y la plata
  * viven en Pedidos (`/stock/lotes`) y en Plata.
  */
 export default async function StockPage() {
   const supabase = await createClient();
 
-  const [{ stockRows, recetasRows, tanqueRows, stockPorLote, stockInsumos, enManos }, proveedor] = await Promise.all([
-    obtenerDeposito(supabase),
-    leerFormasProveedor(),
-  ]);
+  const [{ stockRows, recetasRows, tanqueRows, stockPorLote, stockInsumos, enManos }, proveedor, quienTiene] =
+    await Promise.all([obtenerDeposito(supabase), leerFormasProveedor(), listarEnManosConNombres(supabase)]);
 
   const totales = totalBotellas(stockRows, enManos ?? []);
   const presentaciones = repartoPorTamano(stockRows, enManos ?? []);
 
-  // Reparto por pedido por producto, comparado contra `v_stock_actual.stock`
-  // para mostrar aparte lo que no viene de ningún pedido.
-  const lotesPorProducto = new Map<string, LoteConQuedan[]>();
-  for (const fila of stockPorLote) {
-    if (!fila.producto_id || !fila.lote_id) continue;
-    const lista = lotesPorProducto.get(fila.producto_id) ?? [];
-    lista.push({ loteId: fila.lote_id, fecha: fila.fecha ?? "", quedan: fila.quedan ?? 0 });
-    lotesPorProducto.set(fila.producto_id, lista);
-  }
+  // La tabla: los totales por tamaño son los de las vistas; el reparto por
+  // pedido solo los abre en columnas (lo que no explica va a "Anteriores").
+  const tabla = armarTablaPorPedido({
+    presentaciones,
+    porLote: stockPorLote.flatMap((f) =>
+      f.lote_id && f.producto_id
+        ? [{ loteId: f.lote_id, productoId: f.producto_id, fecha: f.fecha ?? "", quedan: f.quedan ?? 0, producido: f.producido ?? 0 }]
+        : [],
+    ),
+    enManos: quienTiene.enManos,
+    nombres: quienTiene.nombres,
+  });
+  const detalleRevendedoras = enManos !== null && quienTiene.error === null;
 
   // Cuánto aceite/etiquetas quedan en el proveedor y para cuántas botellas
   // alcanzan — un insumo en 0/desconocido significa que nunca se cargó una
@@ -72,54 +73,42 @@ export default async function StockPage() {
     stockInsumos.filter((s) => s.tipo === "materia_prima").reduce((acc, s) => acc + (s.stock ?? 0), 0);
   const aceiteValorCentavos = tanque?.valor_restante_centavos ?? null;
 
+  const resumen =
+    enManos === null
+      ? `${totales.deposito} en el depósito`
+      : `${totales.total} en total · ${totales.deposito} en el depósito · ${totales.revendedoras} en revendedoras`;
+
   return (
-    <div className="@container flex w-full min-w-0 flex-col gap-6 pb-8">
-      <EncabezadoPantalla titulo="Botellas" pregunta="¿Cuántas tengo y dónde están?" />
-
-      <div className="grid grid-cols-1 items-start gap-6 @3xl:grid-cols-2 @3xl:gap-8">
-        <div className="flex min-w-0 flex-col gap-6">
-          <HeroeBotellas deposito={totales.deposito} revendedoras={enManos === null ? null : totales.revendedoras} />
-
-          <Tarjeta como="section" aria-labelledby="botellas-tamano" className="flex flex-col gap-1">
-            <h2 id="botellas-tamano" className="text-[20px] leading-tight font-semibold text-text">
-              Por tamaño
-            </h2>
-            {presentaciones.length === 0 ? (
-              <p className="py-3 text-[16px] text-text-muted">Todavía no hay presentaciones cargadas.</p>
-            ) : (
-              <div className="flex flex-col divide-y divide-line">
-                {presentaciones.map((p) => (
-                  <PresentacionDeposito
-                    key={p.productoId}
-                    presentacion={p}
-                    segmentos={segmentosDeposito(lotesPorProducto.get(p.productoId) ?? [], p.deposito)}
-                  />
-                ))}
-              </div>
-            )}
-          </Tarjeta>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-6">
-          <ParaProducir
-            proveedorEn={proveedor.en}
-            aceiteLitros={aceiteLitros}
-            alcanceAceite={alcanceAceite}
-            aceiteValorCentavos={aceiteValorCentavos}
-            etiquetasRestantes={etiquetasRestantes}
-            alcanceEtiqueta={alcanceEtiqueta}
-          />
-
-          <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+    <div className="flex w-full min-w-0 flex-col gap-6 pb-8">
+      <EncabezadoPantalla
+        titulo="Botellas"
+        pregunta={resumen}
+        acciones={
+          <div className="flex flex-wrap gap-2">
+            <LinkBoton prefetch={false} href="/stock/lotes/nuevo" className={`${BOTON_PRIMARIO} flex px-4`}>
+              + Nuevo pedido
+            </LinkBoton>
             <LinkBoton prefetch={false} href="/stock/nuevo?tipo=egreso" className={`${BOTON_SECUNDARIO} flex px-4`}>
-              − Egreso
+              − Sacar botellas
             </LinkBoton>
             <LinkBoton prefetch={false} href="/stock/movimientos" className={`${BOTON_SECUNDARIO} flex px-4`}>
-              Ver movimientos
+              Movimientos
             </LinkBoton>
           </div>
-        </div>
-      </div>
+        }
+      />
+
+      {quienTiene.error && <p className="text-[14px] text-text-muted">{quienTiene.error}</p>}
+      <TablaBotellasPorPedido tabla={tabla} hayDetalleRevendedoras={detalleRevendedoras} />
+
+      <ParaProducir
+        proveedorEn={proveedor.en}
+        aceiteLitros={aceiteLitros}
+        alcanceAceite={alcanceAceite}
+        aceiteValorCentavos={aceiteValorCentavos}
+        etiquetasRestantes={etiquetasRestantes}
+        alcanceEtiqueta={alcanceEtiqueta}
+      />
 
       <Link
         prefetch={false}

@@ -23,7 +23,7 @@ export type RecetaTipo = Pick<Tables<"recetas">, "producto_id" | "insumo_id" | "
   insumos: Pick<Tables<"insumos">, "tipo"> | null;
 };
 export type TanqueAceite = Tables<"v_tanque_aceite">;
-export type StockPorLoteFila = Pick<Tables<"v_stock_por_lote">, "lote_id" | "producto_id" | "fecha" | "quedan">;
+export type StockPorLoteFila = Pick<Tables<"v_stock_por_lote">, "lote_id" | "producto_id" | "fecha" | "quedan" | "producido">;
 export type Producto = Pick<Tables<"productos">, "id" | "nombre" | "presentacion_ml">;
 
 export interface DepositoDatos {
@@ -57,7 +57,7 @@ export async function obtenerDeposito(supabase: Supa): Promise<DepositoDatos> {
       supabase.from("v_stock_actual").select("*").order("presentacion_ml", { ascending: true }),
       supabase.from("recetas").select("producto_id, insumo_id, cantidad, insumos(tipo)"),
       supabase.from("v_tanque_aceite").select("*"),
-      supabase.from("v_stock_por_lote").select("lote_id, producto_id, fecha, quedan"),
+      supabase.from("v_stock_por_lote").select("lote_id, producto_id, fecha, quedan, producido"),
       listarStockInsumos(supabase),
       supabase.from("v_stock_revendedor").select("producto_id, en_poder"),
     ]);
