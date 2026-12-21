@@ -92,26 +92,10 @@ export async function obtenerRecetasYPresentaciones(supabase: Supa): Promise<{
   };
 }
 
-export type MovimientoStockRow = {
-  id: string;
-  tipo: string;
-  cantidad: number;
-  created_at: string;
-  nota: string | null;
-  motivo: string | null;
-  comprobante_id: string | null;
-  entrega_id: string | null;
-  lote_id: string | null;
-  /** Fecha ("yyyy-mm-dd") del lote del movimiento; `null` sin lote o si no se pudo leer. */
-  fecha_lote: string | null;
-  productos: { nombre: string; presentacion_ml: number } | null;
-  vendedores: { nombre: string } | null;
-};
-
 /** Fechas ("yyyy-mm-dd") de los lotes pedidos, por id. Consulta aparte (sin
  * embed de PostgREST). Tolerante: si falla, devuelve un mapa vacío y los
  * movimientos se muestran sin la fecha del lote. */
-async function fechasDeLotes(supabase: Supa, loteIds: string[]): Promise<Map<string, string>> {
+export async function fechasDeLotes(supabase: Supa, loteIds: string[]): Promise<Map<string, string>> {
   const ids = [...new Set(loteIds)];
   if (ids.length === 0) return new Map();
   const { data, error } = await supabase.from("lotes_produccion").select("id, fecha").in("id", ids);
@@ -120,38 +104,6 @@ async function fechasDeLotes(supabase: Supa, loteIds: string[]): Promise<Map<str
     return new Map();
   }
   return new Map((data ?? []).map((l) => [l.id, l.fecha]));
-}
-
-/** Últimos 200 movimientos de stock (ingresos/egresos), para
- * `/stock/movimientos`. Trae también motivo, lote (con su fecha, vía una
- * segunda consulta a `lotes_produccion` unida en memoria) y los ids que
- * dicen si el movimiento es manual (`esMovimientoStockBorrable`). */
-export async function listarMovimientosStock(
-  supabase: Supa,
-): Promise<{ data: MovimientoStockRow[]; error: string | null }> {
-  const { data, error } = await supabase
-    .from("movimientos_stock")
-    .select(
-      "id, tipo, cantidad, created_at, nota, motivo, comprobante_id, entrega_id, lote_id, productos(nombre, presentacion_ml), vendedores(nombre)",
-    )
-    .order("created_at", { ascending: false })
-    .limit(200);
-
-  if (error) {
-    console.error("listarMovimientosStock", error);
-    return { data: [], error: "No se pudo cargar el historial." };
-  }
-
-  const filas = data ?? [];
-  const fechas = await fechasDeLotes(
-    supabase,
-    filas.flatMap((m) => (m.lote_id ? [m.lote_id] : [])),
-  );
-
-  return {
-    data: filas.map((m) => ({ ...m, fecha_lote: m.lote_id ? (fechas.get(m.lote_id) ?? null) : null })),
-    error: null,
-  };
 }
 
 export type MovimientoStockBorrado = {

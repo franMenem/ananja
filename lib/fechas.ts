@@ -264,13 +264,17 @@ export function diasEntre(desde: string, hasta: string): number {
  * `resuelto_en`) — sin depender del huso del runtime.
  */
 export function fechaArgentinaDeTimestamp(iso: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: TIMEZONE_ARGENTINA,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
+  return FORMATO_DIA_ARGENTINA.format(new Date(iso));
 }
+
+// Un único formatter reutilizado: crear uno por llamada es caro cuando se
+// convierte todo un historial (`/stock/movimientos`).
+const FORMATO_DIA_ARGENTINA = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE_ARGENTINA,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 /**
  * Rango [desde, hasta) de un día de Argentina para filtrar columnas
