@@ -238,7 +238,7 @@ export function TablaBotellasPorPedido({
         {/* `@container` (contención de ancho) evita que `min-w-max` de la tabla ensanche la página: el scroll queda dentro de la tarjeta. */}
         <div className="@container">
           <div className="-mx-4 overflow-x-auto lg:-mx-5">
-            <table className="w-full min-w-max border-separate border-spacing-0 text-[16px]">
+            <table className="w-full min-w-[720px] border-separate border-spacing-0 text-[16px]">
               <thead>
                 <tr className="text-[14px] text-text-muted">
                   <th
