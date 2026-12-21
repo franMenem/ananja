@@ -20,6 +20,7 @@ import { formatPresentacion } from "@/lib/negocio";
 type Seleccion = { productoId: string; col: number | "revendedoras" };
 
 const CELDA = "border-b border-line px-3 py-0 text-right align-middle";
+const CELDA_CON_BOTON = "border-b border-line p-0 text-right align-middle";
 const BOTON_CELDA =
   "flex min-h-11 w-full items-center justify-end gap-1 px-3 py-1 text-right transition-colors hover:bg-background";
 const SELECCIONADA = "bg-primary-2 shadow-[inset_0_0_0_2px_var(--color-primary)] hover:bg-primary-2";
@@ -289,7 +290,7 @@ export function TablaBotellasPorPedido({
                         const tiene = celda.deposito > 0 || celda.revendedoras > 0;
                         const elegida = seleccion?.productoId === f.productoId && seleccion.col === i;
                         return (
-                          <td key={columna.loteId ?? "anteriores"} className={`${CELDA} p-0`}>
+                          <td key={columna.loteId ?? "anteriores"} className={CELDA_CON_BOTON}>
                             {tiene ? (
                               <button
                                 type="button"
@@ -315,7 +316,7 @@ export function TablaBotellasPorPedido({
                       >
                         {f.deposito}
                       </td>
-                      <td className={`${CELDA} bg-primary-2/40 p-0`}>
+                      <td className={`${CELDA_CON_BOTON} bg-primary-2/40`}>
                         {hayDetalleRevendedoras && f.revendedoras > 0 ? (
                           <button
                             type="button"
