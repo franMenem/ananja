@@ -119,11 +119,15 @@ deposito_limpio() {
         values (t.id('b250'), 'ingreso', 10, t.id('admin'), t.id('D'))"
 }
 
-# Ni el depósito ni el pedido en negativo.
+# Ni el depósito ni el pedido en negativo. El pedido se suma a mano:
+# `v_stock_por_lote.quedan` nunca baja de 0.
 sin_negativos() {
   local quedo
   quedo="$(psql_ -c "select (select stock from v_stock_actual where producto_id = t.id('b250'))
-    || ' ' || t.stock('D', 'b250')")"
+    || ' ' || (select li.cantidad - coalesce(sum(case when m.tipo = 'egreso' then m.cantidad
+        when m.entrega_id is not null then -m.cantidad else 0 end), 0)
+      from lote_items li left join movimientos_stock m on m.lote_id = li.lote_id and m.producto_id = li.producto_id
+      where li.lote_id = t.id('D') and li.producto_id = t.id('b250') group by li.cantidad)")"
   [[ "$quedo" != *-* ]] || { echo "$1: depósito / pedido D = $quedo"; fallas=$((fallas + 1)); }
 }
 
