@@ -100,12 +100,52 @@ describe("CorregirEntregaForm", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-  it("con ventas bloquea tamaño y pedido, no deja quitar ni bajar de lo vendido", () => {
+  const campoCantidad = () => caja.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
+  /** Una tecla por vez, sobre lo que esté seleccionado o donde haya quedado el cursor. */
+  const teclear = async (...teclas: string[]) => {
+    const campo = campoCantidad();
+    const escribir = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    for (const tecla of teclas) {
+      await act(async () => {
+        const { value } = campo;
+        const fin = campo.selectionEnd!;
+        let desde = campo.selectionStart!;
+        if (tecla === "Backspace" && desde === fin) desde = Math.max(desde - 1, 0);
+        const letra = tecla === "Backspace" ? "" : tecla;
+        escribir.call(campo, value.slice(0, desde) + letra + value.slice(fin));
+        campo.setSelectionRange(desde + letra.length, desde + letra.length);
+        campo.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    return campo;
+  };
+  const deDiezConTres = () => pintar({ items: [{ ...base.items[0], cantidad: 10, vendidas: 3 }] });
+
+  it("borrar y escribir la cantidad no la cambia por otra", async () => {
+    deDiezConTres();
+    expect((await teclear("Backspace", "Backspace", "1", "2")).value).toBe("12");
+  });
+
+  it("reemplazando todo lo seleccionado queda lo escrito", async () => {
+    deDiezConTres();
+    campoCantidad().select();
+    expect((await teclear("1", "2")).value).toBe("12");
+  });
+
+  it("escribir menos de lo vendido avisa y no deja guardar", async () => {
+    deDiezConTres();
+    expect((await teclear("Backspace", "Backspace", "2")).value).toBe("2");
+    expect(caja.textContent).toContain("Ya vendió 3 de esta entrega: no puede quedar en menos.");
+    expect(boton("Guardar cambios").disabled).toBe(true);
+  });
+
+  it("con ventas bloquea tamaño y pedido, no deja quitar ni guardar por debajo de lo vendido", () => {
     pintar({ items: [{ ...base.items[0], cantidad: 2, vendidas: 2 }] });
     expect(selects().every((s) => s.disabled)).toBe(true);
     expect(caja.textContent).toContain("Ya vendió 2 de este renglón.");
     expect(boton("Quitar renglón")).toBeUndefined();
-    expect(boton("−").disabled).toBe(true);
+    act(() => boton("−").click());
+    expect(caja.textContent).toContain("Ya vendió 2 de esta entrega: no puede quedar en menos.");
     expect(boton("Guardar cambios").disabled).toBe(true);
   });
 

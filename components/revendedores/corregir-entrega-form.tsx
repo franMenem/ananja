@@ -30,6 +30,11 @@ import { createClient } from "@/lib/supabase/client";
 /** Un precio nunca se parte entre "$" y el número. */
 const precio = (centavos: number) => <span className="whitespace-nowrap">{formatCentavos(centavos)}</span>;
 
+function seleccionarSiSeVacio(event: React.FormEvent) {
+  const campo = event.target as HTMLInputElement;
+  if (campo.value === "") queueMicrotask(() => campo.select());
+}
+
 export type CorregirEntregaFormProps = {
   entregaId: string;
   fechaOriginal: string;
@@ -184,12 +189,17 @@ export function CorregirEntregaForm({
             </Campo>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-[15px] font-semibold text-text">Cantidad</span>
-              <CantidadStepper
-                value={r.cantidad}
-                min={Math.max(original.vendidas, 1)}
-                onChange={(cantidad) => cambiar(r.itemId, { cantidad })}
-                ariaLabelSufijo={` del renglón ${indice + 1}`}
-              />
+              {/* Al vaciar el campo, el stepper le pone el mínimo: queda seleccionado
+                  para que lo que se escriba lo reemplace en vez de pegarse. Lo
+                  vendido no va de mínimo: lo frena la revisión. */}
+              <div onInput={seleccionarSiSeVacio}>
+                <CantidadStepper
+                  value={r.cantidad}
+                  min={1}
+                  onChange={(cantidad) => cambiar(r.itemId, { cantidad })}
+                  ariaLabelSufijo={` del renglón ${indice + 1}`}
+                />
+              </div>
             </div>
             {conVentas && <p className="text-[14px] text-text-muted">Ya vendió {original.vendidas} de este renglón.</p>}
             {precioNuevo !== null && (
