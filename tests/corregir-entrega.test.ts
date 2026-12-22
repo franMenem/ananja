@@ -1,4 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
+import { ERRORES_RPC_COMUNES } from "@/lib/dominio/errores-rpc";
 
 import {
   accionesDeEntrega,
@@ -65,7 +70,9 @@ describe("textoErrorEntrega", () => {
     expect(texto("ENTREGA_CON_DEVOLUCIONES", '{"origen":"automatica"}')).toContain("agarra directo");
     expect(texto("DEPOSITO_SIN_BOTELLAS", '{"disponible":1}')).toContain("(queda 1 de ese pedido)");
     expect(texto("STOCK_LOTE_INSUFICIENTE", '{"disponible":4}')).toBe("De ese pedido quedan 4 en el depósito.");
-    expect(texto("CANTIDAD_MENOR_A_VENDIDA", '{"vendidas":3}')).toContain("Ya vendió 3");
+    expect(texto("STOCK_INSUFICIENTE", '{"disponible":2,"producto":"Botella 500 ml"}')).toBe(
+      "En el depósito quedan 2 de Botella 500 ml.",
+    );
     expect(texto("CANTIDAD_MENOR_A_COMPROMETIDA", '{"minimo":5}')).toContain("en menos de 5");
     expect(texto("FECHA_POSTERIOR_A_VENTA", '{"fecha":"2026-10-02"}')).toContain("venta del 2 oct");
   });
@@ -78,6 +85,26 @@ describe("textoErrorEntrega", () => {
     "STOCK_LOTE_INSUFICIENTE", "STOCK_INSUFICIENTE", "CANTIDAD_MENOR_A_VENDIDA", "CANTIDAD_MENOR_A_COMPROMETIDA",
     "FECHA_POSTERIOR_A_VENTA", "FECHA_INVALIDA", "FECHA_FUTURA", "SIN_ITEMS",
   ];
+  it("son los mismos que levanta la migración, ni uno más ni uno menos", () => {
+    const leer = (ruta: string) => readFileSync(join(process.cwd(), ruta), "utf8");
+    const sql = leer("supabase/migrations/0096_entregas_eliminar_corregir.sql");
+    const deLaBase = [
+      ...sql.matchAll(/raise exception '([A-Z_]+)'/g),
+      // Los dos que se eligen en una variable antes del `raise`.
+      ...sql.matchAll(/(?:then|else) '(ITEM_CON_VENTAS|CANTIDAD_MENOR_A_VENDIDA)'/g),
+    ].map((m) => m[1]);
+    const ts = leer("lib/dominio/corregir-entrega.ts");
+    const fijos = ts.slice(ts.indexOf("const FIJOS"), ts.indexOf("export interface ContextoError"));
+    const deLaPantalla = [
+      ...Object.keys(ERRORES_RPC_COMUNES),
+      ...[...fijos.matchAll(/^  ([A-Z_]+):/gm)].map((m) => m[1]),
+      ...[...ts.matchAll(/case "([A-Z_]+)"/g)].map((m) => m[1]),
+    ];
+    const unicos = (lista: string[]) => [...new Set(lista)].sort();
+    expect(unicos(deLaBase)).toEqual(unicos(CODIGOS));
+    expect(unicos(deLaPantalla)).toEqual(unicos(CODIGOS));
+  });
+
   it.each(CODIGOS)("%s con detail ausente o con otra forma da un texto sano", (codigo) => {
     for (const details of [undefined, null, "", "no es json", "[1]", "3", '{"cantidad":"x","fecha":7,"origen":"toString"}', {}]) {
       const t = texto(codigo, details);

@@ -89,7 +89,7 @@ export function CorregirEntregaForm({
         );
         if (!error) return null;
         if (error.message === "ENTREGA_CAMBIO" || error.message === "ITEM_DESCONOCIDO") setDesactualizada(true);
-        return textoErrorEntrega(error, { accion: "corregir", tipo: "entrega", hoy, nombreDeProducto });
+        return textoErrorEntrega(error, { accion: "corregir", tipo: "entrega", hoy });
       },
       {
         seguirOcupada: true,

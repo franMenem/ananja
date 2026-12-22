@@ -133,13 +133,10 @@ export function leerDetalle(details: unknown): Detalle {
   return valor !== null && typeof valor === "object" && !Array.isArray(valor) ? (valor as Detalle) : {};
 }
 
-function numero(detalle: Detalle, ...claves: string[]): number | null {
-  for (const clave of claves) {
-    const crudo = detalle[clave];
-    const n = typeof crudo === "number" ? crudo : typeof crudo === "string" && crudo.trim() !== "" ? Number(crudo) : NaN;
-    if (Number.isInteger(n) && n >= 0) return n;
-  }
-  return null;
+function numero(detalle: Detalle, clave: string): number | null {
+  const crudo = detalle[clave];
+  const n = typeof crudo === "number" ? crudo : typeof crudo === "string" && crudo.trim() !== "" ? Number(crudo) : NaN;
+  return Number.isInteger(n) && n >= 0 ? n : null;
 }
 
 function texto(detalle: Detalle, clave: string): string | null {
@@ -185,8 +182,6 @@ export interface ContextoError {
   tipo: "entrega" | "devolucion";
   /** "yyyy-mm-dd", para escribir la fecha de una venta. */
   hoy: string;
-  /** Nombre de cada producto, por id. */
-  nombreDeProducto?: ReadonlyMap<string, string>;
 }
 
 const SIN_CONEXION = /failed to fetch|fetch failed|networkerror|load failed/i;
@@ -202,7 +197,7 @@ export function textoErrorEntrega(error: ErrorRpcEntrega, contexto: ContextoErro
     case "ENTREGA_NO_ENCONTRADA":
       return `Esta ${contexto.tipo === "devolucion" ? "devolución" : "entrega"} ya no existe.`;
     case "ENTREGA_CON_VENTAS": {
-      const n = numero(detalle, "cantidad", "vendidas");
+      const n = numero(detalle, "cantidad");
       const vendido =
         n === null || n === 0 ? "se vendieron botellas" : n === 1 ? "se vendió 1 botella" : `se vendieron ${n} botellas`;
       return `De esta entrega ya ${vendido}. Borrá primero esas ventas o corregí la cantidad.`;
@@ -225,13 +220,12 @@ export function textoErrorEntrega(error: ErrorRpcEntrega, contexto: ContextoErro
     }
     case "STOCK_INSUFICIENTE": {
       const n = numero(detalle, "disponible");
-      const producto =
-        texto(detalle, "producto") ?? contexto.nombreDeProducto?.get(texto(detalle, "producto_id") ?? "") ?? null;
+      const producto = texto(detalle, "producto");
       if (n === null) return "No hay tantas botellas en el depósito.";
       return `En el depósito ${quedanN(n)}${producto ? ` de ${producto}` : ""}.`;
     }
     case "CANTIDAD_MENOR_A_VENDIDA": {
-      const n = numero(detalle, "vendidas", "cantidad");
+      const n = numero(detalle, "cantidad");
       return n === null
         ? "No puede quedar en menos de lo que ya vendió de esta entrega."
         : `Ya vendió ${n} de esta entrega: no puede quedar en menos.`;
