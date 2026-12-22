@@ -166,7 +166,7 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
       await actual!.guardarIgual();
     });
     expect(actual!.alertaStock).toBeNull();
-    expect(actual!.error).toContain("Quedan 1.");
+    expect(actual!.error).toContain("Queda 1.");
     expect(actual!.saving).toBe(false);
   });
 

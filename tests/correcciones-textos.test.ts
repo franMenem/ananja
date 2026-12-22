@@ -56,3 +56,15 @@ describe("singular", () => {
     expect(mensaje).toMatch(/^Queda 1 unidad de Botella y/);
   });
 });
+
+describe("carga: cuántas quedan", () => {
+  const conStock = (codigo: string, disponible: number) =>
+    traducirErrorCarga(codigo, JSON.stringify({ detalle: JSON.stringify({ disponible }) }), textos, "P0001").mensaje;
+
+  it("singular y sin negativos", () => {
+    expect(conStock("entrega:STOCK_INSUFICIENTE", 1)).toContain("Queda 1.");
+    expect(conStock("entrega:STOCK_INSUFICIENTE", -3)).toContain("Quedan 0.");
+    expect(conStock("entrega:DEPOSITO_INSUFICIENTE", 1)).toContain("Hay 1 disponible para vender.");
+    expect(conStock("ventas:DEPOSITO_INSUFICIENTE", -3)).toContain("Hay 0 disponibles para vender.");
+  });
+});

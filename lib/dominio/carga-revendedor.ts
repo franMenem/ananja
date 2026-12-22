@@ -735,9 +735,11 @@ export function traducirErrorCarga(
   }
   if (disponible !== null && codigo === "DEPOSITO_INSUFICIENTE") {
     // No dice "quedan": un lote sin todos los costos no cuenta como disponible.
-    mensaje = `${mensaje} Hay ${disponible} disponibles para vender.`;
+    const hay = Math.max(disponible, 0);
+    mensaje = `${mensaje} Hay ${hay} ${hay === 1 ? "disponible" : "disponibles"} para vender.`;
   } else if (disponible !== null && codigo.startsWith("STOCK_")) {
-    mensaje = `${mensaje} Quedan ${disponible}.`;
+    const quedan = Math.max(disponible, 0);
+    mensaje = `${mensaje} ${quedan === 1 ? "Queda" : "Quedan"} ${quedan}.`;
   }
 
   if (!mensaje) {

@@ -65,10 +65,11 @@ function avisoDevolucion(details: string | undefined): AvisoStock {
     // sin detalle parseable, se muestra el mensaje sin números
   }
   const nombre = detalle.producto ?? "un producto";
+  const disponible = typeof detalle.disponible === "number" ? Math.max(detalle.disponible, 0) : null;
   return {
     mensaje:
-      typeof detalle.disponible === "number"
-        ? `${nombre}: ${detalle.disponible === 1 ? "queda 1 disponible" : `quedan ${detalle.disponible} disponibles`}.`
+      disponible !== null
+        ? `${nombre}: ${disponible === 1 ? "queda 1 disponible" : `quedan ${disponible} disponibles`}.`
         : `No alcanzan las ${envase(2)} de ${nombre}.`,
     disponible: null,
   };

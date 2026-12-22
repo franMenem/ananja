@@ -64,6 +64,16 @@ afterEach(() => {
 });
 
 describe("useEntregaForm: aviso de stock y Guardar igual", () => {
+  it("devolución: nunca dice un número negativo", async () => {
+    rpc.mockImplementationOnce(async () => ({
+      error: { message: "STOCK_REVENDEDOR_INSUFICIENTE", code: "P0001", details: JSON.stringify({ producto: "Aceite 500", disponible: -1 }) },
+    }));
+    await montar();
+    await act(async () => actual!.setCantidad("p1", 2));
+    await act(async () => actual!.handleContinuar());
+    expect(actual!.alerta!.mensaje).toBe("Aceite 500: quedan 0 disponibles.");
+  });
+
   it("devolución con aviso → Guardar igual (itemsPendientes, true) → éxito y navega", async () => {
     rpc.mockImplementationOnce(async () => STOCK);
     await montar();

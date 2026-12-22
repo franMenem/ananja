@@ -59,7 +59,7 @@ type ProductoDisponible = {
 
 type StockAlert = {
   producto: string;
-  disponible: number;
+  disponible: number | null;
 };
 
 function sugeridoDe(p: ProductoDisponible | undefined): number | null {
@@ -182,7 +182,7 @@ export function VentaForm({
           const detalle = leerDetalleError(detalleCrudo);
           setAlerta({
             producto: typeof detalle.producto === "string" ? detalle.producto : "un producto",
-            disponible: typeof detalle.disponible === "number" ? detalle.disponible : 0,
+            disponible: typeof detalle.disponible === "number" ? Math.max(detalle.disponible, 0) : null,
           });
           envio.liberar();
           return;
@@ -394,7 +394,7 @@ export function VentaForm({
         </h2>
         <p className="mt-2 text-[16px] text-text-muted">
           No tenés {concordar("tantos", "tantas")} {NEGOCIO.envase.plural} de{" "}
-          {alerta?.producto}. Tenés {alerta?.disponible}.
+          {alerta?.producto}.{typeof alerta?.disponible === "number" && ` Tenés ${alerta.disponible}.`}
         </p>
         <button
           type="button"
