@@ -209,29 +209,6 @@ export async function listarProductos(
   return { data: data.map(({ id, nombre, presentacion_ml }) => ({ id, nombre, presentacion_ml })), error: null };
 }
 
-/** Stock actual (`v_stock_actual.stock`) de un producto puntual — chequeo
- * de "no dejar stock negativo" antes de guardar un egreso manual
- * (`MovimientoForm`). `stock: 0` con `error` no nulo si la consulta
- * falla (mismo criterio que ya tenía la pantalla: no distingue "no hay
- * fila" de "no se pudo consultar"). */
-export async function obtenerStockActualProducto(
-  supabase: Supa,
-  productoId: string,
-): Promise<{ stock: number; error: string | null }> {
-  const { data, error } = await supabase
-    .from("v_stock_actual")
-    .select("stock")
-    .eq("producto_id", productoId)
-    .single();
-
-  if (error) {
-    console.error("obtenerStockActualProducto", error);
-    return { stock: 0, error: "No se pudo verificar el stock actual." };
-  }
-
-  return { stock: data?.stock ?? 0, error: null };
-}
-
 /**
  * Stock en poder de TODAS las revendedoras por lote y producto — para las
  * pantallas de lotes (solo admin; RLS de `entrega_items`/`ventas_revendedor`

@@ -14,8 +14,9 @@ import { BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { CLASE_ETIQUETA, Campo, Entrada, MensajeError, Selector } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import { Segmentos } from "@/components/ui/segmentos";
+import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
 import { SetFormHeader } from "@/components/page-header-context";
-import { obtenerStockActualProducto } from "@/lib/data/stock";
+import { avisoStockEgreso } from "@/lib/dominio/egreso-manual";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { MOTIVOS_EGRESO_MANUAL } from "@/lib/dominio/movimientos-stock";
 import { lotesDeProducto, type LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
@@ -38,6 +39,8 @@ type Producto = Pick<
  * se carga como venta, ver el aviso debajo del selector). */
 type MotivoEgreso = (typeof MOTIVOS_EGRESO_MANUAL)[number]["value"];
 
+type FilaEgreso = { lote_id?: string; cantidad: number };
+
 type MovimientoFormProps = {
   productos: Producto[];
   /** Lotes con stock del producto elegido — ver `lib/lotes-disponibles.ts`. */
@@ -53,9 +56,9 @@ const TITULO = "Sacar botellas del depósito";
 /**
  * Formulario de egreso manual de stock: producto, cantidad y nota
  * opcional. Guarda con la RPC `registrar_egreso_manual` (solo admin; una fila por lote
- * elegido, todas en una transacción). Antes de guardar consulta `v_stock_actual` fresco; si la
- * cantidad deja stock negativo, muestra una advertencia con "Guardar
- * igual" en vez de bloquear.
+ * elegido, todas en una transacción). El stock lo controla la base
+ * (`p_permitir_negativo: false`): si no alcanza, muestra el aviso con
+ * "Guardar igual" en vez de bloquear.
  *
  * El ingreso (producción) ya NO pasa por este componente — ver
  * `components/stock/lote-form.tsx` (varias presentaciones a la vez). Antes de esa
@@ -65,6 +68,8 @@ const TITULO = "Sacar botellas del depósito";
  * El vendedor ya no se elige: la RPC `registrar_egreso_manual` usa el vendedor
  * vinculado al usuario logueado.
  */
+
+const ERROR_AL_GUARDAR = "No se pudo guardar el movimiento. Probá de nuevo.";
 
 const ERRORES: Record<string, string> = {
   VENDEDOR_NO_REGISTRADO: "Tu usuario no está vinculado a un vendedor. Pedile al dueño que te dé de alta.",
@@ -83,93 +88,115 @@ export function MovimientoForm({
   const [cantidad, setCantidad] = useState(1);
   const [motivo, setMotivo] = useState<MotivoEgreso | "">(motivoInicial ?? "");
   const [nota, setNota] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [advertencia, setAdvertencia] = useState<{
-    stockActual: number;
-    stockResultante: number;
-  } | null>(null);
+  // El aviso guarda las filas del intento: "Guardar igual" manda esas mismas.
+  const guardado = useGuardadoConAviso<{ mensaje: string; filas: FilaEgreso[] }>();
 
   // Split por lote del producto elegido (ver `SelectorLote`) — un solo
   // producto a la vez en este formulario, a diferencia de
   // ComprobanteForm/EntregaForm.
   const [filasLote, setFilasLote] = useState<FilaLote[]>([]);
 
+  // Tras "Corregir cantidad" se piden los datos de nuevo. `SelectorLote`
+  // guarda su reparto, así que se vuelve a montar recién cuando llegan los
+  // `quedan` nuevos (`lotesConStock` pasa a ser otro).
+  const [lotesViejos, setLotesViejos] = useState<LoteConStockDeProducto[] | null>(null);
+  const [version, setVersion] = useState(0);
+  if (lotesViejos !== null && lotesViejos !== lotesConStock) {
+    setLotesViejos(null);
+    setVersion(version + 1);
+    setFilasLote([]);
+  }
+
+  // Cambiar producto, cantidad o reparto cierra el aviso: no se confirma algo
+  // distinto de lo que se leyó.
   function elegirProducto(id: string) {
+    if (id === productoId) return;
+    guardado.descartarAviso();
     setProductoId(id);
     setFilasLote([]);
+  }
+
+  function cambiarCantidad(nueva: number) {
+    if (nueva !== cantidad) guardado.descartarAviso();
+    setCantidad(nueva);
+  }
+
+  function cambiarReparto(filas: FilaLote[]) {
+    if (JSON.stringify(filas) !== JSON.stringify(filasLote)) guardado.descartarAviso();
+    setFilasLote(filas);
+  }
+
+  function corregirCantidad() {
+    guardado.descartarAviso();
+    setLotesViejos(lotesConStock);
+    router.refresh();
   }
 
   /** Filas para la RPC `registrar_egreso_manual` — una por lote elegido
    * (fusionando duplicados, mismo criterio que ComprobanteForm/EntregaForm),
    * o una sola sin `lote_id` sin split cargado todavía. */
-  function filasParaInsertar(): { lote_id?: string; cantidad: number }[] {
+  function filasParaInsertar(): FilaEgreso[] {
     if (filasLote.length === 0) return [{ cantidad }];
     return fusionarFilasDuplicadas(filasLote)
       .filter((fila) => fila.cantidad > 0)
       .map((fila) => ({ cantidad: fila.cantidad, lote_id: fila.loteId ?? undefined }));
   }
 
-  async function guardarMovimiento(motivo: MotivoEgreso) {
-    setSaving(true);
-    setError(null);
+  async function guardarMovimiento(motivo: MotivoEgreso, filas: FilaEgreso[], permitirNegativo: boolean) {
+    if (!guardado.empezar(permitirNegativo)) return;
+    try {
+      const supabase = createClient();
+      const { error: insertError } = await supabase.rpc("registrar_egreso_manual", {
+        p_producto_id: productoId,
+        p_motivo: motivo,
+        p_filas: filas,
+        p_nota: nota.trim() || undefined,
+        p_permitir_negativo: permitirNegativo,
+      });
 
-    const supabase = createClient();
-    const { error: insertError } = await supabase.rpc("registrar_egreso_manual", {
-      p_producto_id: productoId,
-      p_motivo: motivo,
-      p_filas: filasParaInsertar(),
-      p_nota: nota.trim() || undefined,
-    });
-    setSaving(false);
+      if (insertError) {
+        const aviso = avisoStockEgreso(insertError, {
+          producto: productoSeleccionado?.nombre ?? "el producto",
+          cantidad: filas.reduce((total, fila) => total + fila.cantidad, 0),
+          lotes: lotesConStock,
+        });
+        if (aviso !== null) guardado.avisar({ mensaje: aviso, filas });
+        else guardado.fallar(traducirErrorRpc(insertError.message, ERRORES, ERROR_AL_GUARDAR));
+        return;
+      }
 
-    if (insertError) {
-      setError(traducirErrorRpc(insertError.message, ERRORES, "No se pudo guardar el movimiento. Probá de nuevo."));
-      return;
+      guardado.completar();
+      router.push("/stock");
+      router.refresh();
+    } catch {
+      guardado.fallar(ERROR_AL_GUARDAR);
+    } finally {
+      guardado.liberar();
     }
-
-    router.push("/stock");
-    router.refresh();
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    setError(null);
+    guardado.limpiarError();
 
     if (!productoId) {
-      setError("Elegí un producto.");
+      guardado.fallar("Elegí un producto.");
       return;
     }
     if (motivo === "") {
-      setError("Elegí por qué salieron las botellas.");
+      guardado.fallar("Elegí por qué salieron las botellas.");
       return;
     }
     if (!Number.isFinite(cantidad) || cantidad <= 0) {
-      setError("La cantidad debe ser mayor a cero.");
+      guardado.fallar("La cantidad debe ser mayor a cero.");
       return;
     }
     if (filasLote.length > 0 && hayDescuadre(filasLote, cantidad)) {
-      setError("Revisá de qué pedido sale: las cantidades por pedido no suman el total.");
+      guardado.fallar("Revisá de qué pedido sale: las cantidades por pedido no suman el total.");
       return;
     }
 
-    setSaving(true);
-    const supabase = createClient();
-    const { stock: stockActual, error: stockError } = await obtenerStockActualProducto(supabase, productoId);
-    setSaving(false);
-
-    if (stockError) {
-      setError(stockError);
-      return;
-    }
-
-    const stockResultante = stockActual - cantidad;
-    if (stockResultante < 0) {
-      setAdvertencia({ stockActual, stockResultante });
-      return;
-    }
-
-    await guardarMovimiento(motivo);
+    await guardarMovimiento(motivo, filasParaInsertar(), false);
   }
 
   const productoSeleccionado = productos.find((p) => p.id === productoId);
@@ -196,14 +223,14 @@ export function MovimientoForm({
 
           <div className="flex flex-col gap-1.5">
             <span className={CLASE_ETIQUETA}>Cantidad</span>
-            <CantidadStepper value={cantidad} onChange={setCantidad} min={1} disableAtMin={false} />
+            <CantidadStepper value={cantidad} onChange={cambiarCantidad} min={1} disableAtMin={false} />
           </div>
           {productoId && (
             <SelectorLote
-              key={productoId}
+              key={`${productoId}:${version}`}
               cantidad={cantidad}
               lotes={lotesDeProducto(lotesConStock, productoId)}
-              onChange={setFilasLote}
+              onChange={cambiarReparto}
             />
           )}
         </SeccionForm>
@@ -258,23 +285,24 @@ export function MovimientoForm({
           </MensajeError>
         )}
 
-        {advertencia && (
+        {guardado.avisoVisible && (
           <Aviso role="alert">
-            <p className="text-[15px]">
-              Este egreso deja el stock de {productoSeleccionado?.nombre} en{" "}
-              {advertencia.stockResultante} (stock actual: {advertencia.stockActual}).
-            </p>
+            <p className="text-[15px]">{guardado.avisoVisible.mensaje}</p>
             <div className="mt-2 flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
-                onClick={() => setAdvertencia(null)}
-                className="min-h-12 flex-1 rounded-xl border border-primary bg-surface px-3 text-[16px] font-semibold text-primary"
+                onClick={corregirCantidad}
+                disabled={guardado.ocupado}
+                className="min-h-12 flex-1 rounded-xl border border-primary bg-surface px-3 text-[16px] font-semibold text-primary disabled:opacity-45"
               >
                 Corregir cantidad
               </button>
               <BotonAccion
-                onClick={() => (motivo === "" ? undefined : guardarMovimiento(motivo))}
-                cargando={saving}
+                onClick={() => {
+                  const filas = guardado.avisoVisible?.filas;
+                  if (motivo !== "" && filas) void guardarMovimiento(motivo, filas, true);
+                }}
+                cargando={guardado.ocupado}
                 textoCargando="Guardando…"
                 className="min-h-12 flex-1 rounded-xl bg-accent px-3 text-[16px] font-semibold text-primary-foreground disabled:opacity-45"
               >
@@ -284,12 +312,12 @@ export function MovimientoForm({
           </Aviso>
         )}
 
-        {error && <MensajeError>{error}</MensajeError>}
+        {guardado.mensajeError && <MensajeError>{guardado.mensajeError}</MensajeError>}
 
         <AccionesForm
           etiqueta="Guardar egreso"
-          cargando={saving}
-          disabled={!!advertencia}
+          cargando={guardado.ocupado}
+          disabled={guardado.avisoVisible !== null}
           cancelarHref="/stock"
           fija
         />

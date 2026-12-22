@@ -5710,6 +5710,7 @@ export type Database = {
           p_filas: Json
           p_motivo: string
           p_nota?: string
+          p_permitir_negativo?: boolean
           p_producto_id: string
         }
         Returns: Json
