@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { TablaRevendedoras } from "@/components/coordinador/tabla-revendedoras";
 import { VentaCoordinador, type LoteDepositoAdmin } from "@/components/coordinador/venta-coordinador";
 import { EliminarVentaButton } from "@/components/mi/eliminar-venta-button";
@@ -14,8 +12,7 @@ import {
   CELDA_TEXTO,
   ContenedorTabla,
   FILA_ENCABEZADO,
-  LINK_PRIMERA,
-  TABLA,
+  TABLA_AJUSTADA,
   TH_NUMERO,
   TH_PRIMERA,
   TH_TEXTO,
@@ -130,12 +127,7 @@ export function FichaCoordinador({
           <TablaRevendedoras
             aria-labelledby="coord-a-cargo"
             filas={revendedoras}
-            nombreEsLink
-            nombre={(r) => (
-              <Link prefetch={false} href={`/revendedores/${r.id}`} className={`${LINK_PRIMERA} text-primary hover:bg-background`}>
-                <span className="min-w-[6rem] break-words">{r.nombre}</span>
-              </Link>
-            )}
+            href={(r) => `/revendedores/${r.id}`}
           />
         )}
       </section>
@@ -169,6 +161,9 @@ export function FichaCoordinador({
   );
 }
 
+/** Menos margen lateral con la tarjeta angosta, para que entre a 320. */
+const FINA = "@max-xl:px-2";
+
 function VentasPropias({
   ventas,
   coordinadorNombre,
@@ -188,6 +183,10 @@ function VentasPropias({
   if (ventas.length === 0) {
     return <p className="py-2 text-[16px] text-text-muted">Todavía no cargó ventas propias.</p>;
   }
+  /** En angosto va debajo del detalle; en ancho, en su columna. */
+  const borrar = (ventaId: string) => (
+    <EliminarVentaButton ventaId={ventaId} redirectHref={null} ventaCoordinadora={{ nombre: coordinadorNombre }} />
+  );
   return (
     <ContenedorTabla
       aria-labelledby="coord-ventas"
@@ -198,19 +197,19 @@ function VentasPropias({
         </p>
       }
     >
-      <table className={TABLA}>
+      <table className={`${TABLA_AJUSTADA} @xl:min-w-max`}>
         <thead>
           <tr className={FILA_ENCABEZADO}>
-            <th scope="col" className={TH_PRIMERA}>
+            <th scope="col" className={`${TH_PRIMERA} ${FINA}`}>
               Fecha
             </th>
-            <th scope="col" className={TH_TEXTO}>
+            <th scope="col" className={`${TH_TEXTO} ${FINA}`}>
               Qué
             </th>
-            <th scope="col" className={TH_NUMERO}>
+            <th scope="col" className={`${TH_NUMERO} ${FINA}`}>
               Monto
             </th>
-            <th scope="col" className={TH_TEXTO}>
+            <th scope="col" className={`${TH_TEXTO} hidden @xl:table-cell`}>
               Acción
             </th>
           </tr>
@@ -218,20 +217,17 @@ function VentasPropias({
         <tbody>
           {ventas.map((v) => (
             <tr key={v.grupoId}>
-              <th scope="row" className={`${CELDA_PRIMERA} whitespace-nowrap`}>
+              <th scope="row" className={`${CELDA_PRIMERA} ${FINA} @xl:whitespace-nowrap`}>
                 {fechaDeTabla(v.fecha, anioActual)}
               </th>
-              <td className={`${CELDA_TEXTO} text-text`}>
-                <span className="block w-max max-w-[11rem]">{descripcionVentaPropia(v)}</span>
+              <td className={`${CELDA_TEXTO} ${FINA} text-text`}>
+                <span className="block @xl:w-max @xl:max-w-[11rem]">{descripcionVentaPropia(v)}</span>
+                <div className="@xl:hidden">{borrar(v.ventaId)}</div>
               </td>
-              <td className={`${CELDA_NUMERO} whitespace-nowrap`}>{formatCentavos(v.montoCentavos)}</td>
-              <td className={`${CELDA_TEXTO} whitespace-nowrap`}>
-                <EliminarVentaButton
-                  ventaId={v.ventaId}
-                  redirectHref={null}
-                  ventaCoordinadora={{ nombre: coordinadorNombre }}
-                />
+              <td className={`${CELDA_NUMERO} ${FINA} whitespace-nowrap @max-xl:text-[15px]`}>
+                {formatCentavos(v.montoCentavos)}
               </td>
+              <td className={`${CELDA_TEXTO} hidden whitespace-nowrap @xl:table-cell`}>{borrar(v.ventaId)}</td>
             </tr>
           ))}
         </tbody>

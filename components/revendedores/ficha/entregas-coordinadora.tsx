@@ -34,6 +34,9 @@ export type EntregasCoordinadoraProps = {
   anioActual: string;
 };
 
+/** Menos margen lateral con la tarjeta angosta, para que entre a 320. */
+const FINA = "@max-xl:px-2";
+
 const LINK = "inline-flex min-h-11 items-center text-[15px] font-semibold text-primary hover:underline";
 
 /**
@@ -78,13 +81,13 @@ export function EntregasCoordinadora({ entregas, anioActual }: EntregasCoordinad
             <table className={TABLA_AJUSTADA}>
               <thead>
                 <tr className={FILA_ENCABEZADO}>
-                  <th scope="col" className={`${TH_PRIMERA} w-px`}>
+                  <th scope="col" className={`${TH_PRIMERA} ${FINA} w-px`}>
                     Fecha
                   </th>
-                  <th scope="col" className={TH_TEXTO}>
+                  <th scope="col" className={`${TH_TEXTO} ${FINA}`}>
                     Qué pasó
                   </th>
-                  <th scope="col" className={`${TH_NUMERO} w-px`}>
+                  <th scope="col" className={`${TH_NUMERO} ${FINA} w-px`}>
                     Botellas
                   </th>
                 </tr>
@@ -103,10 +106,10 @@ export function EntregasCoordinadora({ entregas, anioActual }: EntregasCoordinad
               </tbody>
               <tfoot>
                 <tr className={FILA_TOTAL}>
-                  <th scope="row" colSpan={2} className={TH_TOTAL}>
+                  <th scope="row" colSpan={2} className={`${TH_TOTAL} ${FINA}`}>
                     Entregadas en total
                   </th>
-                  <td className={`${CELDA_TOTAL} whitespace-nowrap`}>
+                  <td className={`${CELDA_TOTAL} ${FINA} @xl:whitespace-nowrap`}>
                     {entregas.totalBotellas} {envase(entregas.totalBotellas)}
                   </td>
                 </tr>
@@ -159,8 +162,8 @@ function Entrega({
   return (
     <Fragment>
       <tr hidden={oculta}>
-        <th scope="row" className={CELDA_PRIMERA}>
-          <span className="block whitespace-nowrap">{fechaDeTabla(fila.fecha, anioActual)}</span>
+        <th scope="row" className={`${CELDA_PRIMERA} ${FINA}`}>
+          <span className="block @xl:whitespace-nowrap">{fechaDeTabla(fila.fecha, anioActual)}</span>
           <button
             type="button"
             aria-expanded={abierta}
@@ -171,10 +174,10 @@ function Entrega({
             Detalle
           </button>
         </th>
-        <td className={`${CELDA_TEXTO} break-words [overflow-wrap:anywhere] text-text`}>
+        <td className={`${CELDA_TEXTO} ${FINA} [overflow-wrap:anywhere] text-text`}>
           {esDevolucion ? `Devolvió ${fila.revendedoraNombre}` : `A ${fila.revendedoraNombre}`}
         </td>
-        <td className={`${CELDA_NUMERO} font-bold`}>
+        <td className={`${CELDA_NUMERO} ${FINA} font-bold`}>
           {esDevolucion ? "−" : "+"}
           {botellas}
         </td>

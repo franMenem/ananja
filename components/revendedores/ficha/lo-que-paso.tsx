@@ -54,7 +54,7 @@ const Raya = () => <span className="text-text-muted">—</span>;
 const SOLO_ANCHO = "hidden @3xl:table-cell";
 const SOLO_ANGOSTO = "@3xl:hidden";
 /** Menos margen lateral en angosto, para que entre a 320. */
-const FINA = "@max-3xl:px-2";
+const FINA = "@max-3xl:px-2 @max-3xl:last:pr-2";
 
 function claveDe(it: ItemLineaDeTiempo): string {
   if (it.clase === "pago") return `pago-${it.pago.id}`;
@@ -450,11 +450,11 @@ export function LoQuePasoFicha({
                       <td className={`${CELDA_TEXTO} ${SOLO_ANCHO}`}>
                         {r.acciones ? <div className="flex items-center gap-4">{r.acciones}</div> : <Raya />}
                       </td>
-                      <td className={`${CELDA_NUMERO} ${FINA} ${SOLO_ANGOSTO} whitespace-nowrap`}>
+                      <td className={`${CELDA_NUMERO} ${FINA} ${SOLO_ANGOSTO} whitespace-nowrap @max-[20rem]:pl-1`}>
                         {r.total !== "sin-botellas" && (
                           <span className="block font-bold">{r.total === null ? <Raya /> : conSigno(r.total)}</span>
                         )}
-                        {r.plata !== null && <span className="block">{r.plata}</span>}
+                        {r.plata !== null && <span className="block @max-[20rem]:text-[14px]">{r.plata}</span>}
                       </td>
                     </tr>
                     <tr id={idDetalle} hidden={oculto || !abierto} className="scroll-mt-24">

@@ -8,7 +8,7 @@
 import { compararPorFechaDesc } from "@/lib/fechas";
 import { normalizarTipoEntrega, type TipoEntrega } from "@/lib/dominio/tipo-entrega";
 
-/** Cuántas entregas se ven de entrada; el resto va plegado en un `<details>`. */
+/** Cuántas entregas se ven de entrada; el resto aparece con "Ver las anteriores". */
 export const ENTREGAS_COORDINADORA_VISIBLES = 20;
 
 export interface EntregaCruda {

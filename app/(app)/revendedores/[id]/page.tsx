@@ -23,10 +23,10 @@ import {
   listarVentasBorradasDeVendedor,
   listarValorStockDeVendedor,
   leerDeudaVendedor,
-  leerLotesDeDeposito,
   leerPlataEnManoDeTenedor,
   leerVendedorPorId,
 } from "@/lib/data/revendedores";
+import { leerLotesConStock } from "@/lib/data/lotes";
 import { armarEntregasCoordinadora } from "@/lib/dominio/entregas-coordinador";
 import { agruparVentasPropias } from "@/lib/dominio/venta-coordinador";
 import {
@@ -111,7 +111,7 @@ export default async function RevendedorDetallePage({
       // Lo que vendió ella misma (0073): sus propias filas de ventas_revendedor.
       listarVentasRevendedor(supabase, id),
       // Lotes con stock y costo para la hoja "Vendió ella".
-      leerLotesDeDeposito(supabase),
+      leerLotesConStock(supabase),
     ]);
     const { data: lotesVentasPropias } = await listarFechasDeLotes(
       supabase,
@@ -185,7 +185,13 @@ export default async function RevendedorDetallePage({
       botellas,
       ventasPropias,
       productos: productos.map((p) => ({ id: p.id, nombre: p.nombre })),
-      lotesAdmin: lotesDeposito.data,
+      lotesAdmin: lotesDeposito.data.map((l) => ({
+        loteId: l.loteId,
+        productoId: l.productoId,
+        fecha: l.fecha,
+        quedan: l.quedan,
+        costoAnanjaCentavos: l.costoAnanjaCentavos,
+      })),
     };
   };
 

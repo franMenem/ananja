@@ -10,8 +10,9 @@ import { VentaCoordinador } from "@/components/coordinador/venta-coordinador";
 import { CoordinadorHome } from "@/components/mi/coordinador-home";
 import { FichaCoordinador, type FichaCoordinadorProps } from "@/components/revendedores/ficha/ficha-coordinador";
 import { listarMisRevendedoras } from "@/lib/coordinador";
+import { leerLotesConStock, obtenerLotesConStock } from "@/lib/data/lotes";
 import { leerMiPlataEnMano } from "@/lib/data/mi";
-import { leerLotesDeDeposito, leerPlataEnManoDeTenedor } from "@/lib/data/revendedores";
+import { leerPlataEnManoDeTenedor } from "@/lib/data/revendedores";
 import type { RevendedoraCoordinador } from "@/lib/dominio/coordinador";
 import { totalesDeRevendedoras } from "@/lib/dominio/coordinador-tabla";
 import type { Database } from "@/lib/types";
@@ -96,22 +97,24 @@ describe("lecturas", () => {
       expect(await leer(sinFila)).toEqual({ data: null, error: null });
     }
   });
-  it("lotes del depósito: cualquiera de las dos lecturas que falle es error", async () => {
-    for (const tabla of ["v_stock_por_lote", "v_costo_lote_vigente"]) {
-      expect((await leerLotesDeDeposito(cliente({ [tabla]: falla }))).error).toMatch(/No se pudo/);
+  it("lotes del depósito: cualquiera de las tres lecturas que falle es error", async () => {
+    for (const tabla of ["v_stock_por_lote", "v_costo_lote_item", "v_costo_lote_vigente"]) {
+      expect((await leerLotesConStock(cliente({ [tabla]: falla }))).error).toMatch(/No se pudo/);
     }
   });
-  it("lotes del depósito: sin costo cargado, costo null", async () => {
-    const r = await leerLotesDeDeposito(
-      cliente({
+  it("lotes del depósito: sin costo cargado, costo null; la variante sin error da lo mismo", async () => {
+    const base = cliente({
         v_stock_por_lote: { data: [{ lote_id: "l", producto_id: "p", fecha: "2026-01-01", quedan: 4 }], error: null },
         v_costo_lote_vigente: {
           data: [{ lote_id: "l", producto_id: "p", costo_ananja_centavos: 500, tiene_costos: false }],
           error: null,
         },
-      }),
-    );
-    expect(r.data).toEqual([{ loteId: "l", productoId: "p", fecha: "2026-01-01", quedan: 4, costoAnanjaCentavos: null }]);
+    });
+    const r = await leerLotesConStock(base);
+    expect(r.data).toMatchObject([
+      { loteId: "l", productoId: "p", fecha: "2026-01-01", quedan: 4, costoAnanjaCentavos: null },
+    ]);
+    expect(await obtenerLotesConStock(base)).toEqual(r.data);
   });
 });
 
@@ -151,11 +154,11 @@ describe("tabla y pantallas", () => {
       <TablaRevendedoras
         aria-labelledby="t"
         filas={[fila({ id: "1" }), fila({ id: "2", debeCentavos: 0, enPoder: 4 })]}
-        nombre={(r) => r.nombre}
       />,
     );
     expect(caja.querySelector("thead")!.textContent).toBe("RevendedoraBotellasValorDebe");
-    expect(caja.querySelector("tfoot")!.textContent).toContain("Total7");
+    const pie = [...caja.querySelectorAll("tfoot tr > *")];
+    expect(pie[1].textContent).toBe("7");
     expect(caja.querySelector("tbody")!.textContent).toContain("Al día");
   });
 

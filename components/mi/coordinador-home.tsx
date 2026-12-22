@@ -127,7 +127,6 @@ export function CoordinadorHome({
           <TablaRevendedoras
             aria-labelledby="mi-revendedoras"
             filas={revendedoras}
-            nombre={(r) => <span className="block min-w-[6rem] break-words">{r.nombre}</span>}
             accion={(r) => <BotonEntregar revendedora={r} productos={productos} errorProductos={errorProductos} />}
           />
         )}
@@ -152,7 +151,7 @@ function BotonEntregar({
         type="button"
         onClick={() => setAbierto(true)}
         aria-label={`Entregar a ${revendedora.nombre}`}
-        className={`${BOTON_SECUNDARIO} flex px-3`}
+        className={`${BOTON_SECUNDARIO} flex px-3 text-[15px]`}
       >
         Entregar
       </button>
