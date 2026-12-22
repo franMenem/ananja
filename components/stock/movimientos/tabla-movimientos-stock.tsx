@@ -91,6 +91,9 @@ function Quien({
   return (
     <div className="flex flex-col gap-0.5">
       <Persona id={personaId} nombre={persona} />
+      {(f.clase === "entrega" || f.clase === "devolucion") && entrega && !entrega.automatica && persona && (
+        <span className="text-[13px] text-text-muted">Se corrige desde la ficha de {persona}</span>
+      )}
       {f.clase === "venta" && !f.deshecha && <span className="text-[13px] text-text-muted">agarró del depósito</span>}
     </div>
   );

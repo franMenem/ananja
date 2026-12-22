@@ -140,7 +140,7 @@ describe("Eliminados", () => {
     const html = renderToStaticMarkup(
       <ListaMovimientosStockEliminados
         borrados={[
-          { id: "b", tipo: "egreso", cantidad: 1, motivo: "degustacion", nota: null, created_at: "2026-12-01T15:00:00Z", borrado_at: "2026-12-02T15:00:00Z", producto: "Botella 500 ml", fecha_lote: null, lote_id: null, borrado_por: "Nico" },
+          { id: "b", tipo: "egreso", cantidad: 1, motivo: "degustacion", nota: null, created_at: "2026-12-01T15:00:00Z", borrado_at: "2026-12-02T15:00:00Z", producto: "Botella 500 ml", fecha_lote: null, lote_id: null, entrega_id: null, entrega_existe: null, borrado_por: "Nico" },
         ]}
       />,
     );

@@ -118,6 +118,10 @@ export type MovimientoStockBorrado = {
   producto: string | null;
   fecha_lote: string | null;
   lote_id: string | null;
+  /** Entrega o devolución de la que salió; `null` si no era de una. */
+  entrega_id: string | null;
+  /** Si esa entrega todavía está (se corrigió); `null` = no se pudo saber. */
+  entrega_existe: boolean | null;
   /** Quién lo borró; `null` si no se sabe. */
   borrado_por: string | null;
 };
@@ -133,7 +137,7 @@ export async function listarMovimientosStockBorrados(supabase: Supa): Promise<Mo
   try {
     const { data, error } = await supabase
       .from("movimientos_stock_borrados")
-      .select("id, tipo, cantidad, motivo, nota, created_at, borrado_at, producto_id, lote_id, borrado_por")
+      .select("id, tipo, cantidad, motivo, nota, created_at, borrado_at, producto_id, lote_id, borrado_por, entrega_id")
       .order("borrado_at", { ascending: false })
       .limit(100);
 
@@ -147,7 +151,9 @@ export async function listarMovimientosStockBorrados(supabase: Supa): Promise<Mo
     const productoIds = [...new Set(filas.map((f) => f.producto_id))];
     const borradorIds = [...new Set(filas.flatMap((f) => (f.borrado_por ? [f.borrado_por] : [])))];
 
-    const [fechas, { data: productos }, { data: borradores }] = await Promise.all([
+    const entregaIds = [...new Set(filas.flatMap((f) => (f.entrega_id ? [f.entrega_id] : [])))];
+
+    const [fechas, { data: productos }, { data: borradores }, entregas] = await Promise.all([
       fechasDeLotes(
         supabase,
         filas.flatMap((f) => (f.lote_id ? [f.lote_id] : [])),
@@ -156,7 +162,12 @@ export async function listarMovimientosStockBorrados(supabase: Supa): Promise<Mo
       borradorIds.length > 0
         ? supabase.from("vendedores").select("id, nombre").in("id", borradorIds)
         : Promise.resolve({ data: [] as { id: string; nombre: string }[] }),
+      entregaIds.length > 0
+        ? supabase.from("entregas_revendedor").select("id").in("id", entregaIds)
+        : Promise.resolve({ data: [] as { id: string }[], error: null }),
     ]);
+    if (entregas.error) console.error("listarMovimientosStockBorrados: entregas", entregas.error.message);
+    const existentes = entregas.error ? null : new Set((entregas.data ?? []).map((e) => e.id));
     const nombreProducto = new Map((productos ?? []).map((p) => [p.id, p.nombre]));
     const nombreBorrador = new Map((borradores ?? []).map((v) => [v.id, v.nombre]));
 
@@ -171,6 +182,8 @@ export async function listarMovimientosStockBorrados(supabase: Supa): Promise<Mo
       producto: nombreProducto.get(f.producto_id) ?? null,
       fecha_lote: f.lote_id ? (fechas.get(f.lote_id) ?? null) : null,
       lote_id: f.lote_id,
+      entrega_id: f.entrega_id,
+      entrega_existe: f.entrega_id && existentes ? existentes.has(f.entrega_id) : null,
       borrado_por: f.borrado_por ? (nombreBorrador.get(f.borrado_por) ?? null) : null,
     }));
   } catch (e) {
