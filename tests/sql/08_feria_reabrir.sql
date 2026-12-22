@@ -154,6 +154,41 @@ select t.reabrir();
 select t.ok(t.total('b500') = -3 and t.stock('L1','b250') = 5, 'reabre igual');
 rollback;
 
+-- Ya en negativo y la reapertura no lo empeora: solo la degustación del cierre.
+begin;
+select t.lote('L1', 10, 10, 0);
+select t.llevar(jsonb_build_array(t.r('b250','L1',5)));
+select t.cerrar(0, 2);
+select t.salida(8, 'L1');
+select t.ok(t.total() = -3 and t.suma('L1') = -3, 'negativo previo en el par devuelto');
+select t.reabrir();
+select t.ok(t.total() = -3 and t.suma('L1') = -3, 'sigue igual');
+rollback;
+
+-- Ya en negativo y empeora: `disponible` es 0, no el negativo.
+begin;
+select t.lote('L1', 10, 10, 0);
+select t.llevar(jsonb_build_array(t.r('b250','L1',5)));
+select t.cerrar_parte('F1','rev','b250', 4);
+select t.salida(12, 'L1');
+select t.ok(t.suma('L1') = -3, 'negativo previo');
+select t.error(t.q_reabrir(), 'DEPOSITO_SIN_BOTELLAS', t.detalle('L1', 0, 4));
+rollback;
+
+-- ── Dos tamaños fallan a la vez: informa el primero por nombre ───────────
+begin;
+select t.lote('L1', 10, 10, 10);
+select t.llevar(jsonb_build_array(t.r('b500','L1',5), t.r('b250','L1',5)));
+select t.como('admin');
+select public.feria_cerrar_participacion(t.id('F1'), t.id('rev'), t.hoy(),
+  jsonb_build_array(
+    jsonb_build_object('producto_id', t.id('b500'), 'cantidad', 3),
+    jsonb_build_object('producto_id', t.id('b250'), 'cantidad', 4)),
+  '[]', '[]', 0, 0, 0, null);
+select t.entrega('rev2', jsonb_build_array(t.r('b500','L1',8), t.r('b250','L1',9)));
+select t.error(t.q_reabrir(), 'DEPOSITO_SIN_BOTELLAS', t.detalle('L1', 0, 4));
+rollback;
+
 -- ── Salida sin pedido ────────────────────────────────────────────────────
 -- El total alcanza: no rechaza, aunque `quedan` de L1 (que la descuenta) no.
 begin;
