@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { agruparFacturasDeGastos, type FacturaGasto, type FacturaGastoRow } from "@/lib/dominio/gastos";
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database, Tables } from "@/lib/types";
 
 type Supa = SupabaseClient<Database>;
@@ -40,23 +41,25 @@ export async function listarGastos(
   supabase: Supa,
   filtros: FiltrosGastos = {},
 ): Promise<{ data: GastoRow[]; error: string | null }> {
-  let query = supabase
-    .from("gastos")
-    .select(COLUMNAS_GASTO)
-    .order("fecha", { ascending: false })
-    .order("created_at", { ascending: false });
-
-  if (filtros.categoriaId) query = query.eq("categoria_id", filtros.categoriaId);
-  if (filtros.rango) query = query.gte("fecha", filtros.rango.desde).lt("fecha", filtros.rango.hasta);
-
-  const { data, error } = await query;
+  // Lista completa (la tabla lleva Total): por páginas, con orden estable.
+  const { data, error } = await leerTodasLasPaginas((desde, hasta) => {
+    let query = supabase
+      .from("gastos")
+      .select(COLUMNAS_GASTO)
+      .order("fecha", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id");
+    if (filtros.categoriaId) query = query.eq("categoria_id", filtros.categoriaId);
+    if (filtros.rango) query = query.gte("fecha", filtros.rango.desde).lt("fecha", filtros.rango.hasta);
+    return query.range(desde, hasta);
+  });
   if (error) {
     console.error("listarGastos", error);
     return { data: [], error: "No se pudo cargar la lista de gastos." };
   }
   // El embed anidado no tipa bien contra el jsonb que devuelve PostgREST —
   // el cast queda encerrado acá, no en la página.
-  return { data: (data ?? []) as unknown as GastoRow[], error: null };
+  return { data: data as unknown as GastoRow[], error: null };
 }
 
 /** Resultado de leer un gasto: "no existe" y "no se pudo leer" (red/RLS) son

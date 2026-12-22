@@ -4,6 +4,7 @@ import { claseChip } from "@/components/ui/chip";
 import { NumeroGrande } from "@/components/ui/numero-grande";
 import { Tarjeta } from "@/components/ui/tarjeta";
 import { labelDePeriodo } from "@/lib/fechas";
+import { reglaGanancia } from "@/lib/dominio/gastos-ganancia-tabla";
 import type { DesgloseResultado } from "@/lib/dominio/margen";
 import { formatCentavos } from "@/lib/money";
 
@@ -38,6 +39,17 @@ export function GananciaHeader({
    * tarjeta, un esqueleto del mismo tamaño. */
   cargando?: boolean;
 }) {
+  // Misma regla que las filas y el Total de "Por mes". `null` = hay ventas y
+  // ninguna tiene costo.
+  const ganancia = desglose
+    ? reglaGanancia({
+        algunCostoCargado: desglose.algunCostoCargado,
+        unidadesSinCosto: desglose.unidadesSinCosto,
+        margenCentavos: desglose.gananciaCentavos + desglose.gastosCentavos,
+        gastosCentavos: desglose.gastosCentavos,
+      }).gananciaCentavos
+    : null;
+
   return (
     <>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Período">
@@ -60,17 +72,9 @@ export function GananciaHeader({
         <Tarjeta className="flex flex-col gap-3">
           <NumeroGrande
             etiqueta={`Ganaste en ${labelDePeriodo(desglose.periodo).toLowerCase()}`}
-            tono={
-              !desglose.algunCostoCargado
-                ? undefined
-                : desglose.gananciaCentavos > 0
-                  ? "ok"
-                  : desglose.gananciaCentavos < 0
-                    ? "debe"
-                    : undefined
-            }
+            tono={ganancia === null || ganancia === 0 ? undefined : ganancia > 0 ? "ok" : "debe"}
           >
-            {desglose.algunCostoCargado ? formatCentavos(desglose.gananciaCentavos) : "Sin costos cargados"}
+            {ganancia === null ? "Sin costos cargados" : formatCentavos(ganancia)}
           </NumeroGrande>
           <div className="border-t border-line pt-2">
             <FilasResultado desglose={desglose} mostrarTotal={false} />

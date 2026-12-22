@@ -24,6 +24,7 @@ import {
   listarVendedoresNombre,
   type DatosGraficos,
 } from "@/lib/data/ganancia";
+import { totalDeMeses } from "@/lib/dominio/gastos-ganancia-tabla";
 import {
   agruparMargenVendedorPorPeriodo,
   calcularGananciaAnanjaPorPeriodo,
@@ -113,6 +114,7 @@ export default function GananciaPage() {
     () => calcularGananciaAnanjaPorPeriodo(margenRows, gastosOperativos, "anio"),
     [margenRows, gastosOperativos],
   );
+  const filasMostradas = filasAnanjaPorMes.slice(0, 12);
   const vendedorPorMes = useMemo(() => agruparMargenVendedorPorPeriodo(margenRows, "mes"), [margenRows]);
   const vendedorPorAnio = useMemo(() => agruparMargenVendedorPorPeriodo(margenRows, "anio"), [margenRows]);
 
@@ -164,7 +166,10 @@ export default function GananciaPage() {
         </>
       ) : mostrarCuenta ? (
         <>
-          <TablaPorMes filas={filasAnanjaPorMes.slice(0, 12)} />
+          <TablaPorMes
+            filas={filasMostradas}
+            total={totalDeMeses(margenRows, gastosOperativos, filasMostradas.map((f) => f.periodo))}
+          />
 
           <GananciaVendedores
             mesActual={mesActual}

@@ -19,6 +19,7 @@ import {
   type FilaMargenVentasCruda,
   type GastoConCategoriaCrudo,
 } from "@/lib/dominio/margen";
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database } from "@/lib/types";
 
 type Supa = SupabaseClient<Database>;
@@ -145,13 +146,19 @@ export async function listarMargenVentas(
    * el anterior, no toda la vida). Sin esto, trae todo, como `/ganancia`. */
   desde?: string,
 ): Promise<{ data: FilaMargenVentasCruda[]; error: string | null }> {
-  const consulta = supabase.from("v_margen_ventas").select(COLUMNAS_MARGEN_VENTAS);
-  const { data, error } = await (desde ? consulta.gte("fecha", desde) : consulta);
+  // Completa, por páginas. La vista no tiene `id`: se ordena por todas las
+  // columnas que se piden (dos filas empatadas en todas suman igual).
+  const { data, error } = await leerTodasLasPaginas((inicio, fin) => {
+    let consulta = supabase.from("v_margen_ventas").select(COLUMNAS_MARGEN_VENTAS);
+    if (desde) consulta = consulta.gte("fecha", desde);
+    for (const columna of COLUMNAS_MARGEN_VENTAS.split(", ")) consulta = consulta.order(columna);
+    return consulta.range(inicio, fin);
+  });
   if (error) {
     console.error("listarMargenVentas", error);
     return { data: [], error: "No se pudo cargar la información de ganancia." };
   }
-  return { data: data ?? [], error: null };
+  return { data, error: null };
 }
 
 /** Gastos con su categoría (`categorias_gasto.es_costo_produccion`) — para
@@ -162,15 +169,16 @@ export async function listarGastosConCategoria(
   /** "yyyy-mm-dd": solo gastos desde esa fecha (ver `listarMargenVentas`). */
   desde?: string,
 ): Promise<{ data: GastoConCategoriaCrudo[]; error: string | null }> {
-  const consulta = supabase
-    .from("gastos")
-    .select("fecha, monto_centavos, categorias_gasto(es_costo_produccion)");
-  const { data, error } = await (desde ? consulta.gte("fecha", desde) : consulta);
+  const { data, error } = await leerTodasLasPaginas((inicio, fin) => {
+    let consulta = supabase.from("gastos").select("fecha, monto_centavos, categorias_gasto(es_costo_produccion)");
+    if (desde) consulta = consulta.gte("fecha", desde);
+    return consulta.order("id").range(inicio, fin);
+  });
   if (error) {
     console.error("listarGastosConCategoria", error);
     return { data: [], error: "No se pudo cargar la información de ganancia." };
   }
-  return { data: (data ?? []) as unknown as GastoConCategoriaCrudo[], error: null };
+  return { data: data as unknown as GastoConCategoriaCrudo[], error: null };
 }
 
 /** Ids de las coordinadoras (`vendedores.rol = 'coordinador'`) — `/ganancia`

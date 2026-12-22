@@ -33,6 +33,7 @@ vi.mock("@/lib/data/gastos", () => ({
 }));
 
 import GastosPage from "@/app/(app)/gastos/page";
+import { formatCentavos } from "@/lib/money";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -151,5 +152,52 @@ describe("/gastos", () => {
     listarGastos.mockResolvedValue({ data: [GASTO], error: null });
     await montar();
     expect(listarGastos).toHaveBeenLastCalledWith({ categoriaId: "k1", rango: undefined });
+  });
+
+  it("un mes sin gastos deja el selector a la vista (celular y escritorio) para cambiar de mes", async () => {
+    query = "m=2026-07";
+    listarGastos.mockResolvedValue({ data: [], error: null });
+    await montar();
+    expect(texto()).toContain("No hay gastos que coincidan con el filtro.");
+    expect(document.querySelectorAll('input[aria-label="Filtrar por mes"]')).toHaveLength(2);
+  });
+
+  it("también con la lista caída se puede cambiar de mes, y no hay Total", async () => {
+    listarGastos.mockResolvedValue({ data: [], error: "No se pudo cargar la lista de gastos." });
+    await montar();
+    expect(document.querySelectorAll('input[aria-label="Filtrar por mes"]')).toHaveLength(2);
+    expect(texto()).not.toContain("Total");
+  });
+
+  it("una tabla con sus columnas, encabezados de mes, filas-link, 'Sin factura' y Total de lo filtrado", async () => {
+    listarGastos.mockResolvedValue({
+      data: [GASTO, { ...GASTO, id: "g2", fecha: "2025-03-09", monto_centavos: 2500, imagen_path: "x.pdf" }],
+      error: null,
+    });
+    await montar();
+    expect([...document.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
+      "Fecha",
+      "Concepto",
+      "Medio",
+      "Quién",
+      "Factura",
+      "Monto",
+    ]);
+    expect([...document.querySelectorAll('th[scope="colgroup"]')].map((th) => th.textContent)).toHaveLength(2);
+    expect(texto()).toContain("MARZO 2025");
+    expect(texto()).toContain("9 mar 2025");
+    // Toda la fila lleva al gasto; en el teclado entra una sola vez.
+    const links = [...document.querySelectorAll('tbody a[href="/gastos/g1"]')];
+    expect(links).toHaveLength(6);
+    expect(links.filter((a) => a.getAttribute("tabindex") !== "-1")).toHaveLength(1);
+    expect(texto().match(/Sin factura/g)).toHaveLength(1);
+    expect(document.querySelector("tfoot")!.textContent).toBe(`Total (todos los meses)${formatCentavos(152500)}`);
+  });
+
+  it("con un mes elegido la fila de abajo dice 'Total'", async () => {
+    query = "m=2026-11";
+    listarGastos.mockResolvedValue({ data: [GASTO], error: null });
+    await montar();
+    expect(document.querySelector("tfoot")!.textContent).toBe(`Total${formatCentavos(150000)}`);
   });
 });
