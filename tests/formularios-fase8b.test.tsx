@@ -31,6 +31,21 @@ vi.mock("@/app/(app)/revendedores/invitar/actions", () => ({
 const INSUMOS = [
   { id: "i1", nombre: "Etiqueta frente", tipo: "etiqueta", unidad: "unidad", umbral_minimo: 0, activo: true },
   { id: "i2", nombre: "Etiqueta retro", tipo: "etiqueta", unidad: "unidad", umbral_minimo: 0, activo: true },
+  { id: "e1", nombre: "Envase vacío", tipo: "envase", unidad: "unidad", umbral_minimo: 0, activo: true },
+  { id: "e2", nombre: "Envase con stock", tipo: "envase", unidad: "unidad", umbral_minimo: 0, activo: true },
+  { id: "e3", nombre: "Envase usado", tipo: "envase", unidad: "unidad", umbral_minimo: 0, activo: true },
+];
+const STOCK = vi.hoisted(() => ({
+  filas: [] as { insumo_id: string; stock: number }[],
+  error: null as string | null,
+  conMovimientos: new Set<string>(),
+}));
+const STOCK_NORMAL = [
+  { insumo_id: "i1", stock: 10 },
+  { insumo_id: "i2", stock: 10 },
+  { insumo_id: "e1", stock: 0 },
+  { insumo_id: "e2", stock: 4 },
+  { insumo_id: "e3", stock: 0 },
 ];
 vi.mock("@/lib/data/insumos", () => ({
   listarRecetas: async () => ({
@@ -40,6 +55,8 @@ vi.mock("@/lib/data/insumos", () => ({
     ],
   }),
   listarInsumosActivos: async () => ({ data: INSUMOS, error: null }),
+  listarStockInsumos: async () => ({ data: STOCK.filas, error: STOCK.error }),
+  envasesConMovimientos: async () => STOCK.conMovimientos,
 }));
 
 import { PageHeaderProvider } from "@/components/page-header-context";
@@ -161,6 +178,39 @@ describe("Cargar una compra de insumos", () => {
     const mas = c.querySelector("details")!;
     expect(mas.textContent).toContain("Más datos (opcional)");
     expect(mas.querySelector("#factura-nota")).not.toBeNull();
+  });
+});
+
+const opcionesDeInsumo = (c: HTMLElement) =>
+  Array.from(c.querySelector("select")!.querySelectorAll("option"))
+    .filter((o) => o.value !== "")
+    .map((o) => o.textContent);
+
+describe("Insumos sin envases en los formularios", () => {
+  it("compra: nunca ofrece envases, tengan o no stock o movimientos", async () => {
+    Object.assign(STOCK, { filas: STOCK_NORMAL, error: null, conMovimientos: new Set(["e3"]) });
+    const c = await montar(<CompraFacturaForm insumoInicial="e2" />);
+    expect(opcionesDeInsumo(c)).toEqual(["Etiqueta frente", "Etiqueta retro"]);
+    expect((c.querySelector("select") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("ajuste: oculta el envase vacío y muestra el que tiene stock o movimientos", async () => {
+    Object.assign(STOCK, { filas: STOCK_NORMAL, error: null, conMovimientos: new Set(["e3"]) });
+    const c = await montar(<AjusteInsumoForm />);
+    expect(opcionesDeInsumo(c)).toEqual(["Etiqueta frente", "Etiqueta retro", "Envase con stock", "Envase usado"]);
+  });
+
+  it("ajuste: si no se puede leer el stock, se muestran todos", async () => {
+    Object.assign(STOCK, { filas: [], error: "No se pudo cargar el stock de insumos.", conMovimientos: new Set() });
+    const c = await montar(<AjusteInsumoForm />);
+    expect(opcionesDeInsumo(c)).toContain("Envase vacío");
+  });
+
+  it("nuevo insumo: no se puede elegir el tipo envases", async () => {
+    const c = await montar(<NuevoInsumoForm />);
+    expect(c.textContent).toContain("Materia prima");
+    expect(c.textContent).toContain("Etiquetas");
+    expect(c.textContent).not.toContain("Envases");
   });
 });
 

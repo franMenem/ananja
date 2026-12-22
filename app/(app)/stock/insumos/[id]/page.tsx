@@ -66,10 +66,15 @@ export default async function InsumoDetailPage({
         titulo={insumo.nombre}
         pregunta="¿Cuánto queda y qué pasó con este insumo?"
         acciones={
-          <div className="grid w-full grid-cols-1 gap-2 min-[400px]:grid-cols-2 md:w-auto">
-            <LinkBoton prefetch={false} href="/stock/insumos/factura" className={`${BOTON_PRIMARIO} flex px-4`}>
-              Cargar compra
-            </LinkBoton>
+          <div
+            className={`grid w-full grid-cols-1 gap-2 md:w-auto ${insumo.tipo === "envase" ? "" : "min-[400px]:grid-cols-2"}`}
+          >
+            {/* Los envases los pone el proveedor: no se compran desde acá. */}
+            {insumo.tipo !== "envase" && (
+              <LinkBoton prefetch={false} href="/stock/insumos/factura" className={`${BOTON_PRIMARIO} flex px-4`}>
+                Cargar compra
+              </LinkBoton>
+            )}
             <LinkBoton prefetch={false} href="/stock/insumos/ajuste" className={`${BOTON_SECUNDARIO} flex px-4`}>
               Ajustar
             </LinkBoton>

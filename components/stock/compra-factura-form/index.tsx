@@ -80,8 +80,10 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
 
   useEffect(() => {
     let cancelled = false;
-    listarInsumosActivos(createClient()).then(({ data, error: listarError }) => {
+    listarInsumosActivos(createClient()).then(({ data: activos, error: listarError }) => {
       if (cancelled) return;
+      // Los envases los pone el proveedor: no se compran.
+      const data = activos.filter((insumo) => insumo.tipo !== "envase");
       setInsumos(data);
       setInsumosError(listarError);
       setInsumosLoading(false);

@@ -4,9 +4,9 @@ import { TablaInsumos, type FilaTablaInsumo } from "@/components/stock/insumos/t
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
 import { LinkBoton } from "@/components/ui/link-boton";
-import { listarStockInsumos, obtenerUltimasComprasInsumos } from "@/lib/data/insumos";
+import { envasesConMovimientos, listarStockInsumos, obtenerUltimasComprasInsumos } from "@/lib/data/insumos";
 import { obtenerRecetasYPresentaciones } from "@/lib/data/stock";
-import { agruparPorTipo, alcanceDeInsumo } from "@/lib/dominio/insumos";
+import { agruparPorTipo, alcanceDeInsumo, esInsumoVisible } from "@/lib/dominio/insumos";
 import { createClient } from "@/lib/supabase/server";
 
 // Datos en vivo: nunca cachear el stock de insumos (debe reflejar el
@@ -18,6 +18,8 @@ export const dynamic = "force-dynamic";
  * insumo (agrupada por tipo: materia prima, envases, etiquetas): lo que
  * queda, para cuántas botellas alcanza con ESE insumo según su receta, el
  * mínimo, el estado y la última compra (solo compras: un ajuste no cuenta).
+ * Los envases los pone el proveedor: solo aparecen si tienen stock o algún
+ * movimiento (`esInsumoVisible`).
  */
 export default async function InsumosPage() {
   const supabase = await createClient();
@@ -25,8 +27,15 @@ export default async function InsumosPage() {
     listarStockInsumos(supabase),
     obtenerRecetasYPresentaciones(supabase),
   ]);
-  const grupos = agruparPorTipo(stock);
-  const ids = stock.flatMap((s) => (s.insumo_id ? [s.insumo_id] : []));
+  const conMovimientos = await envasesConMovimientos(
+    supabase,
+    stock.flatMap((s) => (s.tipo === "envase" && s.stock === 0 && s.insumo_id ? [s.insumo_id] : [])),
+  );
+  const visibles = stock.filter((s) =>
+    esInsumoVisible({ tipo: s.tipo, stock: s.stock, tieneMovimientos: conMovimientos.has(s.insumo_id ?? "") }),
+  );
+  const grupos = agruparPorTipo(visibles);
+  const ids = visibles.flatMap((s) => (s.insumo_id ? [s.insumo_id] : []));
   const ultimasCompras = await obtenerUltimasComprasInsumos(supabase, ids);
 
   const filas: FilaTablaInsumo[] = grupos.flatMap((grupo) =>

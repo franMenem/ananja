@@ -127,6 +127,26 @@ export async function listarInsumosActivos(supabase: Supa): Promise<{ data: Insu
   return { data: data ?? [], error: null };
 }
 
+/**
+ * De los `insumoIds` pedidos, los que tienen algún movimiento. Se usa con los
+ * envases sin stock, para no esconder datos (`esInsumoVisible`). Un conteo
+ * (`head: true`) por insumo; si falla, el insumo cuenta como "con
+ * movimientos" (ante la duda, se muestra).
+ */
+export async function envasesConMovimientos(supabase: Supa, insumoIds: string[]): Promise<Set<string>> {
+  const conMovimientos = await Promise.all(
+    insumoIds.map(async (id) => {
+      const { count, error } = await supabase
+        .from("movimientos_insumo")
+        .select("id", { count: "exact", head: true })
+        .eq("insumo_id", id);
+      if (error) console.error("envasesConMovimientos", error);
+      return error || count !== 0 ? id : null;
+    }),
+  );
+  return new Set(conMovimientos.filter((id) => id !== null));
+}
+
 /** Fila cruda del `select` de `obtenerUltimasComprasInsumos` — separada del
  * fetch para que "quedarse con la compra más reciente por insumo" sea
  * testeable sin mockear supabase (`elegirUltimasComprasPorInsumo`,

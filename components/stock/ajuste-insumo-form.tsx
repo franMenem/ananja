@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { listarInsumosActivos } from "@/lib/data/insumos";
-import { UNIDAD_INSUMO_LABELS, type Insumo } from "@/lib/dominio/insumos";
+import { envasesConMovimientos, listarInsumosActivos, listarStockInsumos } from "@/lib/data/insumos";
+import { esInsumoVisible, UNIDAD_INSUMO_LABELS, type Insumo } from "@/lib/dominio/insumos";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { ajustarInsumo } from "@/lib/insumos";
 import { MontoInput } from "@/components/monto-input";
@@ -54,11 +54,27 @@ export function AjusteInsumoForm() {
   useEffect(() => {
     let cancelled = false;
     const supabase = createClient();
-    listarInsumosActivos(supabase).then(({ data }) => {
+    async function cargar() {
+      const [{ data }, { data: stock }] = await Promise.all([
+        listarInsumosActivos(supabase),
+        listarStockInsumos(supabase),
+      ]);
+      // Sin stock leído queda en `null` (desconocido) y el insumo se muestra.
+      const stockPorId = new Map(stock.map((s) => [s.insumo_id, s.stock]));
+      const stockDe = (insumo: Insumo) => stockPorId.get(insumo.id) ?? null;
+      const conMovimientos = await envasesConMovimientos(
+        supabase,
+        data.filter((i) => i.tipo === "envase" && stockDe(i) === 0).map((i) => i.id),
+      );
       if (cancelled) return;
-      setInsumos(data);
+      setInsumos(
+        data.filter((i) =>
+          esInsumoVisible({ tipo: i.tipo, stock: stockDe(i), tieneMovimientos: conMovimientos.has(i.id) }),
+        ),
+      );
       setInsumosLoading(false);
-    });
+    }
+    cargar();
     return () => {
       cancelled = true;
     };
@@ -168,7 +184,7 @@ export function AjusteInsumoForm() {
             value={nota}
             onChange={(event) => setNota(event.target.value)}
             rows={2}
-            placeholder={`Ej. conteo ${proveedor.loDe}, rotura de 3 envases`}
+            placeholder={`Ej. conteo ${proveedor.loDe}, 3 etiquetas falladas`}
           />
         </Campo>
       </SeccionForm>

@@ -57,7 +57,7 @@ function opcionesDeInicio(proveedor: string): Opcion[] {
     { id: "gasto", titulo: "Pagué un gasto", ayuda: "con foto de la factura", Icono: IconExpense, href: "/gastos/nuevo" },
     { id: "entregue", titulo: "Entregué botellas", ayuda: "a una revendedora", Icono: IconRevendedores, siguiente: "entrega" },
     { id: "pedido", titulo: "Llegó un pedido", ayuda: proveedor, Icono: IconLotes, href: "/stock/lotes/nuevo" },
-    { id: "insumos", titulo: "Compré insumos", ayuda: "aceite, etiquetas, envases", Icono: IconInsumos, href: "/stock/insumos/factura" },
+    { id: "insumos", titulo: "Compré insumos", ayuda: "aceite, etiquetas", Icono: IconInsumos, href: "/stock/insumos/factura" },
   ];
 }
 

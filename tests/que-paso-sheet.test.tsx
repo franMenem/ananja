@@ -76,6 +76,7 @@ describe("QuePasoSheet", () => {
     expect(texto("Pagué un gasto")?.getAttribute("href")).toBe("/gastos/nuevo");
     expect(texto("Llegó un pedido")?.getAttribute("href")).toBe("/stock/lotes/nuevo");
     expect(texto("Compré insumos")?.getAttribute("href")).toBe("/stock/insumos/factura");
+    expect(texto("Compré insumos")?.textContent).not.toMatch(/envase/i);
   });
 
   it("\"Llegó un pedido\" nombra al proveedor configurado, o dice \"del proveedor\"", () => {

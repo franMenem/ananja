@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { envasesConMovimientos } from "@/lib/data/insumos";
 import {
   calcularBajoUmbral,
   calcularConsumoLote,
@@ -406,5 +407,26 @@ describe("esInsumoVisible", () => {
     expect(esInsumoVisible({ tipo: "envase", stock: -1, tieneMovimientos: false })).toBe(true);
     expect(esInsumoVisible({ tipo: "envase", stock: 0, tieneMovimientos: true })).toBe(true);
     expect(esInsumoVisible({ tipo: "envase", stock: null, tieneMovimientos: false })).toBe(true);
+  });
+});
+
+describe("envasesConMovimientos", () => {
+  const cliente = (porId: Record<string, { count: number | null; error: unknown }>) =>
+    ({
+      from: () => ({ select: () => ({ eq: (_col: string, id: string) => Promise.resolve(porId[id]) }) }),
+    }) as unknown as Parameters<typeof envasesConMovimientos>[0];
+
+  it("devuelve los que tienen movimientos y, si el conteo falla, los cuenta igual", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const resultado = await envasesConMovimientos(
+      cliente({
+        sin: { count: 0, error: null },
+        con: { count: 2, error: null },
+        falla: { count: null, error: { message: "x" } },
+      }),
+      ["sin", "con", "falla"],
+    );
+    expect([...resultado].sort()).toEqual(["con", "falla"]);
+    vi.restoreAllMocks();
   });
 });

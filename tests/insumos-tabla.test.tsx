@@ -14,6 +14,23 @@ vi.mock("@/components/stock/eliminar-ajuste-insumo-accion", () => ({
   EliminarAjusteInsumoAccion: () => <button>ELIMINAR-AJUSTE</button>,
 }));
 
+const lectura = vi.hoisted(() => ({
+  stock: [] as Record<string, unknown>[],
+  error: null as string | null,
+  conMovimientos: new Set<string>(),
+  insumo: null as Record<string, unknown> | null,
+}));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/data/insumos", () => ({
+  listarStockInsumos: async () => ({ data: lectura.stock, error: lectura.error }),
+  envasesConMovimientos: async () => lectura.conMovimientos,
+  obtenerUltimasComprasInsumos: async () => ({}),
+  obtenerInsumo: async () => ({ insumo: lectura.insumo, stock: null, movimientos: [], aceitePorPedido: {} }),
+}));
+vi.mock("@/lib/data/stock", () => ({ obtenerRecetasYPresentaciones: async () => ({ recetas: [], productos: [] }) }));
+
+import InsumoDetailPage from "@/app/(app)/stock/insumos/[id]/page";
+import InsumosPage from "@/app/(app)/stock/insumos/page";
 import { TablaHistorialInsumo } from "@/components/stock/insumos/tabla-historial-insumo";
 import { TablaInsumos, type FilaTablaInsumo } from "@/components/stock/insumos/tabla-insumos";
 import { historialConSaldo, type MovimientoParaHistorial } from "@/lib/dominio/insumos";
@@ -122,5 +139,60 @@ describe("tabla del historial de un insumo", () => {
       />,
     );
     expect(textoVisible(html)).not.toContain("Queda después");
+  });
+});
+
+const filaStock = (id: string, nombre: string, tipo: string, stock: number) => ({
+  insumo_id: id,
+  nombre,
+  tipo,
+  stock,
+  unidad: "unidad",
+  umbral_minimo: 0,
+  bajo_umbral: false,
+});
+
+describe("lista de insumos sin envases", () => {
+  const listar = async () => textoVisible(renderToStaticMarkup(await InsumosPage()));
+
+  it("oculta el envase vacío y muestra el que tiene stock o movimientos", async () => {
+    Object.assign(lectura, {
+      error: null,
+      conMovimientos: new Set(["usado"]),
+      stock: [
+        filaStock("et", "Etiqueta", "etiqueta", 0),
+        filaStock("vacio", "Frasco vacío", "envase", 0),
+        filaStock("lleno", "Frasco con stock", "envase", 7),
+        filaStock("usado", "Frasco usado", "envase", 0),
+      ],
+    });
+    const t = await listar();
+    expect(t).toContain("Etiqueta");
+    expect(t).toContain("Frasco con stock");
+    expect(t).toContain("Frasco usado");
+    expect(t).not.toContain("Frasco vacío");
+  });
+
+  it("si todo queda filtrado, avisa que no hay insumos", async () => {
+    Object.assign(lectura, { error: null, conMovimientos: new Set(), stock: [filaStock("vacio", "Frasco vacío", "envase", 0)] });
+    expect(await listar()).toContain("Todavía no cargaste ningún insumo.");
+  });
+
+  it("si falla la lectura avisa y no dice que no hay insumos", async () => {
+    Object.assign(lectura, { error: "No se pudo cargar el stock de insumos.", conMovimientos: new Set(), stock: [] });
+    const t = await listar();
+    expect(t).toContain("No se pudo cargar el stock de insumos.");
+    expect(t).not.toContain("Todavía no cargaste");
+  });
+
+  it("el detalle de un envase no ofrece cargar una compra", async () => {
+    const detalle = async (tipo: string) => {
+      lectura.insumo = { id: "x", nombre: "Insumo", tipo, unidad: "unidad", umbral_minimo: 0 };
+      return textoVisible(renderToStaticMarkup(await InsumoDetailPage({ params: Promise.resolve({ id: "x" }), searchParams: Promise.resolve({}) })));
+    };
+    expect(await detalle("etiqueta")).toContain("Cargar compra");
+    const envase = await detalle("envase");
+    expect(envase).not.toContain("Cargar compra");
+    expect(envase).toContain("Ajustar");
   });
 });

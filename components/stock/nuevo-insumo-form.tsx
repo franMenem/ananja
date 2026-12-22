@@ -19,7 +19,8 @@ import { Segmentos } from "@/components/ui/segmentos";
 import { parseCantidadInput } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 
-const TIPOS: TipoInsumo[] = ["materia_prima", "envase", "etiqueta"];
+/** Sin "envase": los envases los pone el proveedor. */
+const TIPOS: TipoInsumo[] = ["materia_prima", "etiqueta"];
 const UNIDADES: UnidadInsumo[] = ["litro", "kilo", "unidad"];
 
 const ERRORES: Record<string, string> = {
