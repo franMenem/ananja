@@ -27,6 +27,9 @@ import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 
+/** Un precio nunca se parte entre "$" y el número. */
+const precio = (centavos: number) => <span className="whitespace-nowrap">{formatCentavos(centavos)}</span>;
+
 export type CorregirEntregaFormProps = {
   entregaId: string;
   fechaOriginal: string;
@@ -191,8 +194,14 @@ export function CorregirEntregaForm({
             {conVentas && <p className="text-[14px] text-text-muted">Ya vendió {original.vendidas} de este renglón.</p>}
             {precioNuevo !== null && (
               <p className="text-[15px] text-text">
-                Le vas a cobrar {formatCentavos(precioNuevo)} cada una
-                {original.costoCentavos !== null && ` (antes ${formatCentavos(original.costoCentavos)})`}.
+                Le vas a cobrar {precio(precioNuevo)} cada una
+                {original.costoCentavos !== null && (
+                  <>
+                    {" "}
+                    (antes {precio(original.costoCentavos)})
+                  </>
+                )}
+                .
               </p>
             )}
             {error && <MensajeError>{error}</MensajeError>}

@@ -132,6 +132,9 @@ type Renglon = {
   ancla?: "sin-precio";
 };
 
+/** Un precio nunca se parte entre "$" y el número. */
+const precio = (centavos: number) => <span className="whitespace-nowrap">{formatCentavos(centavos)}</span>;
+
 const conSigno = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
 export type LoQuePasoProps = {
@@ -322,9 +325,12 @@ export function LoQuePasoFicha({
                 )}
                 {item.costoCentavos !== null && (
                   <>
-                    {" · "}le cobrás {formatCentavos(item.costoCentavos)} c/u
-                    {item.costoLoteCentavos !== null &&
-                      ` · costo ${NEGOCIO.nombre} ${formatCentavos(item.costoLoteCentavos)}`}
+                    {" · "}le cobrás {precio(item.costoCentavos)} c/u
+                    {item.costoLoteCentavos !== null && (
+                      <>
+                        {" · "}costo {NEGOCIO.nombre} {precio(item.costoLoteCentavos)}
+                      </>
+                    )}
                   </>
                 )}
               </p>
@@ -377,7 +383,7 @@ export function LoQuePasoFicha({
             Vendió {m.cantidad} × {nombreDe(m.productoId)}
           </p>
           {medio && <p>{medio}</p>}
-          {!sinPrecio && <p>{formatCentavos(m.precioVentaCentavos!)} c/u</p>}
+          {!sinPrecio && <p>{precio(m.precioVentaCentavos!)} c/u</p>}
           <p>
             {m.lotes.map((l, i) => (
               <Fragment key={l.loteId ?? "sin-pedido"}>
