@@ -37,16 +37,29 @@ function Contenido({
  * muestra el spinner, queda con `aria-busy`/`aria-disabled` y no deja
  * navegar dos veces. Mantiene el `href` real (teclado, botón del medio).
  */
-export function LinkBoton({ children, onClick, ...rest }: ComponentProps<typeof Link>) {
+export function LinkBoton({
+  children,
+  onClick,
+  bloqueado = false,
+  className = "",
+  ...rest
+}: ComponentProps<typeof Link> & {
+  /** No se puede usar ahora: ni clic ni teclado navegan. */
+  bloqueado?: boolean;
+}) {
   const [pending, setPending] = useState(false);
   return (
     <Link
       prefetch={false}
       {...rest}
       aria-busy={pending || undefined}
-      aria-disabled={pending || undefined}
+      aria-disabled={pending || bloqueado || undefined}
+      className={bloqueado ? `${className} opacity-45` : className}
+      onAuxClick={(event: MouseEvent<HTMLAnchorElement>) => {
+        if (bloqueado) event.preventDefault();
+      }}
       onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-        if (pending) {
+        if (pending || bloqueado) {
           event.preventDefault();
           return;
         }

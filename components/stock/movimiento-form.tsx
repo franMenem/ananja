@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useCargar } from "@/components/cargar/cargar-provider";
 import { FormHeaderDesktop } from "@/components/app/form-header-desktop";
@@ -10,6 +10,8 @@ import { CantidadStepper } from "@/components/cantidad-stepper";
 import { SelectorLote, type FilaLote } from "@/components/lotes/selector-lote";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { Aviso } from "@/components/ui/aviso";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { CLASE_ETIQUETA, Campo, Entrada, MensajeError, Selector } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
@@ -177,20 +179,11 @@ export function MovimientoForm({
     if (vencido) guardado.descartarAviso();
   });
 
-  // Mientras se envía, los campos se deshabilitan y el navegador les saca el
-  // foco: al volver, se devuelve (si no se fue a otro lado).
-  const focoPrevio = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (guardado.ocupado) return;
-    const anterior = focoPrevio.current;
-    focoPrevio.current = null;
-    if (anterior?.isConnected && document.activeElement === document.body) anterior.focus();
-  }, [guardado.ocupado]);
+  const recordarFoco = useDevolverFoco(guardado.ocupado);
 
   async function guardarMovimiento(intento: Intento, permitirNegativo: boolean) {
-    const foco = document.activeElement;
+    recordarFoco();
     if (!guardado.empezar(permitirNegativo)) return;
-    focoPrevio.current = foco instanceof HTMLElement ? foco : null;
     try {
       const supabase = createClient();
       const { error: insertError } = await supabase.rpc("registrar_egreso_manual", {
@@ -260,9 +253,8 @@ export function MovimientoForm({
       <p className="-mt-2 text-[15px] text-text-muted">¿Qué botellas salieron del depósito y por qué?</p>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-        {/* Mientras se envía no se puede cambiar nada de lo que se mandó. Repite
-            la columna del formulario para no cambiar la disposición. */}
-        <fieldset disabled={guardado.ocupado || actualizando} className="flex min-w-0 flex-col gap-5">
+        {/* Mientras se envía no se puede cambiar nada de lo que se mandó. */}
+        <CamposBloqueables bloqueado={guardado.ocupado || actualizando}>
           <SeccionForm titulo="¿Qué botellas salieron?">
             <Segmentos
               etiqueta="Tamaño"
@@ -326,7 +318,7 @@ export function MovimientoForm({
               />
             </Campo>
           </SeccionForm>
-        </fieldset>
+        </CamposBloqueables>
 
         {!vendedorLoading && vendedor && (
           <p className="text-[14px] text-text-muted">
@@ -371,6 +363,7 @@ export function MovimientoForm({
         <AccionesForm
           etiqueta="Guardar egreso"
           cargando={guardado.ocupado || actualizando}
+          bloquearCancelar={guardado.ocupado}
           textoCargando={actualizando ? "Actualizando…" : undefined}
           disabled={avisoVisible !== null}
           cancelarHref="/stock"

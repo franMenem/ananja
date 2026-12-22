@@ -3,6 +3,7 @@
 import { useReducer } from "react";
 
 import { useEnvio } from "@/components/ui/use-envio";
+import { mensajeCorte, type LugarCorte } from "@/lib/dominio/corte";
 
 /**
  * Máquina del flujo "guardar → aviso → Guardar igual → reintento con permiso"
@@ -69,7 +70,7 @@ import { useEnvio } from "@/components/ui/use-envio";
  *   // g.descartarAviso(); botón del formulario: cargando={g.ocupado}.
  */
 export type ErrorGuardado =
-  | { deConexion: false; mensaje: string }
+  | { deConexion: false; mensaje: string; lugar?: LugarCorte }
   | { deConexion: true; mensaje: string; conPermiso: boolean };
 
 export type EstadoGuardado<A> =
@@ -81,7 +82,7 @@ export type EstadoGuardado<A> =
 export type EventoGuardado<A> =
   | { tipo: "empezar"; conPermiso: boolean }
   | { tipo: "avisar"; aviso: A }
-  | { tipo: "fallar"; mensaje: string; deConexion: boolean }
+  | { tipo: "fallar"; mensaje: string; deConexion: boolean; lugar?: LugarCorte }
   | { tipo: "completar" }
   | { tipo: "liberar" }
   | { tipo: "descartarAviso" }
@@ -104,7 +105,7 @@ export function siguienteEstadoGuardado<A>(estado: EstadoGuardado<A>, evento: Ev
       if (estado.fase === "enviado") return estado;
       const error: ErrorGuardado = evento.deConexion
         ? { deConexion: true, mensaje: evento.mensaje, conPermiso: estado.fase === "enviando" && estado.conPermiso }
-        : { deConexion: false, mensaje: evento.mensaje };
+        : { deConexion: false, mensaje: evento.mensaje, ...(evento.lugar && { lugar: evento.lugar }) };
       return { fase: "quieto", error };
     }
     case "completar":
@@ -139,6 +140,13 @@ export function useGuardadoConAviso<A>() {
   function fallar(mensaje: string, opciones: { deConexion?: boolean } = {}) {
     envio.liberar();
     dispatch({ tipo: "fallar", mensaje, deConexion: opciones.deConexion ?? false });
+  }
+
+  /** `fallar` por un corte de red: el error dice dónde mirar antes de repetir. */
+  function cortar(lugar: LugarCorte, despues = "") {
+    envio.liberar();
+    const mensaje = despues ? `${mensajeCorte(lugar)} ${despues}` : mensajeCorte(lugar);
+    dispatch({ tipo: "fallar", mensaje, deConexion: false, lugar });
   }
 
   /** `enviando → enviado`: éxito con navegación disparada. Terminal. */
@@ -180,6 +188,7 @@ export function useGuardadoConAviso<A>() {
     empezar,
     avisar,
     fallar,
+    cortar,
     completar,
     liberar,
     descartarAviso,
