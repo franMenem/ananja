@@ -68,7 +68,7 @@ function avisoDevolucion(details: string | undefined): AvisoStock {
   return {
     mensaje:
       typeof detalle.disponible === "number"
-        ? `${nombre}: quedan ${detalle.disponible} disponibles.`
+        ? `${nombre}: ${detalle.disponible === 1 ? "queda 1 disponible" : `quedan ${detalle.disponible} disponibles`}.`
         : `No alcanzan las ${envase(2)} de ${nombre}.`,
     disponible: null,
   };
@@ -442,7 +442,9 @@ export function useEntregaForm({
   /** "Guardar igual" del aviso de stock: manda lo que se avisó, sin releer. */
   async function guardarIgual() {
     const intento = guardado.aviso?.intento;
-    if (intento) await enviar(intento, true);
+    if (!intento) return;
+    recordarFoco();
+    await enviar(intento, true);
   }
 
   const totalRevision =

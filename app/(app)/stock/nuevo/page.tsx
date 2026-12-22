@@ -47,7 +47,7 @@ export default async function StockNuevoPage({
         productos={productos ?? []}
         lotesConStock={lotes.data}
         // Si solo fallaron los costos, el selector igual se arma.
-        errorLotes={lotes.error !== null && lotes.data.length === 0}
+        errorLotes={lotes.errorStock !== null}
         motivoInicial={motivoInicial}
       />
     </div>

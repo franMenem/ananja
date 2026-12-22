@@ -706,6 +706,8 @@ export function traducirErrorCarga(
   message: string | null | undefined,
   details: string | null | undefined,
   textos: Pick<TextosCarga, "nombres" | "formatFecha">,
+  /** `error.code`: si viene, la base contestó y no es un problema de conexión. */
+  code?: string,
 ): ErrorCarga {
   const texto = message ?? "";
   const separador = texto.indexOf(":");
@@ -740,7 +742,9 @@ export function traducirErrorCarga(
 
   if (!mensaje) {
     mensaje =
-      seccion === "general"
+      seccion === "general" && code
+        ? "No se pudo guardar. Probá de nuevo."
+        : seccion === "general"
         ? "No se pudo guardar. Revisá la conexión y probá de nuevo: si ya se había guardado, no se duplica."
         : "No se pudo guardar esta parte. No se guardó nada; revisala y probá de nuevo.";
   }

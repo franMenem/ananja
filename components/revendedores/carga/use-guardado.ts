@@ -82,7 +82,7 @@ export function useGuardadoCarga({
 
       if (rpcError) {
         alFallar();
-        const traducido = traducirErrorCarga(rpcError.message, rpcError.details, textos);
+        const traducido = traducirErrorCarga(rpcError.message, rpcError.details, textos, rpcError.code);
         if (traducido.permiteGuardarIgual && !conPermiso) {
           guardado.avisar({ error: traducido, intento });
         } else {

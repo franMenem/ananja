@@ -38,10 +38,14 @@ export function avisoStockEgreso(
 
   const lote = intento.lotes.find((l) => l.loteId === loteId);
   if (!lote) return SIN_STOCK_SIN_NUMEROS;
-  return `Del pedido del ${fechaDeTabla(lote.fecha, hoyISO())} ${queda(disponible)} ${disponible}. ¿Querés guardarlo igual?`;
+  return `Del pedido del ${fechaDeTabla(lote.fecha, hoyISO())} ${cuantas(disponible)}. ¿Querés guardarlo igual?`;
 }
 
-const queda = (cantidad: number) => (cantidad === 1 ? "queda" : "quedan");
+/** "queda 1" / "quedan 3": lo que hay en un pedido nunca se muestra en negativo. */
+const cuantas = (disponible: number) => {
+  const hay = Math.max(disponible, 0);
+  return `${hay === 1 ? "queda" : "quedan"} ${hay}`;
+};
 
 /** El texto cuando no alcanza en 2 o más pedidos (`details.faltantes`), o
  * `null` si no vienen o alguno no se puede nombrar. */
@@ -52,7 +56,7 @@ function avisoVariosPedidos(faltantes: unknown, lotes: { loteId: string; fecha: 
     const lote = lotes.find((l) => l.loteId === falta?.lote_id);
     const disponible = falta?.disponible;
     if (!lote || typeof disponible !== "number") return null;
-    partes.push(`del ${fechaDeTabla(lote.fecha, hoyISO())} ${queda(disponible)} ${disponible}`);
+    partes.push(`del ${fechaDeTabla(lote.fecha, hoyISO())} ${cuantas(disponible)}`);
   }
   const ultima = partes.pop();
   return `No alcanza en ${faltantes.length} pedidos: ${partes.join(", ")} y ${ultima}. ¿Querés guardarlo igual?`;

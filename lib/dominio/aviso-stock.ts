@@ -74,7 +74,7 @@ export function avisoStock(
   if (forma === "entrega") return sinNumeros(`${nombre}: ${queda(quedan)} ${quedan} en el depósito.`);
   const cantidad = delProducto[0].cantidad;
   return {
-    mensaje: `Quedan ${quedan} unidades de ${nombre} y estás vendiendo ${cantidad}. Si guardás igual, el depósito queda en ${disponible - cantidad}.`,
+    mensaje: `${quedan === 1 ? "Queda" : "Quedan"} ${quedan} ${quedan === 1 ? "unidad" : "unidades"} de ${nombre} y estás vendiendo ${cantidad}. Si guardás igual, el depósito queda en ${disponible - cantidad}.`,
     disponible: quedan,
   };
 }

@@ -69,7 +69,7 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
     await montar();
     await act(async () => actual!.setCantidad("p1", 2));
     await act(async () => actual!.handleContinuar());
-    expect(actual!.alerta!.mensaje).toBe("Aceite 500: quedan 1 disponibles.");
+    expect(actual!.alerta!.mensaje).toBe("Aceite 500: queda 1 disponible.");
     expect(actual!.saving).toBe(false);
     expect(actual!.error).toBeNull();
 
