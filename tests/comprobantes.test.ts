@@ -340,42 +340,21 @@ describe("validarComprobanteForm", () => {
 
 describe("interpretarErrorComprobante", () => {
   it("traduce un código conocido a su mensaje", () => {
-    expect(interpretarErrorComprobante({ message: "MONTO_INVALIDO" }, [])).toEqual({
+    expect(interpretarErrorComprobante({ message: "MONTO_INVALIDO" })).toEqual({
       tipo: "error",
       mensaje: "Ingresá un monto válido.",
     });
   });
 
-  it("cae al mensaje de conexión con un código desconocido", () => {
-    expect(interpretarErrorComprobante({ message: "ALGO_RARO" }, [])).toEqual({
+  it("un código desconocido de la base no habla de conexión", () => {
+    expect(interpretarErrorComprobante({ message: "ALGO_RARO", code: "P0001" })).toEqual({
       tipo: "error",
-      mensaje:
-        "No se pudo guardar por un problema de conexión. Los datos quedaron cargados: revisá tu conexión e intentá de nuevo.",
+      mensaje: "No se pudo guardar. Probá de nuevo.",
     });
   });
 
-  it("STOCK_INSUFICIENTE arma la alerta desde error.details", () => {
-    const resultado = interpretarErrorComprobante(
-      { message: "STOCK_INSUFICIENTE", details: JSON.stringify({ producto: "Botella 750ml", disponible: 3 }) },
-      [],
-    );
-    expect(resultado).toEqual({ tipo: "stock", alerta: { producto: "Botella 750ml", disponible: 3 } });
-  });
-
-  it("STOCK_INSUFICIENTE con details inválido usa los valores por defecto", () => {
-    const resultado = interpretarErrorComprobante({ message: "STOCK_INSUFICIENTE", details: "{no-json" }, []);
-    expect(resultado).toEqual({ tipo: "stock", alerta: { producto: "el producto", disponible: 0 } });
-  });
-
-  it("STOCK_LOTE_INSUFICIENTE resuelve el nombre del producto por id", () => {
-    const resultado = interpretarErrorComprobante(
-      {
-        message: "STOCK_LOTE_INSUFICIENTE",
-        details: JSON.stringify({ producto_id: "prod-a", disponible: 2 }),
-      },
-      [PRODUCTO_A],
-    );
-    expect(resultado).toEqual({ tipo: "stock", alerta: { producto: "Botella 750ml", disponible: 2 } });
+  it.each([{ code: "" }, {}])("sin code (%j) es un corte", (error) => {
+    expect(interpretarErrorComprobante({ message: "TypeError: Failed to fetch", ...error })).toEqual({ tipo: "corte" });
   });
 });
 

@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 // Caracterización de useGuardarComprobante: aviso de stock → Guardar igual,
-// aviso → volver a editar → reenviar, error → Reintentar, doble toque.
+// aviso → volver a editar → reenviar, error, corte de red, doble toque.
 import { act, useEffect } from "react";
-import { interpretarErrorComprobante } from "@/lib/dominio/comprobantes";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
-type RpcResp = { data?: unknown; error: { message: string; details?: string } | null };
+type RpcResp = { data?: unknown; error: { message: string; details?: string; code?: string } | null };
 const rpc = vi.fn<(nombre: string, args: unknown) => Promise<RpcResp>>(async () => ({ data: {}, error: null }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => {} }) }));
@@ -16,7 +15,6 @@ vi.mock("@/lib/push-client", () => ({ notificarPush: async () => {} }));
 
 import {
   useGuardarComprobante,
-  MENSAJE_ERROR_DE_CONEXION,
   type UseGuardarComprobanteArgs,
   type UseGuardarComprobanteResult,
 } from "@/components/comprobante-form/use-guardar-comprobante";
@@ -37,6 +35,7 @@ const args: UseGuardarComprobanteArgs = {
   lotesPorProducto: {},
   itemsPayload: [{ producto_id: "p1", cantidad: 1, precio_unitario_centavos: 100000 }] as UseGuardarComprobanteArgs["itemsPayload"],
   imagenPath: null,
+  lotesConStock: [],
   fecha: "2026-11-10",
   nota: "",
   ocrEstado: "no_aplica" as UseGuardarComprobanteArgs["ocrEstado"],
@@ -61,9 +60,10 @@ async function montar(a = args) {
   });
 }
 const STOCK: RpcResp = {
-  error: { message: "STOCK_INSUFICIENTE", details: JSON.stringify({ producto: "Aceite 500", disponible: 2 }) },
+  error: { message: "STOCK_INSUFICIENTE", code: "P0001", details: JSON.stringify({ producto: "Aceite 500", disponible: 2 }) },
 };
-const ERROR_RARO: RpcResp = { error: { message: "ALGO_RARO" } };
+const ERROR_RARO: RpcResp = { error: { message: "ALGO_RARO", code: "P0001" } };
+const CORTE = "Se cortó la conexión y no sabemos si quedó guardado. Fijate en Ventas antes de repetir.";
 const llamadas = () => rpc.mock.calls.map((c) => c[1] as Record<string, unknown>);
 
 beforeEach(() => {
@@ -77,41 +77,50 @@ afterEach(() => {
   actual = null;
 });
 
-describe("useGuardarComprobante: aviso, Guardar igual y reintento", () => {
+const enviar = () => act(async () => void (await actual!.handleSubmit()));
+const guardarIgual = () => act(async () => void (await actual!.guardarIgual()));
+const permisos = () => llamadas().map((l) => l.p_permitir_negativo);
+
+describe("useGuardarComprobante: aviso, Guardar igual y errores", () => {
   it("aviso de stock → Guardar igual → éxito: reenvía con permiso y navega", async () => {
     rpc.mockImplementationOnce(async () => STOCK);
     await montar();
-    await act(async () => {
-      await actual!.handleSubmit(false);
+    await enviar();
+    expect(actual!.stockAlert).toMatchObject({
+      disponible: 2,
+      mensaje: "Quedan 2 unidades de Aceite 500 y estás vendiendo 1. Si guardás igual, el depósito queda en 1.",
     });
-    expect(actual!.stockAlert).toEqual({ producto: "Aceite 500", disponible: 2 });
     expect(actual!.submitting).toBe(false);
-    expect(actual!.showRetry).toBe(false);
     expect(push).not.toHaveBeenCalled();
 
-    await act(async () => {
-      await actual!.handleSubmit(true);
-    });
-    expect(llamadas().map((l) => l.p_permitir_negativo)).toEqual([false, true]);
+    await guardarIgual();
+    expect(permisos()).toEqual([false, true]);
     expect(push).toHaveBeenCalledWith("/comprobantes");
     expect(actual!.stockAlert).toBeNull();
     expect(actual!.submitting).toBe(true);
   });
 
+  it("«Guardar igual» manda el intento avisado aunque el formulario haya cambiado", async () => {
+    rpc.mockImplementationOnce(async () => STOCK);
+    await montar();
+    await enviar();
+    await act(async () =>
+      root!.render(
+        <Harness a={{ ...args, montoInput: "5", itemsPayload: [{ producto_id: "p1", cantidad: 9 }], nota: "otra" }} />,
+      ),
+    );
+    await guardarIgual();
+    expect(llamadas()[1]).toEqual({ ...llamadas()[0], p_permitir_negativo: true });
+  });
+
   it("aviso → volver a editar → reenviar: va sin permiso", async () => {
     rpc.mockImplementationOnce(async () => STOCK);
     await montar();
-    await act(async () => {
-      await actual!.handleSubmit(false);
-    });
-    await act(async () => {
-      actual!.descartarAviso();
-    });
+    await enviar();
+    await act(async () => actual!.descartarAviso());
     expect(actual!.stockAlert).toBeNull();
-    await act(async () => {
-      await actual!.handleSubmit(false);
-    });
-    expect(llamadas().map((l) => l.p_permitir_negativo)).toEqual([false, false]);
+    await enviar();
+    expect(permisos()).toEqual([false, false]);
     expect(push).toHaveBeenCalledTimes(1);
   });
 
@@ -121,12 +130,10 @@ describe("useGuardarComprobante: aviso, Guardar igual y reintento", () => {
       () => new Promise((resolve) => (terminar = () => resolve({ data: {}, error: null }))),
     );
     await montar();
-    await act(async () => {
-      await actual!.handleSubmit(false);
-    });
+    await enviar();
     let p!: Promise<void>;
     await act(async () => {
-      p = actual!.handleSubmit(true);
+      p = actual!.guardarIgual();
     });
     expect(actual!.submitting).toBe(true);
     expect(actual!.stockAlert).not.toBeNull();
@@ -140,92 +147,60 @@ describe("useGuardarComprobante: aviso, Guardar igual y reintento", () => {
   it("doble toque en Guardar igual: una sola llamada", async () => {
     rpc.mockImplementationOnce(async () => STOCK);
     await montar();
+    await enviar();
     await act(async () => {
-      await actual!.handleSubmit(false);
-    });
-    await act(async () => {
-      void actual!.handleSubmit(true);
-      void actual!.handleSubmit(true);
+      void actual!.guardarIgual();
+      void actual!.guardarIgual();
     });
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(push).toHaveBeenCalledTimes(1);
   });
 
-  it("error de la RPC → mensaje de conexión + Reintentar, que repite el mismo permiso", async () => {
+  it("un error desconocido de la base no habla de conexión, y guardar de nuevo va sin permiso", async () => {
     rpc.mockImplementationOnce(async () => STOCK).mockImplementationOnce(async () => ERROR_RARO);
     await montar();
-    await act(async () => {
-      await actual!.handleSubmit(false);
-    });
-    await act(async () => {
-      await actual!.handleSubmit(true);
-    });
-    expect(actual!.formError).toContain("No se pudo guardar por un problema de conexión");
-    expect(actual!.showRetry).toBe(true);
+    await enviar();
+    await guardarIgual();
+    expect(actual!.formError).toMatchObject({ mensaje: "No se pudo guardar. Probá de nuevo." });
     expect(actual!.stockAlert).toBeNull();
     expect(actual!.submitting).toBe(false);
-
-    await act(async () => {
-      actual!.reintentar();
-    });
-    expect(llamadas().map((l) => l.p_permitir_negativo)).toEqual([false, true, true]);
-    expect(push).toHaveBeenCalledTimes(1);
+    await enviar();
+    expect(permisos()).toEqual([false, true, false]);
   });
 
-  it("excepción de red → mensaje de conexión + Reintentar; el error sigue a la vista mientras se reintenta", async () => {
-    rpc.mockImplementationOnce(async () => {
-      throw new Error("offline");
-    });
+  it.each([
+    ["code vacío", async () => ({ error: { message: "TypeError: Failed to fetch", code: "" } })],
+    ["sin code", async () => ({ error: { message: "<html>502</html>" } })],
+    [
+      "excepción",
+      async () => {
+        throw new Error("offline");
+      },
+    ],
+  ] as [string, () => Promise<RpcResp>][])("corte (%s) con permiso: mensaje de corte y después va sin permiso", async (_que, corte) => {
+    rpc.mockImplementationOnce(async () => STOCK).mockImplementationOnce(corte);
     await montar();
-    await act(async () => {
-      await actual!.handleSubmit(false);
-    });
-    expect(actual!.showRetry).toBe(true);
-
-    let terminar!: () => void;
-    rpc.mockImplementationOnce(() => new Promise((resolve) => (terminar = () => resolve({ data: {}, error: null }))));
-    let p!: Promise<void>;
-    await act(async () => {
-      p = actual!.handleSubmit(false);
-    });
-    expect(actual!.submitting).toBe(true);
-    expect(actual!.showRetry).toBe(true);
-    await act(async () => {
-      terminar();
-      await p;
-    });
-    expect(push).toHaveBeenCalledTimes(1);
+    await enviar();
+    await guardarIgual();
+    expect(actual!.formError).toMatchObject({ mensaje: CORTE, lugar: { nombre: "Ventas", href: "/comprobantes" } });
+    await enviar();
+    expect(permisos()).toEqual([false, true, false]);
   });
 
-  it("un error común (no de conexión) se limpia al reintentar y no ofrece Reintentar", async () => {
-    rpc.mockImplementationOnce(async () => ({ error: { message: "COBRADO_INVALIDO" } }));
+  it("un error conocido se muestra y se limpia al volver a guardar", async () => {
+    rpc.mockImplementationOnce(async () => ({ error: { message: "COBRADO_INVALIDO", code: "P0001" } }));
     await montar();
-    await act(async () => {
-      await actual!.handleSubmit(false);
-    });
-    expect(actual!.formError).toBe("Lo cobrado no puede superar el monto.");
-    expect(actual!.showRetry).toBe(false);
-    await act(async () => {
-      await actual!.handleSubmit(false);
-    });
+    await enviar();
+    expect(actual!.formError).toMatchObject({ mensaje: "Lo cobrado no puede superar el monto." });
+    await enviar();
     expect(actual!.formError).toBeNull();
   });
 
   it("una validación previa muestra el error, no llama a la RPC y libera el botón", async () => {
     await montar({ ...args, montoInput: "" });
-    await act(async () => {
-      await actual!.handleSubmit(false);
-    });
+    await enviar();
     expect(rpc).not.toHaveBeenCalled();
-    expect(actual!.formError).toBe("Ingresá un monto válido.");
-    expect(actual!.showRetry).toBe(false);
+    expect(actual!.formError).toMatchObject({ mensaje: "Ingresá un monto válido." });
     expect(actual!.submitting).toBe(false);
-  });
-
-  it("el mensaje de conexión del hook es el mismo que devuelve la traducción de errores desconocidos", () => {
-    expect(interpretarErrorComprobante({ message: "ALGO_RARO" }, [])).toEqual({
-      tipo: "error",
-      mensaje: MENSAJE_ERROR_DE_CONEXION,
-    });
   });
 });

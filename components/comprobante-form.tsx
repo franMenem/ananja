@@ -20,6 +20,7 @@ import { useOcrMonto } from "@/components/comprobante-form/use-ocr-monto";
 import { hoyISO } from "@/lib/fechas";
 import type { Enums } from "@/lib/types";
 import { useVendedorActual } from "@/lib/vendedor-actual";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
 
 export type { ComprobanteFormInitial } from "@/components/comprobante-form/tipos";
 
@@ -103,6 +104,7 @@ export function ComprobanteForm({
     cantidades: items.cantidades,
     precios: items.precios,
     lotesPorProducto: items.lotesPorProducto,
+    lotesConStock: catalogos.lotesConStock,
     itemsPayload: items.itemsPayload,
     imagenPath: foto.imagenPath,
     fecha,
@@ -111,90 +113,80 @@ export function ComprobanteForm({
     ocrMontoCentavos: ocr.ocrMontoCentavos,
   });
 
-  // Cuántas unidades de `stockAlert.producto` está cargando este formulario
-  // — se usa solo para redactar la hoja de "stock insuficiente".
-  const { stockAlert } = guardar;
-  const cantidadVendiendoAlerta = stockAlert
-    ? (items.cantidades[
-        catalogos.productos.find((p) => p.nombre === stockAlert.producto)?.id ?? ""
-      ] ?? 0)
-    : 0;
-
   return (
     <form onSubmit={guardar.handleFormSubmit} className="flex flex-col gap-5 pb-8">
-      <SeccionFoto
-        cameraInputRef={foto.cameraInputRef}
-        fileInputRef={foto.fileInputRef}
-        previewUrl={foto.previewUrl}
-        previewIsPdf={foto.previewIsPdf}
-        fileName={foto.fileName}
-        uploading={foto.uploading}
-        uploadError={foto.uploadError}
-        onFileChange={foto.handleFileChange}
-        onRetryUpload={foto.handleRetryUpload}
-      />
+      <CamposBloqueables bloqueado={guardar.submitting}>
+        <SeccionFoto
+          cameraInputRef={foto.cameraInputRef}
+          fileInputRef={foto.fileInputRef}
+          previewUrl={foto.previewUrl}
+          previewIsPdf={foto.previewIsPdf}
+          fileName={foto.fileName}
+          uploading={foto.uploading}
+          uploadError={foto.uploadError}
+          onFileChange={foto.handleFileChange}
+          onRetryUpload={foto.handleRetryUpload}
+        />
 
-      <SeccionMonto
-        montoInput={ocr.montoInput}
-        onMontoInputChange={ocr.handleMontoInputChange}
-        ocrEstado={ocr.ocrEstado}
-        montoAutocompletado={ocr.montoAutocompletado}
-        cobradoInput={cobradoInput}
-        onCobradoInputChange={handleCobradoInputChange}
-        esVentaACredito={esVentaACredito}
-        quedaACobrarCentavos={quedaACobrarCentavos}
-        cobrosCentavos={cobrosCentavos}
-      />
+        <SeccionMonto
+          montoInput={ocr.montoInput}
+          onMontoInputChange={ocr.handleMontoInputChange}
+          ocrEstado={ocr.ocrEstado}
+          montoAutocompletado={ocr.montoAutocompletado}
+          cobradoInput={cobradoInput}
+          onCobradoInputChange={handleCobradoInputChange}
+          esVentaACredito={esVentaACredito}
+          quedaACobrarCentavos={quedaACobrarCentavos}
+          cobrosCentavos={cobrosCentavos}
+        />
 
-      <SeccionMedio medioPago={medioPago} onMedioPagoChange={setMedioPago} />
+        <SeccionMedio medioPago={medioPago} onMedioPagoChange={setMedioPago} />
 
-      <SeccionCliente
-        clienteId={clienteId}
-        onClienteChange={setClienteId}
-        esVentaACredito={esVentaACredito}
-      />
+        <SeccionCliente
+          clienteId={clienteId}
+          onClienteChange={setClienteId}
+          esVentaACredito={esVentaACredito}
+        />
 
-      <SeccionEnvases
-        productos={catalogos.productos}
-        productosLoading={catalogos.productosLoading}
-        cantidades={items.cantidades}
-        onCantidadChange={items.setCantidad}
-        lotesConStock={catalogos.lotesConStock}
-        lotesIniciales={items.lotesIniciales}
-        incluirSinLote={mode === "editar"}
-        onLotesChange={items.handleLotesChange}
-        precios={items.precios}
-        onPrecioChange={items.handlePrecioInputChange}
-        totalPreciosCentavos={items.totalPreciosCentavos}
-        montoInput={ocr.montoInput}
-      />
+        <SeccionEnvases
+          productos={catalogos.productos}
+          productosLoading={catalogos.productosLoading}
+          cantidades={items.cantidades}
+          onCantidadChange={items.setCantidad}
+          lotesConStock={catalogos.lotesConStock}
+          lotesIniciales={items.lotesIniciales}
+          incluirSinLote={mode === "editar"}
+          onLotesChange={items.handleLotesChange}
+          precios={items.precios}
+          onPrecioChange={items.handlePrecioInputChange}
+          totalPreciosCentavos={items.totalPreciosCentavos}
+          montoInput={ocr.montoInput}
+        />
 
-      <SeccionQuien
-        vendedorLoading={vendedorLoading}
-        vendedorExiste={vendedor != null}
-        vendedorNombre={vendedor?.nombre}
-        fecha={fecha}
-        onFechaChange={setFecha}
-        nota={nota}
-        onNotaChange={setNota}
-      />
+        <SeccionQuien
+          vendedorLoading={vendedorLoading}
+          vendedorExiste={vendedor != null}
+          vendedorNombre={vendedor?.nombre}
+          fecha={fecha}
+          onFechaChange={setFecha}
+          nota={nota}
+          onNotaChange={setNota}
+        />
+      </CamposBloqueables>
 
       <AccionesGuardar
         submitting={guardar.submitting}
         uploading={foto.uploading}
         formError={guardar.formError}
-        showRetry={guardar.showRetry}
-        onRetry={guardar.reintentar}
         resumenDescuento={items.resumenDescuento}
         etiqueta={mode === "crear" ? "Guardar venta" : "Guardar cambios"}
         cancelarHref={volverA ?? "/comprobantes"}
       />
 
       <AlertaStock
-        stockAlert={stockAlert}
-        cantidadVendiendo={cantidadVendiendoAlerta}
+        stockAlert={guardar.stockAlert}
         onRevisar={guardar.descartarAviso}
-        onGuardarIgual={() => void guardar.handleSubmit(true)}
+        onGuardarIgual={() => void guardar.guardarIgual()}
         guardando={guardar.submitting}
       />
     </form>

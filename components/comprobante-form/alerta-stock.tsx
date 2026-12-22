@@ -2,11 +2,10 @@
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
-import type { StockAlert } from "@/components/comprobante-form/use-guardar-comprobante";
+import type { AvisoStock } from "@/lib/dominio/aviso-stock";
 
 type AlertaStockProps = {
-  stockAlert: StockAlert | null;
-  cantidadVendiendo: number;
+  stockAlert: AvisoStock | null;
   onRevisar: () => void;
   onGuardarIgual: () => void;
   /** `true` mientras se guarda: la hoja queda a la vista con el loader en
@@ -18,7 +17,6 @@ type AlertaStockProps = {
  * (permitir negativo). Extraído de `components/comprobante-form.tsx`. */
 export function AlertaStock({
   stockAlert,
-  cantidadVendiendo,
   onRevisar,
   onGuardarIgual,
   guardando,
@@ -38,19 +36,18 @@ export function AlertaStock({
           </span>
 
           <div className="mt-3 flex items-start gap-5">
-            <div className="shrink-0">
-              <span className="font-display block text-[40px] leading-[0.85] text-accent tabular-nums">
-                {Math.max(stockAlert.disponible, 0)}
-              </span>
-              <span className="text-[13px] text-text-muted">
-                Disponibles
-              </span>
-            </div>
+            {stockAlert.disponible !== null && (
+              <div className="shrink-0">
+                <span className="font-display block text-[40px] leading-[0.85] text-accent tabular-nums">
+                  {stockAlert.disponible}
+                </span>
+                <span className="text-[13px] text-text-muted">
+                  Disponibles
+                </span>
+              </div>
+            )}
             <p className="font-display text-[22px] leading-[1.3] text-text">
-              Quedan {Math.max(stockAlert.disponible, 0)} unidades de{" "}
-              {stockAlert.producto} y estás vendiendo{" "}
-              {cantidadVendiendo}. Si guardás igual, el depósito
-              queda en {stockAlert.disponible - cantidadVendiendo}.
+              {stockAlert.mensaje}
             </p>
           </div>
 
