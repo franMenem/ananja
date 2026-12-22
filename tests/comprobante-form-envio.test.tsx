@@ -105,6 +105,24 @@ describe("ComprobanteForm durante el envío", () => {
     expect(el!.textContent).not.toContain("Reintentar");
   });
 
+  it("«Guardar igual» manda lo que se avisó aunque el formulario haya cambiado", async () => {
+    rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: "STOCK_INSUFICIENTE", code: "P0001", details: JSON.stringify({ producto_id: "p1", disponible: 0 }) },
+    });
+    await guardar();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(q("#monto"), "7");
+      q("#monto").dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      Array.from(document.querySelectorAll("button"))
+        .find((b) => b.textContent?.startsWith("Guardar igual"))!
+        .click(),
+    );
+    expect(rpc.mock.calls[1][1]).toEqual({ ...rpc.mock.calls[0][1], p_permitir_negativo: true });
+  });
+
   it("con botellas en los pedidos y el reparto en 0, no guarda sin pedido", async () => {
     await tocar("Restar una unidad del pedido del 5/1 de Botella 500 ml");
     expect(el!.textContent).toContain("Asignaste 0 de 1");
