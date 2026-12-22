@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { elegirUltimasComprasPorInsumo, type UltimaCompraInsumo } from "@/lib/dominio/insumos";
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database, Tables } from "@/lib/types";
 
 type Supa = SupabaseClient<Database>;
@@ -20,12 +21,22 @@ export type MovimientoInsumo = Tables<"movimientos_insumo">;
 
 export type MovimientoInsumoConVendedor = MovimientoInsumo & {
   vendedores: { nombre: string } | null;
+  /** Fecha del gasto de una compra (`gasto_id`). */
+  gastos: { fecha: string } | null;
+};
+
+export type DatosAceitePedido = {
+  dolar_centavos: number | null;
+  precio_litro_aceite_usd_centavos: number | null;
 };
 
 export type InsumoConHistorial = {
   insumo: Insumo;
   stock: StockInsumo | null;
+  /** Todos los movimientos, del más viejo al más nuevo (orden de carga). */
   movimientos: MovimientoInsumoConVendedor[];
+  /** USD por litro y dólar de cada pedido del historial (solo materia prima); vacío si no aplica o falla la lectura. */
+  aceitePorPedido: Record<string, DatosAceitePedido>;
 };
 
 /** Todo el stock de insumos activos (`v_stock_insumos`), sin ordenar —
@@ -44,14 +55,15 @@ export async function listarStockInsumos(supabase: Supa): Promise<{ data: StockI
 }
 
 /**
- * Detalle de un insumo + su historial completo de movimientos (más
- * recientes primero), para `/stock/insumos/[id]`. `null` si el insumo no
- * existe. `stock` viene `null` si el insumo está desactivado (no aparece
- * en `v_stock_insumos`, ver `supabase/migrations/0017_insumos.sql`).
+ * Detalle de un insumo + su historial completo de movimientos (del más
+ * viejo al más nuevo, orden de carga), para `/stock/insumos/[id]`. `null` si
+ * el insumo no existe. `stock` viene `null` si el insumo está desactivado (no
+ * aparece en `v_stock_insumos`, ver `supabase/migrations/0017_insumos.sql`).
  *
- * Las tres consultas solo dependen del `id` recibido (no una de otra), así
- * que van en UN solo `Promise.all` — antes se pedía primero el insumo y
- * recién después, en una segunda tanda, su stock y movimientos.
+ * Lee TODAS las páginas de movimientos (no el corte de 1000 filas de
+ * PostgREST) con orden estable, porque el saldo corrido necesita el
+ * historial entero. Para la materia prima, lee además el dólar y el USD por
+ * litro de los pedidos que la usaron (tolerante: si falla, sin ese dato).
  */
 export async function obtenerInsumo(supabase: Supa, id: string): Promise<InsumoConHistorial | null> {
   const [
@@ -61,11 +73,15 @@ export async function obtenerInsumo(supabase: Supa, id: string): Promise<InsumoC
   ] = await Promise.all([
     supabase.from("insumos").select("*").eq("id", id).maybeSingle(),
     supabase.from("v_stock_insumos").select("*").eq("insumo_id", id).maybeSingle(),
-    supabase
-      .from("movimientos_insumo")
-      .select("*, vendedores(nombre)")
-      .eq("insumo_id", id)
-      .order("created_at", { ascending: false }),
+    leerTodasLasPaginas<MovimientoInsumoConVendedor>((desde, hasta) =>
+      supabase
+        .from("movimientos_insumo")
+        .select("*, vendedores(nombre), gastos(fecha)")
+        .eq("insumo_id", id)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(desde, hasta),
+    ).then(({ data, error }) => ({ data, error })),
   ]);
 
   if (insumoError) throw new Error("No se pudo cargar el insumo.");
@@ -73,11 +89,23 @@ export async function obtenerInsumo(supabase: Supa, id: string): Promise<InsumoC
   if (stockError) throw new Error("No se pudo cargar el insumo.");
   if (movimientosError) throw new Error("No se pudo cargar el historial del insumo.");
 
-  return {
-    insumo,
-    stock: stock ?? null,
-    movimientos: (movimientos ?? []) as MovimientoInsumoConVendedor[],
-  };
+  const aceitePorPedido: Record<string, DatosAceitePedido> = {};
+  const loteIds = [...new Set(movimientos.flatMap((m) => (m.lote_id ? [m.lote_id] : [])))];
+  if (insumo.tipo === "materia_prima" && loteIds.length > 0) {
+    const { data: lotes, error } = await supabase
+      .from("lotes_produccion")
+      .select("id, dolar_centavos, precio_litro_aceite_usd_centavos")
+      .in("id", loteIds);
+    if (error) console.error("obtenerInsumo: aceite por pedido", error);
+    for (const l of lotes ?? []) {
+      aceitePorPedido[l.id] = {
+        dolar_centavos: l.dolar_centavos,
+        precio_litro_aceite_usd_centavos: l.precio_litro_aceite_usd_centavos,
+      };
+    }
+  }
+
+  return { insumo, stock: stock ?? null, movimientos, aceitePorPedido };
 }
 
 /** Insumos activos, para los selectores de `/stock/insumos/factura`,

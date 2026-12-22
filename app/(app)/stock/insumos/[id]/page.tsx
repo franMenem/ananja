@@ -1,11 +1,13 @@
-import { HistorialInsumo } from "@/components/stock/insumos/historial-insumo";
-import { InsumoUmbral } from "@/components/stock/insumo-umbral";
+import { ResumenInsumo } from "@/components/stock/insumos/resumen-insumo";
+import { TablaHistorialInsumo } from "@/components/stock/insumos/tabla-historial-insumo";
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
-import { NumeroGrande } from "@/components/ui/numero-grande";
+import { LinkBoton } from "@/components/ui/link-boton";
 import { Tarjeta } from "@/components/ui/tarjeta";
 import { VolverLink } from "@/components/volver-link";
 import { obtenerInsumo } from "@/lib/data/insumos";
-import { formatCantidadConUnidad } from "@/lib/dominio/insumos";
+import { obtenerRecetasYPresentaciones } from "@/lib/data/stock";
+import { alcanceDeInsumo, formatCantidadConUnidad, historialConSaldo } from "@/lib/dominio/insumos";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +20,12 @@ export default async function InsumoDetailPage({
 
   let detalle: Awaited<ReturnType<typeof obtenerInsumo>> = null;
   let errorMensaje: string | null = null;
+  let recetasYProductos: Awaited<ReturnType<typeof obtenerRecetasYPresentaciones>> = { recetas: [], productos: [] };
   try {
-    detalle = await obtenerInsumo(supabase, id);
+    [detalle, recetasYProductos] = await Promise.all([
+      obtenerInsumo(supabase, id),
+      obtenerRecetasYPresentaciones(supabase),
+    ]);
   } catch (err) {
     errorMensaje = err instanceof Error ? err.message : "No se pudo cargar el insumo.";
   }
@@ -39,33 +45,70 @@ export default async function InsumoDetailPage({
     );
   }
 
-  const { insumo, stock, movimientos } = detalle;
+  const { insumo, stock, movimientos, aceitePorPedido } = detalle;
 
-  const hayMovimientos = movimientos.length > 0;
+  const { renglones, saldoFinal, saldoCierra } = historialConSaldo(movimientos);
+  // Desactivado: no está en `v_stock_insumos`, el "Queda" es la suma de los movimientos.
+  const queda = stock?.stock ?? saldoFinal;
+  const cierra = saldoCierra(queda);
+  const alcance = alcanceDeInsumo({
+    insumoId: insumo.id,
+    stock: queda,
+    recetas: recetasYProductos.recetas,
+    productos: recetasYProductos.productos,
+  });
+
   return (
-    <div className="mx-auto flex w-full max-w-[760px] min-w-0 flex-col gap-6 pb-8">
+    <div className="flex w-full min-w-0 flex-col gap-6 pb-8">
       <VolverLink href="/stock/insumos" label="insumos" corto />
 
       <EncabezadoPantalla
         titulo={insumo.nombre}
         pregunta="¿Cuánto queda y qué pasó con este insumo?"
+        acciones={
+          <div className="grid w-full grid-cols-1 gap-2 min-[400px]:grid-cols-2 md:w-auto">
+            <LinkBoton prefetch={false} href="/stock/insumos/factura" className={`${BOTON_PRIMARIO} flex px-4`}>
+              Cargar compra
+            </LinkBoton>
+            <LinkBoton prefetch={false} href="/stock/insumos/ajuste" className={`${BOTON_SECUNDARIO} flex px-4`}>
+              Ajustar
+            </LinkBoton>
+          </div>
+        }
       />
 
-      <Tarjeta como="section" aria-label="Cuánto queda" className="flex flex-col gap-3">
-        <NumeroGrande etiqueta="Queda">{formatCantidadConUnidad(stock?.stock ?? 0, insumo.unidad)}</NumeroGrande>
-        <InsumoUmbral insumoId={insumo.id} umbralMinimo={insumo.umbral_minimo} />
-      </Tarjeta>
+      <ResumenInsumo
+        insumoId={insumo.id}
+        queda={queda}
+        unidad={insumo.unidad}
+        umbralMinimo={insumo.umbral_minimo}
+        alcance={alcance}
+      />
 
-      <Tarjeta como="section" aria-labelledby="insumo-historial" className="flex flex-col gap-1">
-        <h2 id="insumo-historial" className="text-[20px] leading-tight font-semibold text-text">
-          Historial
-        </h2>
-        {!hayMovimientos ? (
+      {renglones.length === 0 ? (
+        <Tarjeta como="section" aria-labelledby="insumo-historial">
+          <h2 id="insumo-historial" className="text-[20px] leading-tight font-semibold text-text">
+            Historial
+          </h2>
           <p className="py-3 text-[16px] text-text-muted">Todavía no hay movimientos de este insumo.</p>
-        ) : (
-          <HistorialInsumo movimientos={movimientos} unidad={insumo.unidad} nombreInsumo={insumo.nombre} />
-        )}
-      </Tarjeta>
+        </Tarjeta>
+      ) : (
+        <>
+          <TablaHistorialInsumo
+            renglones={renglones}
+            unidad={insumo.unidad}
+            nombreInsumo={insumo.nombre}
+            aceitePorPedido={aceitePorPedido}
+            mostrarSaldo={cierra}
+            esMateriaPrima={insumo.tipo === "materia_prima"}
+          />
+          <p className="text-[14px] text-text-muted">
+            {cierra
+              ? `Suma de todos los movimientos = ${formatCantidadConUnidad(saldoFinal, insumo.unidad)}, lo que queda hoy.`
+              : `La suma de los movimientos (${formatCantidadConUnidad(saldoFinal, insumo.unidad)}) no coincide con lo que queda hoy (${formatCantidadConUnidad(queda, insumo.unidad)}), por eso no mostramos "Queda después".`}
+          </p>
+        </>
+      )}
     </div>
   );
 }

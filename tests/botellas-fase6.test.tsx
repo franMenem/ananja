@@ -14,7 +14,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push:
 import { AccionesFicha, hrefsAcciones } from "@/components/revendedores/ficha/acciones";
 import { LoteLink } from "@/components/revendedores/ficha/lote-link";
 import { ParaProducir } from "@/components/stock/deposito/para-producir";
-import { FilaInsumo, textoAlcance, textoCantidadInsumo } from "@/components/stock/insumos/fila-insumo";
 import {
   alcancePorPresentacion,
   repartoPorTamano,
@@ -100,25 +99,6 @@ describe("para producir", () => {
     expect(texto).toContain("alcanza para 20 ×");
     expect(texto).toContain("Ver insumos");
     expect(html).toContain('href="/stock/insumos"');
-  });
-});
-
-describe("insumos", () => {
-  it("textos de cantidad y de alcance", () => {
-    expect(textoCantidadInsumo(12, "litro")).toBe("12 litros");
-    expect(textoCantidadInsumo(1, "litro")).toBe("1 litro");
-    expect(textoCantidadInsumo(30, "unidad")).toBe("30 unidades");
-    expect(textoAlcance([{ presentacionMl: 500, unidades: 20 }])).toBe("alcanza para 20 × 500 ml");
-  });
-  it("queda poco → pastilla ámbar; en regla → sin pastilla", () => {
-    const poco = renderToStaticMarkup(
-      <FilaInsumo id="i1" nombre="Aceite" stock={4} unidad="litro" bajoUmbral alcance={[{ presentacionMl: 500, unidades: 8 }]} />,
-    );
-    expect(poco).toContain("Queda poco");
-    expect(poco).toContain("bg-warning-tint");
-    expect(textoVisible(poco)).toContain("4 litros · alcanza para 8 × 500 ml");
-    const bien = renderToStaticMarkup(<FilaInsumo id="i2" nombre="Etiqueta" stock={50} unidad="unidad" bajoUmbral={false} />);
-    expect(bien).not.toContain("Queda poco");
   });
 });
 

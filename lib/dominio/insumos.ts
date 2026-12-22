@@ -1,3 +1,4 @@
+import type { AlcancePresentacion } from "@/lib/dominio/botellas";
 import type { Tables } from "@/lib/types";
 
 export type StockInsumo = Tables<"v_stock_insumos">;
@@ -135,6 +136,8 @@ type FilaCompraInsumo = {
 };
 
 export type UltimaCompraInsumo = {
+  /** Cantidad de esa compra puntual (el movimiento de ingreso). */
+  cantidad: number;
   /** `gasto.monto_centavos / movimiento.cantidad` de esa compra puntual —
    * no un promedio (a diferencia de `v_tanque_aceite`, que promedia TODAS
    * las compras de un insumo de materia prima). */
@@ -162,6 +165,7 @@ export function elegirUltimasComprasPorInsumo(
     const actual = resultado[fila.insumo_id];
     if (actual && actual.fecha >= fila.gastos.fecha) continue;
     resultado[fila.insumo_id] = {
+      cantidad: fila.cantidad,
       precioUnitarioCentavos: Math.round(fila.gastos.monto_centavos / fila.cantidad),
       fecha: fila.gastos.fecha,
     };
@@ -191,4 +195,157 @@ export function mensajeEliminarAjusteInsumo(
   return tipo === "ingreso"
     ? `Se va a borrar este ajuste de +${monto}: el stock de ${nombreInsumo} baja ${monto}.`
     : `Se va a borrar este ajuste de −${monto}: el stock de ${nombreInsumo} sube ${monto}.`;
+}
+
+const MILESIMAS = 1000;
+
+/** Una cantidad de insumo (`numeric(12,3)`) en milésimas enteras: sin error de punto flotante al sumar. */
+export function aMilesimas(cantidad: number): number {
+  return Math.round(cantidad * MILESIMAS);
+}
+
+/**
+ * "Alcanza para" de UN insumo: para cada receta que lo usa, cuántas botellas
+ * de ese tamaño salen con lo que queda de este insumo (no con el mínimo de
+ * todos los insumos de la receta: eso es "Para producir" de `/stock`).
+ * Ordenado de mayor a menor tamaño; `[]` = el insumo no tiene receta.
+ * El cociente se redondea a 6 decimales antes del `floor` (0,3 / 0,1 da
+ * 2,9999… en JS y bajaría a 2).
+ */
+export function alcanceDeInsumo(input: {
+  insumoId: string;
+  stock: number;
+  recetas: { producto_id: string; insumo_id: string; cantidad: number }[];
+  productos: { id: string; presentacion_ml: number }[];
+}): AlcancePresentacion[] {
+  const filas: AlcancePresentacion[] = [];
+  for (const receta of input.recetas) {
+    if (receta.insumo_id !== input.insumoId || !(receta.cantidad > 0)) continue;
+    const producto = input.productos.find((p) => p.id === receta.producto_id);
+    if (!producto) continue;
+    const cociente = Math.round((input.stock / receta.cantidad) * 1e6) / 1e6;
+    filas.push({ presentacionMl: producto.presentacion_ml, unidades: Math.max(Math.floor(cociente), 0) });
+  }
+  return filas.sort((a, b) => b.presentacionMl - a.presentacionMl);
+}
+
+export type TipoRenglonInsumo = "compra" | "uso_pedido" | "devuelto_pedido" | "ajuste";
+
+export type MovimientoParaHistorial = {
+  id: string;
+  tipo: string;
+  cantidad: number;
+  created_at: string;
+  gasto_id: string | null;
+  lote_id: string | null;
+  nota: string | null;
+  vendedores?: { nombre: string } | null;
+  gastos?: { fecha: string } | null;
+};
+
+export type RenglonHistorialInsumo = {
+  clave: string;
+  tipo: TipoRenglonInsumo;
+  esIngreso: boolean;
+  /** Cantidad (positiva) del renglón; el signo lo da `esIngreso`. Si se agruparon varios usos, la suma. */
+  cantidad: number;
+  /** Saldo después de aplicar este renglón, formateado desde milésimas enteras. */
+  saldoDespues: number;
+  /** El saldo quedó negativo: se cargó un uso antes que la compra. */
+  saldoNegativo: boolean;
+  createdAt: string;
+  gastoId: string | null;
+  loteId: string | null;
+  nota: string | null;
+  vendedor: string | null;
+  /** Fecha del gasto de la compra (`yyyy-mm-dd`), si es una compra. */
+  fechaCompra: string | null;
+  /** Movimientos originales que forman el renglón (ajuste eliminable = uno solo). */
+  movimientos: MovimientoParaHistorial[];
+};
+
+function tipoDeRenglon(m: MovimientoParaHistorial): TipoRenglonInsumo {
+  if (m.gasto_id) return "compra";
+  if (m.lote_id) return m.tipo === "ingreso" ? "devuelto_pedido" : "uso_pedido";
+  return "ajuste";
+}
+
+/**
+ * Historial de un insumo con saldo corrido ("Queda después"). Orden por CARGA
+ * (`created_at`, desempate por `id`): `movimientos_insumo` no tiene fecha
+ * propia. Acumula en milésimas enteras. Los egresos con `lote_id` del mismo
+ * pedido y mismo `created_at` (un movimiento por tamaño) se juntan en un solo
+ * renglón "Uso en pedido". Devuelve los renglones del más nuevo al más viejo.
+ */
+export function historialConSaldo(movimientos: MovimientoParaHistorial[]): {
+  renglones: RenglonHistorialInsumo[];
+  saldoFinal: number;
+  saldoCierra: (stockActual: number) => boolean;
+} {
+  const ordenados = [...movimientos].sort((a, b) => {
+    const dif = Date.parse(a.created_at) - Date.parse(b.created_at);
+    if (dif !== 0) return dif;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+
+  const grupos: { clave: string; tipo: TipoRenglonInsumo; movs: MovimientoParaHistorial[] }[] = [];
+  const porClave = new Map<string, (typeof grupos)[number]>();
+  for (const m of ordenados) {
+    const tipo = tipoDeRenglon(m);
+    const clave = tipo === "uso_pedido" ? `uso:${m.lote_id}:${Date.parse(m.created_at)}` : `mov:${m.id}`;
+    const existente = porClave.get(clave);
+    if (existente) {
+      existente.movs.push(m);
+      continue;
+    }
+    const nuevo = { clave, tipo, movs: [m] };
+    porClave.set(clave, nuevo);
+    grupos.push(nuevo);
+  }
+
+  let saldo = 0;
+  const renglones: RenglonHistorialInsumo[] = grupos.map((g) => {
+    const primero = g.movs[0];
+    const esIngreso = primero.tipo === "ingreso";
+    const milesimas = g.movs.reduce((acc, m) => acc + aMilesimas(m.cantidad), 0);
+    saldo += esIngreso ? milesimas : -milesimas;
+    return {
+      clave: g.clave,
+      tipo: g.tipo,
+      esIngreso,
+      cantidad: milesimas / MILESIMAS,
+      saldoDespues: saldo / MILESIMAS,
+      saldoNegativo: saldo < 0,
+      createdAt: primero.created_at,
+      gastoId: primero.gasto_id,
+      loteId: primero.lote_id,
+      nota: primero.nota,
+      vendedor: primero.vendedores?.nombre ?? null,
+      fechaCompra: g.tipo === "compra" ? (primero.gastos?.fecha ?? null) : null,
+      movimientos: g.movs,
+    };
+  });
+
+  const saldoFinal = saldo;
+  return {
+    renglones: renglones.reverse(),
+    saldoFinal: saldoFinal / MILESIMAS,
+    saldoCierra: (stockActual) => aMilesimas(stockActual) === saldoFinal,
+  };
+}
+
+/**
+ * Costo por litro de aceite de un pedido: USD por litro x dólar del pedido.
+ * `precio_litro_aceite_usd_centavos` y `dolar_centavos` son centavos; el
+ * resultado `litroCentavos` es centavos de peso por litro (350 x 140000 / 100
+ * = 490000 = $4.900). `null` si el pedido no tiene alguno de los dos datos.
+ */
+export function costoPorLitroDePedido(lote: {
+  precio_litro_aceite_usd_centavos: number | null;
+  dolar_centavos: number | null;
+}): { usdCentavos: number; dolarCentavos: number; litroCentavos: number } | null {
+  const usd = lote.precio_litro_aceite_usd_centavos;
+  const dolar = lote.dolar_centavos;
+  if (usd === null || dolar === null || usd <= 0 || dolar <= 0) return null;
+  return { usdCentavos: usd, dolarCentavos: dolar, litroCentavos: Math.round((usd * dolar) / 100) };
 }

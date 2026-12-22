@@ -11,8 +11,12 @@ import {
 } from "@/lib/dominio/calculos";
 import {
   agruparEtiquetasPorLado,
+  alcanceDeInsumo,
+  costoPorLitroDePedido,
   elegirUltimasComprasPorInsumo,
+  historialConSaldo,
   nombreBaseEtiqueta,
+  type MovimientoParaHistorial,
 } from "@/lib/dominio/insumos";
 
 /**
@@ -161,15 +165,15 @@ describe("elegirUltimasComprasPorInsumo (build \"insumos en cero\")", () => {
     const resultado = elegirUltimasComprasPorInsumo([
       { insumo_id: "frente", cantidad: 100, gastos: { fecha: "2026-09-01", monto_centavos: 10_000 } },
     ]);
-    expect(resultado.frente).toEqual({ precioUnitarioCentavos: 100, fecha: "2026-09-01" });
+    expect(resultado.frente).toEqual({ cantidad: 100, precioUnitarioCentavos: 100, fecha: "2026-09-01" });
   });
 
   it("dos compras del mismo insumo: se queda con la de fecha de gasto más reciente, no la última en llegar", () => {
     const resultado = elegirUltimasComprasPorInsumo([
-      { insumo_id: "frente", cantidad: 100, gastos: { fecha: "2026-09-12", monto_centavos: 12_000 } },
+      { insumo_id: "frente", cantidad: 100, gastos: { fecha: "2026-09-02", monto_centavos: 12_000 } },
       { insumo_id: "frente", cantidad: 100, gastos: { fecha: "2026-08-01", monto_centavos: 8_000 } },
     ]);
-    expect(resultado.frente).toEqual({ precioUnitarioCentavos: 120, fecha: "2026-09-12" });
+    expect(resultado.frente).toEqual({ cantidad: 100, precioUnitarioCentavos: 120, fecha: "2026-09-02" });
   });
 
   it("insumos distintos no se mezclan", () => {
@@ -177,8 +181,8 @@ describe("elegirUltimasComprasPorInsumo (build \"insumos en cero\")", () => {
       { insumo_id: "frente", cantidad: 100, gastos: { fecha: "2026-09-01", monto_centavos: 10_000 } },
       { insumo_id: "retro", cantidad: 50, gastos: { fecha: "2026-09-05", monto_centavos: 6_000 } },
     ]);
-    expect(resultado.frente).toEqual({ precioUnitarioCentavos: 100, fecha: "2026-09-01" });
-    expect(resultado.retro).toEqual({ precioUnitarioCentavos: 120, fecha: "2026-09-05" });
+    expect(resultado.frente).toEqual({ cantidad: 100, precioUnitarioCentavos: 100, fecha: "2026-09-01" });
+    expect(resultado.retro).toEqual({ cantidad: 50, precioUnitarioCentavos: 120, fecha: "2026-09-05" });
   });
 
   it("una fila sin gasto (no debería llegar, el !inner del query las filtra) o con cantidad 0 se ignora, sin explotar", () => {
@@ -247,5 +251,143 @@ describe("agruparEtiquetasPorLado", () => {
 
   it("sin etiquetas: sin grupos", () => {
     expect(agruparEtiquetasPorLado([])).toEqual([]);
+  });
+});
+
+describe("alcanceDeInsumo", () => {
+  const productos = [
+    { id: "p500", presentacion_ml: 500 },
+    { id: "p250", presentacion_ml: 250 },
+  ];
+  const recetas = [
+    { producto_id: "p250", insumo_id: "aceite", cantidad: 0.25 },
+    { producto_id: "p500", insumo_id: "aceite", cantidad: 0.5 },
+    { producto_id: "p250", insumo_id: "etq-chica", cantidad: 1 },
+  ];
+
+  it("aceite con dos recetas: una fila por tamaño, de mayor a menor", () => {
+    expect(alcanceDeInsumo({ insumoId: "aceite", stock: 1000.9, recetas, productos })).toEqual([
+      { presentacionMl: 500, unidades: 2001 },
+      { presentacionMl: 250, unidades: 4003 },
+    ]);
+  });
+  it("etiqueta con una receta", () => {
+    expect(alcanceDeInsumo({ insumoId: "etq-chica", stock: 640, recetas, productos })).toEqual([
+      { presentacionMl: 250, unidades: 640 },
+    ]);
+  });
+  it("sin receta: lista vacía", () => {
+    expect(alcanceDeInsumo({ insumoId: "envase", stock: 10, recetas, productos })).toEqual([]);
+  });
+  it("stock 0: alcanza para 0 de cada tamaño", () => {
+    expect(alcanceDeInsumo({ insumoId: "aceite", stock: 0, recetas, productos })).toEqual([
+      { presentacionMl: 500, unidades: 0 },
+      { presentacionMl: 250, unidades: 0 },
+    ]);
+  });
+  it("el punto flotante no baja el resultado (0,3 / 0,1 y 0,7 / 0,1)", () => {
+    const r = (cantidad: number) => [{ producto_id: "p250", insumo_id: "x", cantidad }];
+    expect(alcanceDeInsumo({ insumoId: "x", stock: 0.3, recetas: r(0.1), productos })[0].unidades).toBe(3);
+    expect(alcanceDeInsumo({ insumoId: "x", stock: 0.7, recetas: r(0.1), productos })[0].unidades).toBe(7);
+  });
+});
+
+describe("historialConSaldo", () => {
+  const mov = (o: Partial<MovimientoParaHistorial> & Pick<MovimientoParaHistorial, "id" | "tipo" | "cantidad" | "created_at">): MovimientoParaHistorial => ({
+    gasto_id: null,
+    lote_id: null,
+    nota: null,
+    ...o,
+  });
+  // Cinco movimientos de ejemplo del aceite: dos usos por pedido (uno por tamaño) con el mismo created_at.
+  const aceite = [
+    mov({ id: "a", tipo: "ingreso", cantidad: 1250.9, created_at: "2026-09-02T20:00:00Z" }),
+    mov({ id: "b", tipo: "egreso", cantidad: 20, lote_id: "L1", created_at: "2026-09-03T15:00:00Z" }),
+    mov({ id: "c", tipo: "egreso", cantidad: 80, lote_id: "L1", created_at: "2026-09-03T15:00:00Z" }),
+    mov({ id: "d", tipo: "egreso", cantidad: 40, lote_id: "L2", created_at: "2026-09-08T15:00:00Z" }),
+    mov({ id: "e", tipo: "egreso", cantidad: 110, lote_id: "L2", created_at: "2026-09-08T15:00:00Z" }),
+  ];
+
+  it("agrupa los usos del mismo pedido y calcula el saldo en enteros", () => {
+    const { renglones, saldoFinal, saldoCierra } = historialConSaldo(aceite);
+    expect(renglones.map((r) => [r.tipo, r.cantidad, r.saldoDespues])).toEqual([
+      ["uso_pedido", 150, 1000.9],
+      ["uso_pedido", 100, 1150.9],
+      ["ajuste", 1250.9, 1250.9],
+    ]);
+    expect(saldoFinal).toBe(1000.9);
+    expect(saldoCierra(1000.9)).toBe(true);
+    expect(saldoCierra(1000)).toBe(false);
+  });
+  it("sin agrupar, cada movimiento muestra su saldo: 1.250,9 / 1.230,9 / 1.150,9 / 1.110,9 / 1.000,9", () => {
+    // Cada uso con created_at distinto no se agrupa.
+    const separados = aceite.map((m, i) => ({ ...m, created_at: `2026-09-1${i + 2}T15:00:00Z` }));
+    const { renglones } = historialConSaldo(separados);
+    expect(renglones.map((r) => r.saldoDespues).reverse()).toEqual([1250.9, 1230.9, 1150.9, 1110.9, 1000.9]);
+  });
+  it("agrupa por (pedido, created_at): el mismo pedido cargado en otro momento queda en otra fila", () => {
+    const { renglones } = historialConSaldo([
+      mov({ id: "1", tipo: "egreso", cantidad: 1, lote_id: "L1", created_at: "2026-09-03T15:00:00Z" }),
+      mov({ id: "2", tipo: "egreso", cantidad: 2, lote_id: "L1", created_at: "2026-09-04T15:00:00Z" }),
+    ]);
+    expect(renglones).toHaveLength(2);
+  });
+  it("un ingreso con pedido es 'Devuelto de pedido', no entra al grupo de uso y suma al saldo", () => {
+    const { renglones, saldoFinal } = historialConSaldo([
+      mov({ id: "1", tipo: "ingreso", cantidad: 10, created_at: "2026-09-01T10:00:00Z" }),
+      mov({ id: "2", tipo: "egreso", cantidad: 4, lote_id: "L1", created_at: "2026-09-02T10:00:00Z" }),
+      mov({ id: "3", tipo: "ingreso", cantidad: 1, lote_id: "L1", created_at: "2026-09-02T10:00:00Z" }),
+    ]);
+    expect(renglones.map((r) => r.tipo)).toEqual(["devuelto_pedido", "uso_pedido", "ajuste"]);
+    expect(saldoFinal).toBe(7);
+  });
+  it("un uso cargado antes que la compra deja saldo negativo con aviso, sin ocultar nada", () => {
+    const { renglones } = historialConSaldo([
+      mov({ id: "1", tipo: "egreso", cantidad: 5, lote_id: "L1", created_at: "2026-09-01T10:00:00Z" }),
+      mov({ id: "2", tipo: "ingreso", cantidad: 20, gasto_id: "g", created_at: "2026-09-02T10:00:00Z" }),
+    ]);
+    const viejo = renglones[1];
+    expect(viejo.saldoDespues).toBe(-5);
+    expect(viejo.saldoNegativo).toBe(true);
+    expect(renglones[0].saldoDespues).toBe(15);
+    expect(renglones[0].saldoNegativo).toBe(false);
+  });
+  it("empate de created_at: desempata por id (estable)", () => {
+    const a = historialConSaldo([
+      mov({ id: "2", tipo: "ingreso", cantidad: 1, created_at: "2026-09-01T10:00:00Z" }),
+      mov({ id: "1", tipo: "ingreso", cantidad: 2, created_at: "2026-09-01T10:00:00Z" }),
+    ]);
+    expect(a.renglones.map((r) => r.saldoDespues)).toEqual([3, 2]);
+  });
+  it("sin movimientos: saldo 0 y cierra con stock 0", () => {
+    const r = historialConSaldo([]);
+    expect(r.renglones).toEqual([]);
+    expect(r.saldoCierra(0)).toBe(true);
+  });
+});
+
+describe("última compra con cantidad", () => {
+  it("elige la de fecha de gasto más reciente y trae su cantidad; un ajuste no cuenta (no llega: sin gasto)", () => {
+    const r = elegirUltimasComprasPorInsumo([
+      { insumo_id: "etq", cantidad: 800, gastos: { fecha: "2026-05-06", monto_centavos: 80_000 } },
+      { insumo_id: "etq", cantidad: 500, gastos: { fecha: "2025-12-12", monto_centavos: 60_000 } },
+    ]);
+    expect(r.etq.cantidad).toBe(800);
+    expect(r.etq.fecha).toBe("2026-05-06");
+    expect(r.aceite).toBeUndefined();
+  });
+});
+
+describe("costoPorLitroDePedido", () => {
+  it("USD 3,50 x dólar $1.400 = $4.900 el litro (490000 centavos)", () => {
+    expect(costoPorLitroDePedido({ precio_litro_aceite_usd_centavos: 350, dolar_centavos: 140000 })).toEqual({
+      usdCentavos: 350,
+      dolarCentavos: 140000,
+      litroCentavos: 490000,
+    });
+  });
+  it("sin alguno de los datos: null", () => {
+    expect(costoPorLitroDePedido({ precio_litro_aceite_usd_centavos: null, dolar_centavos: 140000 })).toBeNull();
+    expect(costoPorLitroDePedido({ precio_litro_aceite_usd_centavos: 350, dolar_centavos: null })).toBeNull();
   });
 });

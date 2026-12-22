@@ -5,7 +5,9 @@ vi.mock("@/components/stock/eliminar-ajuste-insumo-accion", () => ({
   EliminarAjusteInsumoAccion: () => <button>ELIMINAR-AJUSTE</button>,
 }));
 
-import { fraseMovimientoInsumo, HistorialInsumo } from "@/components/stock/insumos/historial-insumo";
+import { fraseMovimientoInsumo } from "@/components/stock/insumos/historial-insumo";
+import { TablaHistorialInsumo } from "@/components/stock/insumos/tabla-historial-insumo";
+import { historialConSaldo } from "@/lib/dominio/insumos";
 
 describe("historial de insumos en renglones", () => {
   it("insumos: origen, cantidad con signo y eliminar solo en ajustes", () => {
@@ -22,10 +24,13 @@ describe("historial de insumos en renglones", () => {
       vendedores: { nombre: "Fran" },
     };
     const html = renderToStaticMarkup(
-      <HistorialInsumo
-        movimientos={[mov, { ...mov, id: "i2", gasto_id: "g1" }] as never}
+      <TablaHistorialInsumo
+        renglones={historialConSaldo([mov, { ...mov, id: "i2", gasto_id: "g1" }] as never).renglones}
         unidad="litro"
         nombreInsumo="Aceite"
+        aceitePorPedido={{}}
+        mostrarSaldo
+        esMateriaPrima
       />,
     );
     expect(html).toContain("Ajuste");
