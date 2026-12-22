@@ -1,5 +1,7 @@
 "use client";
 
+import { useLayoutEffect, useRef, useState } from "react";
+
 type CantidadStepperProps = {
   value: number;
   onChange: (value: number) => void;
@@ -76,6 +78,22 @@ export function CantidadStepper({
     return max !== undefined ? Math.min(max, conMinimo) : conMinimo;
   }
 
+  // El campo muestra siempre el valor del formulario (nunca vacío ni otro
+  // número). Si eso no es lo que se escribió, queda seleccionado entero: la
+  // próxima tecla lo reemplaza en vez de pegarse.
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Objeto nuevo en cada tecla: fuerza el render aunque el valor no cambie
+  // (con 1, borrar deja 1 y React repondría el texto sin renderizar).
+  const [escrito, setEscrito] = useState<{ texto: string } | null>(null);
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    // Un cero adelante ("012" → 12) no cuenta como distinto.
+    if (!escrito || !input || input.value === escrito.texto.replace(/^0+(?=\d)/, "")) return;
+    input.select();
+  }, [escrito]);
+  /** El toque en curso es el que dio el foco: el `mouseup` no debe deshacer la selección. */
+  const entrando = useRef(false);
+
   const dim = DIMENSIONES[size];
   const colorResta = editable ? "text-text" : "text-primary";
   const anchoFijo = editable ? " shrink-0" : "";
@@ -95,12 +113,25 @@ export function CantidadStepper({
       </button>
       {editable ? (
         <input
+          ref={inputRef}
           inputMode="numeric"
           aria-label={`Cantidad${ariaLabelSufijo}`}
           value={value}
           onChange={(event) => {
-            const parsed = Number.parseInt(event.target.value, 10);
-            onChange(Number.isFinite(parsed) ? clamp(parsed) : min);
+            const texto = event.target.value;
+            const parsed = Number.parseInt(texto, 10);
+            onChange(clamp(Number.isFinite(parsed) ? parsed : min));
+            setEscrito({ texto });
+          }}
+          onMouseDown={(event) => {
+            entrando.current = document.activeElement !== event.currentTarget;
+          }}
+          onFocus={(event) => event.currentTarget.select()}
+          onMouseUp={(event) => {
+            if (!entrando.current) return;
+            entrando.current = false;
+            event.preventDefault();
+            event.currentTarget.select();
           }}
           className={`font-display ${dim.valorAncho} shrink-0 bg-transparent text-center ${dim.valorTexto} text-text tabular-nums`}
         />
