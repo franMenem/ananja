@@ -1,27 +1,36 @@
 import { notFound } from "next/navigation";
 
 import { HeroePedido } from "@/components/stock/pedido/heroe-pedido";
-import { tituloPedido } from "@/components/stock/pedido/fila-pedido";
 import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
 import { VolverLink } from "@/components/volver-link";
-import { BotellasPedido } from "@/components/stock/pedido/botellas-pedido";
+import { TablaBotellasTamano } from "@/components/stock/pedido/tabla-botellas-tamano";
+import { TablaCostoConcepto } from "@/components/stock/pedido/tabla-costo-concepto";
+import { TablaPagos } from "@/components/stock/pedido/tabla-pagos";
 import { CostoPorBotella } from "@/components/stock/pedido/costo-por-botella";
 import { DetalleLegado } from "@/components/stock/pedido/detalle-legado";
-import { PagoPedido } from "@/components/stock/pedido/pago-pedido";
 import { obtenerDetalleLote } from "@/lib/data/lotes";
 import { enManosDeLote } from "@/lib/dominio/lote-en-manos";
 import { conceptosPagoLote } from "@/lib/dominio/lotes";
 import { agruparPerdidasPorMotivo, itemsDeLote, sumarCobranzaLote } from "@/lib/dominio/pedidos-lote";
+import {
+  armarTablaConceptos,
+  armarTablaTamanos,
+  botellasTexto,
+  tituloPedido,
+  usdPendienteCentavos,
+} from "@/lib/dominio/pedidos-tabla";
+import { hoyEnArgentina } from "@/lib/fechas";
+import { formatCentavos } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 /**
- * "Pedido del {fecha}": responde
- * "¿cuánto me costó cada botella y qué falta?" en 4 bloques (Costo por
- * botella, Pago, Botellas, y un `<details>` con pérdidas por motivo +
- * gastos legado) — cada uno en `components/stock/pedido/*`. Esta página
- * solo carga los datos y los compone.
+ * "Pedido del {fecha}": UNA sola pantalla con la caja de acciones (falta
+ * pagar, Pagar, Actualizar/Editar costos) y tres tablas: botellas y costo por
+ * tamaño, costo por concepto y pagos; más los `<details>` de cálculo,
+ * historial y pérdidas. Esta página solo carga los datos y los compone; las
+ * cuentas están en `lib/dominio/pedidos-tabla.ts`.
  */
 export default async function StockLoteDetallePage({
   params,
@@ -57,7 +66,8 @@ export default async function StockLoteDetallePage({
   }
 
   const items = itemsDeLote(lote);
-  const titulo = tituloPedido(lote.fecha);
+  const hoy = hoyEnArgentina();
+  const titulo = tituloPedido(lote.fecha, hoy);
 
   const tieneCostos = (desglose ?? []).some((d) => d.tiene_costos);
 
@@ -65,13 +75,6 @@ export default async function StockLoteDetallePage({
   // del depósito" — actualizar el costo no cambiaría nada de lo ya
   // entregado o vendido).
   const enDepositoTotal = (stockPorLote ?? []).reduce((acc, s) => acc + (s.quedan ?? 0), 0);
-
-  // Litros de aceite usados por este pedido, sumados entre TODAS las
-  // presentaciones (lote_costos, concepto 'aceite') — mismo dato del que
-  // sale la deuda automática con el proveedor (v_deuda_aceite_lote).
-  const litrosAceite = (costosFilas ?? [])
-    .filter((f) => f.concepto === "aceite")
-    .reduce((acc, f) => acc + (f.cantidad ?? 0), 0);
 
   const aPagar = saldo?.a_pagar_centavos ?? 0;
   const pagado = saldo?.pagado_centavos ?? 0;
@@ -86,14 +89,9 @@ export default async function StockLoteDetallePage({
     saldoConceptos ?? [],
     new Map(items.map((i) => [i.producto_id, i.presentacion_ml])),
   );
-  const pagadoSinConcepto = Math.max(
-    pagado - conceptosPago.reduce((acc, c) => acc + c.pagadoCentavos, 0),
-    0,
-  );
 
-  // "Botellas": todo sumado entre presentaciones (v_cobranza_lote ya trae
-  // producidas/vendidas/pérdidas/en depósito y lo esperado de cobro por
-  // presentación — ver lib/pedidos-lote.ts § sumarCobranzaLote).
+  // Lo esperado de cobro, sumado entre presentaciones (v_cobranza_lote — ver
+  // lib/dominio/pedidos-lote.ts § sumarCobranzaLote).
   const cobranza = sumarCobranzaLote(
     (cobranzaFilas ?? []).map((c) => ({
       producidas: c.producidas ?? 0,
@@ -123,18 +121,65 @@ export default async function StockLoteDetallePage({
     ),
   );
 
+  const usdPendiente = usdPendienteCentavos(deudaAceite);
+  const tamanos = armarTablaTamanos({
+    loteId: id,
+    desglose: desglose ?? [],
+    vigente: vigente ?? [],
+    stockPorLote: stockPorLote ?? [],
+    enManos: enManosFilas,
+    enManosError: enManosError !== null,
+    cobranza: cobranzaFilas ?? [],
+    historial: (historialCostos ?? []).map((h) => ({
+      loteId: h.lote_id,
+      productoId: h.producto_id,
+      fecha: h.fecha,
+      createdAt: h.created_at,
+      costoUnitarioCentavos: h.costo_unitario_centavos,
+      tieneCostos: h.tiene_costos,
+    })),
+  });
+  const conceptos = armarTablaConceptos({
+    desglose: desglose ?? [],
+    costosFilas: costosFilas ?? [],
+    loteProduccion: loteProduccion
+      ? {
+          iva_pct: loteProduccion.iva_pct,
+          transporte_pct: loteProduccion.transporte_pct,
+          envase_cobrado_sin_iva: loteProduccion.envase_cobrado_sin_iva,
+        }
+      : null,
+    conceptosPago,
+    totalCostosCentavos: lote.total_costos_centavos ?? 0,
+    aPagarCentavos: aPagar,
+    pagadoCentavos: pagado,
+    saldoCentavos: pendiente,
+    deuda: deudaAceite,
+  });
+
+  const resumen = [
+    botellasTexto(lote.cantidad_total ?? items.reduce((a, i) => a + i.cantidad, 0)),
+    ...(tieneCostos
+      ? [`costo total ${formatCentavos(lote.total_costos_centavos ?? 0)}`, `pagado ${formatCentavos(pagado)}`]
+      : ["sin costos cargados"]),
+  ].join(" · ");
+
   return (
-    <div className="mx-auto flex w-full max-w-[760px] min-w-0 flex-col gap-6 pb-8">
+    <div className="flex w-full min-w-0 flex-col gap-6 pb-8">
       <VolverLink href="/stock/lotes" label="pedidos" corto />
 
-      <EncabezadoPantalla
-        titulo={titulo}
-        pregunta="¿Cuánto costó, cuánto falta pagar y dónde están sus botellas?"
-      />
+      <EncabezadoPantalla titulo={titulo} pregunta={resumen} />
 
       {lote.nota && <p className="text-[16px] text-text-muted">{lote.nota}</p>}
 
-      <HeroePedido pedidoId={id} tieneCostos={tieneCostos} pendienteCentavos={pendiente} />
+      <HeroePedido
+        pedidoId={id}
+        tieneCostos={tieneCostos}
+        pendienteCentavos={pendiente}
+        usdPendienteCentavos={usdPendiente}
+        deudaId={deudaAceite?.deuda_id ?? null}
+        enDepositoTotal={enDepositoTotal}
+      />
 
       {enManosError && (
         <p role="alert" className="text-[16px] text-accent">
@@ -142,11 +187,22 @@ export default async function StockLoteDetallePage({
         </p>
       )}
 
-      <BotellasPedido cobranza={cobranza} personasEnManos={enManos.personas} totalEnManos={enManos.total} />
+      <TablaBotellasTamano
+        filas={tamanos.filas}
+        totales={tamanos.totales}
+        enManosError={enManosError !== null}
+        hoy={hoy}
+        personasEnManos={enManos.personas}
+        esperadoPorVendidasCentavos={cobranza.esperadoPorVendidasCentavos}
+        esperadoTotalCentavos={cobranza.esperadoTotalCentavos}
+      />
+
+      {tieneCostos && <TablaCostoConcepto tabla={conceptos} />}
+
+      <TablaPagos pagos={pagos ?? []} hoy={hoy} hayAPagar={aPagar > 0} />
 
       {tieneCostos && (
         <CostoPorBotella
-          pedidoId={id}
           desglose={desglose ?? []}
           costosFilas={costosFilas ?? []}
           ivaPct={ivaPct}
@@ -154,28 +210,9 @@ export default async function StockLoteDetallePage({
           envaseSinIva={envaseSinIva}
           transportePctLote={loteProduccion?.transporte_pct ?? null}
           vigente={vigente ?? []}
-          enDepositoTotal={enDepositoTotal}
           valoraciones={valoraciones ?? []}
-          historialCostos={(historialCostos ?? []).map((h) => ({
-            loteId: h.lote_id,
-            productoId: h.producto_id,
-            fecha: h.fecha,
-            createdAt: h.created_at,
-            costoUnitarioCentavos: h.costo_unitario_centavos,
-            tieneCostos: h.tiene_costos,
-          }))}
         />
       )}
-
-      <PagoPedido
-        aPagarCentavos={aPagar}
-        pagadoCentavos={pagado}
-        pagos={pagos ?? []}
-        conceptosPago={conceptosPago}
-        pagadoSinConceptoCentavos={pagadoSinConcepto}
-        deudaAceite={deudaAceite}
-        litrosAceite={litrosAceite}
-      />
 
       <DetalleLegado perdidasPorMotivo={perdidasPorMotivo} gastosLegacy={gastosLegacy ?? []} />
     </div>

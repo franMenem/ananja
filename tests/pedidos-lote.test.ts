@@ -33,7 +33,7 @@ describe("estadoPedido", () => {
   it("con costos y saldo > 0: falta pagar", () => {
     expect(estadoPedido({ tieneCostos: true, saldoCentavos: 500000 })).toEqual({
       tipo: "falta",
-      label: "Falta pagar $ 5.000,00",
+      label: "Falta pagar",
     });
   });
 
@@ -152,7 +152,7 @@ describe("construirPedidosCards", () => {
     expect(card.items[0].costoAnanjaCentavos).toBeNull();
     expect(card.items[1].costoAnanjaCentavos).toBe(800300);
     // Alguna presentación con costos ya es "tiene costos" para el chip.
-    expect(card.estado).toEqual({ tipo: "falta", label: "Falta pagar $ 120,00" });
+    expect(card.estado).toEqual({ tipo: "falta", label: "Falta pagar" });
   });
 });
 

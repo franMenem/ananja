@@ -52,7 +52,7 @@ export interface DetalleLoteDatos {
     | "a_pagar_centavos"
   > & { insumos: { nombre: string } | null })[];
   saldo: Tables<"v_saldo_lote"> | null;
-  stockPorLote: Pick<Tables<"v_stock_por_lote">, "producto_id" | "quedan">[];
+  stockPorLote: Pick<Tables<"v_stock_por_lote">, "producto_id" | "fecha" | "quedan" | "producido">[];
   pagos: (Pick<Tables<"gastos">, "id" | "monto_centavos" | "fecha" | "medio_pago" | "nota" | "concepto_pago"> & {
     productos: { presentacion_ml: number } | null;
   })[];
@@ -140,7 +140,7 @@ export async function obtenerDetalleLote(supabase: Supa, loteId: string): Promis
       .eq("lote_id", loteId)
       .in("concepto", ["aceite", "etiqueta", "envase", "transporte"]),
     supabase.from("v_saldo_lote").select("*").eq("lote_id", loteId).maybeSingle(),
-    supabase.from("v_stock_por_lote").select("producto_id, quedan").eq("lote_id", loteId),
+    supabase.from("v_stock_por_lote").select("producto_id, fecha, quedan, producido").eq("lote_id", loteId),
     supabase
       .from("gastos")
       .select("id, monto_centavos, fecha, medio_pago, nota, concepto_pago, productos(presentacion_ml)")
@@ -509,12 +509,18 @@ export interface ListaLotesDatos {
     "lote_id" | "producto_id" | "costo_ananja_centavos" | "costo_ananja_calculado_centavos" | "tiene_costos" | "actualizado_en" | "costo_ananja_original_centavos"
   >[];
   original: Pick<Tables<"v_costo_lote_desglose">, "lote_id" | "producto_id" | "costo_unitario_centavos" | "tiene_costos">[];
-  saldos: Pick<Tables<"v_saldo_lote">, "lote_id" | "saldo_centavos">[];
-  stockPorLote: Pick<Tables<"v_stock_por_lote">, "lote_id" | "producto_id" | "quedan">[];
+  saldos: Pick<Tables<"v_saldo_lote">, "lote_id" | "a_pagar_centavos" | "pagado_centavos" | "saldo_centavos">[];
+  stockPorLote: Pick<Tables<"v_stock_por_lote">, "lote_id" | "producto_id" | "fecha" | "quedan" | "producido">[];
   enManosFilas: EnManosFila[];
+  /** `null` si se leyó bien; si no, el aviso para la pantalla. */
+  enManosError: string | null;
+  deudasAceite: Pick<Tables<"v_deuda_aceite_lote">, "lote_id" | "deuda_id" | "saldada_en" | "saldo_usd_centavos">[];
+  /** `v_stock_actual` (depósito total) y `v_stock_revendedor` (en poder): los totales de Botellas. */
+  stockActual: Pick<Tables<"v_stock_actual">, "producto_id" | "stock">[];
+  stockRevendedor: Pick<Tables<"v_stock_revendedor">, "producto_id" | "en_poder">[];
 }
 
-/** Las 6 consultas independientes de `/stock/lotes` (incluye el reparto
+/** Las 9 consultas independientes de `/stock/lotes` (incluye el reparto
  * por revendedoras de TODOS los lotes), en UN `Promise.all` (ya lo
  * estaban). */
 export async function obtenerListaLotes(supabase: Supa): Promise<ListaLotesDatos> {
@@ -524,7 +530,10 @@ export async function obtenerListaLotes(supabase: Supa): Promise<ListaLotesDatos
     { data: original },
     { data: saldos },
     { data: stockPorLote },
-    { data: enManosFilas },
+    { data: enManosFilas, error: enManosError },
+    { data: deudasAceite },
+    { data: stockActual },
+    { data: stockRevendedor },
   ] = await Promise.all([
     supabase.from("v_costo_lote").select("*").order("fecha", { ascending: false }).order("created_at", { ascending: false }),
     supabase
@@ -533,9 +542,12 @@ export async function obtenerListaLotes(supabase: Supa): Promise<ListaLotesDatos
         "lote_id, producto_id, costo_ananja_centavos, costo_ananja_calculado_centavos, tiene_costos, actualizado_en, costo_ananja_original_centavos",
       ),
     supabase.from("v_costo_lote_desglose").select("lote_id, producto_id, costo_unitario_centavos, tiene_costos"),
-    supabase.from("v_saldo_lote").select("lote_id, saldo_centavos"),
-    supabase.from("v_stock_por_lote").select("lote_id, producto_id, quedan"),
+    supabase.from("v_saldo_lote").select("lote_id, a_pagar_centavos, pagado_centavos, saldo_centavos"),
+    supabase.from("v_stock_por_lote").select("lote_id, producto_id, fecha, quedan, producido"),
     listarStockRevendedorasPorLote(supabase),
+    supabase.from("v_deuda_aceite_lote").select("lote_id, deuda_id, saldada_en, saldo_usd_centavos"),
+    supabase.from("v_stock_actual").select("producto_id, stock"),
+    supabase.from("v_stock_revendedor").select("producto_id, en_poder"),
   ]);
 
   if (error) console.error("obtenerListaLotes", error);
@@ -548,6 +560,10 @@ export async function obtenerListaLotes(supabase: Supa): Promise<ListaLotesDatos
     saldos: saldos ?? [],
     stockPorLote: stockPorLote ?? [],
     enManosFilas: enManosFilas ?? [],
+    enManosError: enManosError ?? null,
+    deudasAceite: deudasAceite ?? [],
+    stockActual: stockActual ?? [],
+    stockRevendedor: stockRevendedor ?? [],
   };
 }
 

@@ -96,7 +96,48 @@ export interface EntradaTablaPorPedido {
   nombres: Map<string, string>;
 }
 
-const clave = (loteId: string, productoId: string) => `${loteId}:${productoId}`;
+export interface EntradaCeldasPorPedido {
+  presentaciones: Pick<PresentacionBotellas, "productoId">[];
+  porLote: FilaPorLote[];
+  enManos: EnManosFila[];
+}
+
+/**
+ * Llegaron / depósito / en revendedoras de CADA pedido y tamaño (sin el corte
+ * de 3 pedidos de /stock). Es el cálculo de una celda de la tabla de /stock:
+ * `armarTablaPorPedido` lo usa para sus columnas, y `/stock/lotes` (lista y
+ * detalle) lo usa para "Quedan", así los números coinciden con Botellas.
+ * Un pedido o tamaño sin fila en `v_stock_por_lote` y sin botellas en manos
+ * no aparece en el mapa.
+ */
+export function celdasPorPedido(entrada: EntradaCeldasPorPedido): Map<string, Map<string, CeldaPedido>> {
+  const productos = new Set(entrada.presentaciones.map((p) => p.productoId));
+  const resultado = new Map<string, Map<string, CeldaPedido>>();
+  const celdaDe = (loteId: string, productoId: string): CeldaPedido => {
+    let delLote = resultado.get(loteId);
+    if (!delLote) {
+      delLote = new Map();
+      resultado.set(loteId, delLote);
+    }
+    let celda = delLote.get(productoId);
+    if (!celda) {
+      celda = { llegaron: null, deposito: 0, revendedoras: 0 };
+      delLote.set(productoId, celda);
+    }
+    return celda;
+  };
+  for (const f of entrada.porLote) {
+    if (!productos.has(f.productoId)) continue;
+    const celda = celdaDe(f.loteId, f.productoId);
+    celda.llegaron = f.producido > 0 ? f.producido : null;
+    celda.deposito = Math.max(f.quedan, 0);
+  }
+  for (const f of entrada.enManos) {
+    if (f.loteId === null || !productos.has(f.productoId) || f.enPoder <= 0) continue;
+    celdaDe(f.loteId, f.productoId).revendedoras += f.enPoder;
+  }
+  return resultado;
+}
 
 function compararPersonas(a: PersonaEnTabla, b: PersonaEnTabla): number {
   if (a.personaId === null) return 1;
@@ -108,12 +149,10 @@ export function armarTablaPorPedido(entrada: EntradaTablaPorPedido): TablaPorPed
   const { presentaciones, porLote, enManos, nombres } = entrada;
   const productos = new Set(presentaciones.map((p) => p.productoId));
 
-  const porClave = new Map<string, FilaPorLote>();
   const fechaDe = new Map<string, string>();
   const candidatos = new Set<string>();
   for (const f of porLote) {
     if (!productos.has(f.productoId)) continue;
-    porClave.set(clave(f.loteId, f.productoId), f);
     fechaDe.set(f.loteId, f.fecha);
     if (f.quedan > 0) candidatos.add(f.loteId);
   }
@@ -130,6 +169,7 @@ export function armarTablaPorPedido(entrada: EntradaTablaPorPedido): TablaPorPed
     .slice(0, MAX_LOTES_ACTIVOS);
   const columnaDe = new Map(activos.map((id, i) => [id, i]));
   const iAnt = activos.length;
+  const celdasDe = celdasPorPedido({ presentaciones, porLote, enManos });
 
   const filas: FilaPorPedido[] = presentaciones.map((p) => {
     const celdas: CeldaPedido[] = Array.from({ length: iAnt + 1 }, () => ({
@@ -140,9 +180,9 @@ export function armarTablaPorPedido(entrada: EntradaTablaPorPedido): TablaPorPed
 
     // Depósito y "llegaron" de cada pedido activo.
     activos.forEach((loteId, i) => {
-      const f = porClave.get(clave(loteId, p.productoId));
-      celdas[i].llegaron = f && f.producido > 0 ? f.producido : null;
-      celdas[i].deposito = Math.max(f?.quedan ?? 0, 0);
+      const c = celdasDe.get(loteId)?.get(p.productoId);
+      celdas[i].llegaron = c?.llegaron ?? null;
+      celdas[i].deposito = c?.deposito ?? 0;
     });
 
     // En revendedoras: por persona y columna.
@@ -160,7 +200,9 @@ export function armarTablaPorPedido(entrada: EntradaTablaPorPedido): TablaPorPed
       porColumna,
       total: porColumna.reduce((a, b) => a + b, 0),
     }));
-    for (let i = 0; i < iAnt; i++) celdas[i].revendedoras = personas.reduce((a, x) => a + x.porColumna[i], 0);
+    activos.forEach((loteId, i) => {
+      celdas[i].revendedoras = celdasDe.get(loteId)?.get(p.productoId)?.revendedoras ?? 0;
+    });
     const fifoTotal = personas.reduce((a, x) => a + x.total, 0);
 
     // Todo lo que las columnas de pedido no explican va a "Anteriores".
