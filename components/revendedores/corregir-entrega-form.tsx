@@ -195,12 +195,14 @@ export function CorregirEntregaForm({
             {precioNuevo !== null && (
               <p className="text-[15px] text-text">
                 Le vas a cobrar {precio(precioNuevo)} cada una
-                {original.costoCentavos !== null && (
+                {precioNuevo === original.costoCentavos ? (
+                  ", igual que antes"
+                ) : original.costoCentavos !== null ? (
                   <>
                     {" "}
                     (antes {precio(original.costoCentavos)})
                   </>
-                )}
+                ) : null}
                 .
               </p>
             )}

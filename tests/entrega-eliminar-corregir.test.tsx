@@ -122,6 +122,14 @@ describe("CorregirEntregaForm", () => {
     expect(router.push).toHaveBeenCalledWith("/revendedores/r");
   });
 
+  it("si el precio no cambia lo dice sin repetirlo, y ningún precio se parte", () => {
+    pintar({ lotes: [base.lotes[0], { ...base.lotes[1], costoAnanjaCentavos: 10000 }] });
+    elegir(selects()[1], "L2");
+    expect(caja.textContent).toContain("Le vas a cobrar $ 100,00 cada una, igual que antes.");
+    expect(caja.textContent).not.toContain("(antes");
+    expect([...caja.querySelectorAll("span.whitespace-nowrap")].some((s) => s.textContent === "$ 100,00")).toBe(true);
+  });
+
   it("el campo de fecha no traba una entrega que ya era anterior a 2020", () => {
     const fecha = () => caja.querySelector<HTMLInputElement>('input[type="date"]')!;
     pintar();
