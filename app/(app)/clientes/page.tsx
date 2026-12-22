@@ -8,6 +8,7 @@ import {
   listarComprobantesConCliente,
   listarDeudaClientes,
 } from "@/lib/data/clientes";
+import { hoyISO } from "@/lib/fechas";
 import { createClient } from "@/lib/supabase/server";
 import { LinkBoton } from "@/components/ui/link-boton";
 
@@ -25,13 +26,18 @@ export const dynamic = "force-dynamic";
 export default async function ClientesPage() {
   const supabase = await createClient();
 
-  const [{ data: clientes }, { data: comprobantes }, { data: deudas }] = await Promise.all([
+  const [clientes, comprobantes, deudas] = await Promise.all([
     listarClientesActivos(supabase),
     listarComprobantesConCliente(supabase),
     listarDeudaClientes(supabase),
   ]);
 
-  const rows = armarFilasClientes(clientes, comprobantes, deudas);
+  const rows = armarFilasClientes(
+    clientes.data,
+    comprobantes.error ? null : comprobantes.data,
+    deudas.error ? null : deudas.data,
+  );
+  const avisos = [clientes.error, comprobantes.error, deudas.error].filter(Boolean);
 
   return (
     <div className="flex flex-col gap-6 pb-8">
@@ -45,7 +51,15 @@ export default async function ClientesPage() {
         }
       />
 
-      <ClientesList clientes={rows} />
+      {avisos.length > 0 && (
+        <div role="alert" className="flex flex-col gap-1 text-[16px] text-accent">
+          {avisos.map((aviso) => (
+            <p key={aviso}>{aviso}</p>
+          ))}
+        </div>
+      )}
+
+      {!clientes.error && <ClientesList clientes={rows} hoy={hoyISO()} />}
     </div>
   );
 }

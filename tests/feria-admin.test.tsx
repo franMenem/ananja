@@ -104,8 +104,8 @@ describe("pantallas de ferias", () => {
     const html = renderToStaticMarkup(
       <ListaFerias
         ferias={[
-          { ...base, id: "1", nombre: "Vieja", estado: "cerrada", fecha: "2026-10-01", participantes: 1 },
-          { ...base, id: "2", nombre: "Nueva", estado: "abierta", fecha: "2026-11-01", participantes: 3 },
+          { ...base, id: "1", nombre: "Vieja", estado: "cerrada", fecha: "2026-10-01", participantes: 1, llevaron: 8, vendieron: 5, volvieron: 3 },
+          { ...base, id: "2", nombre: "Nueva", estado: "abierta", fecha: "2026-11-01", participantes: 3, llevaron: 12, vendieron: 0, volvieron: 0 },
         ]}
       />,
     );

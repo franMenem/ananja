@@ -6,6 +6,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database, Tables } from "@/lib/types";
 
 type Supa = SupabaseClient<Database>;
@@ -44,16 +45,20 @@ export type ComprobanteClienteAgregado = {
 export async function listarComprobantesConCliente(
   supabase: Supa,
 ): Promise<{ data: ComprobanteClienteAgregado[]; error: string | null }> {
-  const { data, error } = await supabase
-    .from("comprobantes")
-    .select("cliente_id, monto_centavos, fecha")
-    .not("cliente_id", "is", null);
+  const { data, error } = await leerTodasLasPaginas<ComprobanteClienteAgregado>((desde, hasta) =>
+    supabase
+      .from("comprobantes")
+      .select("cliente_id, monto_centavos, fecha")
+      .not("cliente_id", "is", null)
+      .order("id")
+      .range(desde, hasta),
+  );
 
   if (error) {
     console.error("listarComprobantesConCliente", error);
     return { data: [], error: "No se pudo cargar las compras de los clientes." };
   }
-  return { data: data ?? [], error: null };
+  return { data, error: null };
 }
 
 export type DeudaClienteRow = {

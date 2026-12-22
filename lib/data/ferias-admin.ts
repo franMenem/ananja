@@ -5,17 +5,25 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { FeriaRow } from "@/lib/data/ferias";
+import type { FeriaRow, ParticipanteFeriaRow } from "@/lib/data/ferias";
+import { totalesFeria } from "@/lib/dominio/feria-admin";
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database } from "@/lib/types";
 
 type Supa = SupabaseClient<Database>;
 
-export type FeriaConConteo = FeriaRow & { participantes: number };
+export type FeriaConTotales = FeriaRow & {
+  participantes: number;
+  /** Botellas entregadas a todas las revendedoras de la feria. */
+  llevaron: number;
+  vendieron: number;
+  volvieron: number;
+};
 
-/** Ferias con la cantidad de participantes de cada una. */
-export async function listarFeriasConConteo(
+/** Ferias con los totales de cada una, sumados de `v_feria_participantes`. */
+export async function listarFeriasConTotales(
   supabase: Supa,
-): Promise<{ data: FeriaConConteo[]; error: string | null }> {
+): Promise<{ data: FeriaConTotales[]; error: string | null }> {
   const [ferias, participantes] = await Promise.all([
     supabase
       .from("feria_revendedoras")
@@ -23,21 +31,40 @@ export async function listarFeriasConConteo(
       .order("fecha", { ascending: false })
       .order("created_at", { ascending: false })
       .order("id"),
-    supabase.from("feria_participantes").select("feria_id"),
+    leerTodasLasPaginas<ParticipanteFeriaRow>((desde, hasta) =>
+      supabase
+        .from("v_feria_participantes")
+        .select("*")
+        .order("feria_id")
+        .order("vendedor_id")
+        .range(desde, hasta),
+    ),
   ]);
 
   const fallo = ferias.error ?? participantes.error;
   if (fallo) {
-    console.error("listarFeriasConConteo", fallo);
+    console.error("listarFeriasConTotales", fallo);
     return { data: [], error: "No se pudieron cargar las ferias." };
   }
 
-  const conteo = new Map<string, number>();
-  for (const p of participantes.data ?? []) {
-    conteo.set(p.feria_id, (conteo.get(p.feria_id) ?? 0) + 1);
+  const porFeria = new Map<string, ParticipanteFeriaRow[]>();
+  for (const p of participantes.data) {
+    if (!p.feria_id) continue;
+    const filas = porFeria.get(p.feria_id);
+    if (filas) filas.push(p);
+    else porFeria.set(p.feria_id, [p]);
   }
   return {
-    data: (ferias.data ?? []).map((f) => ({ ...f, participantes: conteo.get(f.id) ?? 0 })),
+    data: (ferias.data ?? []).map((f) => {
+      const t = totalesFeria(porFeria.get(f.id) ?? []);
+      return {
+        ...f,
+        participantes: t.participantes,
+        llevaron: t.entregadas,
+        vendieron: t.vendidas,
+        volvieron: t.devueltas,
+      };
+    }),
     error: null,
   };
 }
