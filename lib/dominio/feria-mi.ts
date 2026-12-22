@@ -34,6 +34,12 @@ export function accionFeriaInicio(
   return sePuedeCerrarMiFeria(estadoParticipante, fechaFeria, hoy) ? "cerrar" : "ver";
 }
 
+/** "Feria <nombre>", sin repetir la palabra si el nombre ya empieza con "feria". */
+export function tituloFeria(nombre: string): string {
+  // `\b` no sirve con tildes: se exige que no siga otra letra.
+  return /^feria(?!\p{L})/iu.test(nombre.trim()) ? nombre : `Feria ${nombre}`;
+}
+
 /** Datos serializables que la página de Inicio le pasa a la tarjeta. */
 export type FeriaInicio = {
   nombre: string;

@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 
 import { FeriaInicioTarjeta } from "@/components/mi/feria-inicio-tarjeta";
 import { FeriaMiVista, textoDiferencia, type FeriaMiDatos } from "@/components/mi/feria-vista";
-import { accionFeriaInicio, sePuedeCerrarMiFeria } from "@/lib/dominio/feria-mi";
+import { accionFeriaInicio, sePuedeCerrarMiFeria, tituloFeria } from "@/lib/dominio/feria-mi";
 import { puedeBorrarVentaRevendedor, puedeEditarVentaRevendedor } from "@/lib/dominio/ventas-revendedor";
 
 const pendiente: FeriaMiDatos = {
@@ -141,5 +141,30 @@ describe("ventas de feria", () => {
   it("sin feria sigue igual y el admin siempre puede", () => {
     expect(puedeEditarVentaRevendedor({ ...venta, feriaId: null })).toBe(true);
     expect(puedeBorrarVentaRevendedor({ ...venta, esAdmin: true, feriaId: "f1" })).toBe(true);
+  });
+});
+
+describe("título de la feria", () => {
+  it.each([
+    ["Palermo", "Feria Palermo"],
+    ["Feria de la Plaza", "Feria de la Plaza"],
+    ["FERIA del Sol", "FERIA del Sol"],
+    ["  feria chica", "  feria chica"],
+    ["Feria", "Feria"],
+    ["Ferias unidas", "Feria Ferias unidas"],
+    ["Feriado largo", "Feria Feriado largo"],
+  ])("%s -> %s", (nombre, titulo) => {
+    expect(tituloFeria(nombre)).toBe(titulo);
+  });
+
+  it.each(["Palermo", "Feria Palermo"])("pantalla y tarjeta con %s dicen 'Feria Palermo' una sola vez", (nombre) => {
+    const pantalla = renderToStaticMarkup(<FeriaMiVista feria={{ ...pendiente, nombre }} />);
+    const tarjeta = renderToStaticMarkup(
+      <FeriaInicioTarjeta feria={{ nombre, fecha: "2026-11-07", lugar: null, accion: "ver", llevadas: 3, vendidas: 0, devueltas: 0 }} />,
+    );
+    for (const html of [pantalla, tarjeta]) {
+      expect(html).toContain("Feria Palermo");
+      expect(html).not.toContain("Feria Feria");
+    }
   });
 });

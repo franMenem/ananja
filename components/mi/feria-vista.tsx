@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/tabla";
 import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
 import { diferenciaPlata } from "@/lib/dominio/feria";
-import { sePuedeCerrarMiFeria, textoDegustacionMi } from "@/lib/dominio/feria-mi";
+import { sePuedeCerrarMiFeria, textoDegustacionMi, tituloFeria } from "@/lib/dominio/feria-mi";
 import { totalesProductosFeria } from "@/lib/dominio/feria-tabla";
 import { formatFecha, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
@@ -82,7 +82,7 @@ export function FeriaMiVista({ feria, hoy = hoyISO() }: { feria: FeriaMiDatos | 
   return (
     <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5 pb-8">
       <EncabezadoPantalla
-        titulo={`Feria ${feria.nombre}`}
+        titulo={tituloFeria(feria.nombre)}
         pregunta={subtitulo}
         acciones={
           feria.cerrada ? (
