@@ -220,18 +220,22 @@ export async function obtenerComprobanteParaEditar(
 
 /** Deuda vigente de un comprobante puntual — usado por
  * `/comprobantes/[id]/cobro` para decidir si la pantalla tiene sentido
- * (404 si no hay nada que cobrar). `null` si no hay fila o falla. */
+ * (404 si no hay nada que cobrar). `data: null` sin `error` = no hay fila;
+ * con `error` no se sabe si hay deuda. */
 export async function obtenerDeudaComprobante(
   supabase: Supa,
   id: string,
-): Promise<{ deuda_centavos: number | null } | null> {
+): Promise<{ data: { deuda_centavos: number | null } | null; error: string | null }> {
   const { data, error } = await supabase
     .from("v_saldo_comprobante")
     .select("deuda_centavos")
     .eq("comprobante_id", id)
     .maybeSingle();
-  if (error) console.error("obtenerDeudaComprobante", error);
-  return data ?? null;
+  if (error) {
+    console.error("obtenerDeudaComprobante", error);
+    return { data: null, error: "No se pudo cargar lo que falta cobrar." };
+  }
+  return { data: data ?? null, error: null };
 }
 
 // --- ComprobanteForm: catálogos ------------------------------------------
