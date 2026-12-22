@@ -246,4 +246,32 @@ venta_sin_cobrar
 carrera "bajar el monto y cobrar" "$(editar_cobrado 500 0)" "$(cobrar 600)" "COBRO_EXCEDE_DEUDA"
 sin_exceso "bajar el monto y cobrar"
 
+
+# ── 0100: reabrir la parte de una feria contra una entrega a otra persona ─
+# Depósito de un solo pedido con 10: 'rev' lleva 5 a la feria y el cierre
+# devuelve 4, así que quedan 9. Reabrir saca 4 y la otra entrega pide 7.
+# $1: nombre del pedido y de la feria.
+feria_cerrada() {
+  deposito_limpio
+  psql_ -c "delete from movimientos_stock" -c "select t.lote('E$1', 3, 10, 0)" -c "select t.feria('G$1')" \
+    -c "select t.entrega('rev', jsonb_build_array(t.r('b250','E$1',5)), 1, 'entrega', t.id('G$1'))" \
+    -c "select t.cerrar_parte('G$1','rev','b250', 4)" >/dev/null
+}
+reabrir() { echo "select t.como('admin'); select public.feria_reabrir_participacion(t.id('G$1'), t.id('rev'))"; }
+# $1: nombre de la carrera, $2: pedido
+sin_negativos_feria() {
+  local quedo
+  quedo="$(psql_ -c "select (select stock from v_stock_actual where producto_id = t.id('b250'))
+    || ' ' || (select sum(case tipo when 'ingreso' then cantidad else -cantidad end)
+      from movimientos_stock where lote_id = t.id('E$2') and producto_id = t.id('b250'))")"
+  [[ "$quedo" != *-* ]] || { echo "$1: depósito / pedido = $quedo"; fallas=$((fallas + 1)); }
+}
+
+feria_cerrada 1
+carrera "entregar y reabrir la feria" "$(entregar rev2 7 E1)" "$(reabrir 1)" "DEPOSITO_SIN_BOTELLAS"
+sin_negativos_feria "entregar y reabrir la feria" 1
+feria_cerrada 2
+carrera "reabrir la feria y entregar" "$(reabrir 2)" "$(entregar rev2 7 E2)" "$falta"
+sin_negativos_feria "reabrir la feria y entregar" 2
+
 exit $((fallas > 0))
