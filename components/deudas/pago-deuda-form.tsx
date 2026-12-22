@@ -118,24 +118,29 @@ export function PagoDeudaForm({
     }
 
     setSubmitting(true);
-    const supabase = createClient();
-    const { error } = await registrarPagoDeuda(supabase, {
-      deudaId,
-      montoCentavos,
-      medioPago,
-      fecha,
-      montoCajaCentavos,
-      nota: nota.trim() || undefined,
-    });
+    try {
+      const supabase = createClient();
+      const { error } = await registrarPagoDeuda(supabase, {
+        deudaId,
+        montoCentavos,
+        medioPago,
+        fecha,
+        montoCajaCentavos,
+        nota: nota.trim() || undefined,
+      });
 
-    if (error) {
-      handleRpcError(error);
+      if (error) {
+        handleRpcError(error);
+        setSubmitting(false);
+        return;
+      }
+
+      router.push("/plata/deudas");
+      router.refresh();
+    } catch {
+      handleRpcError({});
       setSubmitting(false);
-      return;
     }
-
-    router.push("/plata/deudas");
-    router.refresh();
   }
 
   return (

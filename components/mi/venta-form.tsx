@@ -164,36 +164,41 @@ export function VentaForm({
     }
 
     if (!envio.empezar()) return;
-    const supabase = createClient();
-    const { error: rpcError } = await registrarVentaRevendedor(supabase, {
-      productoId: seleccionado.producto.id,
-      cantidad,
-      precioVentaCentavos,
-      medioPago,
-      fecha,
-      nota: nota.trim() || null,
-    });
+    try {
+      const supabase = createClient();
+      const { error: rpcError } = await registrarVentaRevendedor(supabase, {
+        productoId: seleccionado.producto.id,
+        cantidad,
+        precioVentaCentavos,
+        medioPago,
+        fecha,
+        nota: nota.trim() || null,
+      });
 
-    if (rpcError) {
-      const detalleCrudo = (rpcError as { details?: string }).details;
-      if (rpcError.message === "STOCK_REVENDEDOR_INSUFICIENTE") {
-        // sin detalle parseable, se muestra el mensaje genérico igual
-        const detalle = leerDetalleError(detalleCrudo);
-        setAlerta({
-          producto: typeof detalle.producto === "string" ? detalle.producto : "un producto",
-          disponible: typeof detalle.disponible === "number" ? detalle.disponible : 0,
-        });
+      if (rpcError) {
+        const detalleCrudo = (rpcError as { details?: string }).details;
+        if (rpcError.message === "STOCK_REVENDEDOR_INSUFICIENTE") {
+          // sin detalle parseable, se muestra el mensaje genérico igual
+          const detalle = leerDetalleError(detalleCrudo);
+          setAlerta({
+            producto: typeof detalle.producto === "string" ? detalle.producto : "un producto",
+            disponible: typeof detalle.disponible === "number" ? detalle.disponible : 0,
+          });
+          envio.liberar();
+          return;
+        }
+        setError(mensajeErrorVentaPropia(rpcError.message, detalleCrudo));
         envio.liberar();
         return;
       }
-      setError(mensajeErrorVentaPropia(rpcError.message, detalleCrudo));
-      envio.liberar();
-      return;
-    }
 
-    envio.completar();
-    router.push("/mi/ventas");
-    router.refresh();
+      envio.completar();
+      router.push("/mi/ventas");
+      router.refresh();
+    } catch {
+      setError(mensajeErrorVentaPropia(undefined, undefined));
+      envio.liberar();
+    }
   }
 
   if (disponibles.length === 0) {

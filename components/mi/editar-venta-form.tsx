@@ -87,26 +87,31 @@ export function EditarVentaForm({
     }
 
     if (!envio.empezar()) return;
-    const supabase = createClient();
-    const { error: rpcError } = await editarVentaRevendedor(supabase, {
-      grupoId,
-      medioPago,
-      precioVentaCentavos: sinPrecioOk ? null : centavos,
-      fecha,
-      nota: nota.trim() || null,
-    });
+    try {
+      const supabase = createClient();
+      const { error: rpcError } = await editarVentaRevendedor(supabase, {
+        grupoId,
+        medioPago,
+        precioVentaCentavos: sinPrecioOk ? null : centavos,
+        fecha,
+        nota: nota.trim() || null,
+      });
 
-    if (rpcError) {
-      setError(
-        mensajeErrorVentaPropia(rpcError.message, (rpcError as { details?: string }).details),
-      );
+      if (rpcError) {
+        setError(
+          mensajeErrorVentaPropia(rpcError.message, (rpcError as { details?: string }).details),
+        );
+        envio.liberar();
+        return;
+      }
+
+      envio.completar();
+      router.push(volverHref);
+      router.refresh();
+    } catch {
+      setError(mensajeErrorVentaPropia(undefined, undefined));
       envio.liberar();
-      return;
     }
-
-    envio.completar();
-    router.push(volverHref);
-    router.refresh();
   }
 
   return (

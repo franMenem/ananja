@@ -51,43 +51,48 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
 
     setSubmitting(true);
 
-    const supabase = createClient();
-    const payload = {
-      nombre: nombreTrim,
-      telefono: telefono.trim() || null,
-      direccion: direccion.trim() || null,
-      email: email.trim() || null,
-      nota: nota.trim() || null,
-    };
+    try {
+      const supabase = createClient();
+      const payload = {
+        nombre: nombreTrim,
+        telefono: telefono.trim() || null,
+        direccion: direccion.trim() || null,
+        email: email.trim() || null,
+        nota: nota.trim() || null,
+      };
 
-    const { data, error } =
-      mode === "crear"
-        ? await supabase.rpc("crear_cliente", {
-            p_nombre: payload.nombre,
-            p_telefono: payload.telefono ?? undefined,
-            p_direccion: payload.direccion ?? undefined,
-            p_email: payload.email ?? undefined,
-            p_nota: payload.nota ?? undefined,
-          })
-        : await supabase.rpc("editar_cliente", {
-            p_cliente_id: clienteId!,
-            p_nombre: payload.nombre,
-            p_telefono: payload.telefono ?? undefined,
-            p_direccion: payload.direccion ?? undefined,
-            p_email: payload.email ?? undefined,
-            p_nota: payload.nota ?? undefined,
-          });
+      const { data, error } =
+        mode === "crear"
+          ? await supabase.rpc("crear_cliente", {
+              p_nombre: payload.nombre,
+              p_telefono: payload.telefono ?? undefined,
+              p_direccion: payload.direccion ?? undefined,
+              p_email: payload.email ?? undefined,
+              p_nota: payload.nota ?? undefined,
+            })
+          : await supabase.rpc("editar_cliente", {
+              p_cliente_id: clienteId!,
+              p_nombre: payload.nombre,
+              p_telefono: payload.telefono ?? undefined,
+              p_direccion: payload.direccion ?? undefined,
+              p_email: payload.email ?? undefined,
+              p_nota: payload.nota ?? undefined,
+            });
 
-    setSubmitting(false);
+      setSubmitting(false);
 
-    if (error || !data) {
+      if (error || !data) {
+        setFormError("No se pudo guardar. Probá de nuevo.");
+        return;
+      }
+
+      // crear_cliente devuelve la fila y editar_cliente `{ id }`: ambas traen `id`.
+      router.push(`/clientes/${(data as { id: string }).id}`);
+      router.refresh();
+    } catch {
+      setSubmitting(false);
       setFormError("No se pudo guardar. Probá de nuevo.");
-      return;
     }
-
-    // crear_cliente devuelve la fila y editar_cliente `{ id }`: ambas traen `id`.
-    router.push(`/clientes/${(data as { id: string }).id}`);
-    router.refresh();
   }
 
   return (

@@ -77,19 +77,24 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
     };
 
     setGuardando(true);
-    const supabase = createClient();
-    const { data, error: rpcError } = feriaId
-      ? await feriaEditar(supabase, feriaId, datos)
-      : await feriaCrear(supabase, datos);
-    setGuardando(false);
+    try {
+      const supabase = createClient();
+      const { data, error: rpcError } = feriaId
+        ? await feriaEditar(supabase, feriaId, datos)
+        : await feriaCrear(supabase, datos);
+      setGuardando(false);
 
-    if (rpcError) {
-      setError(mensajeErrorFeria(rpcError.message));
-      return;
+      if (rpcError) {
+        setError(mensajeErrorFeria(rpcError.message));
+        return;
+      }
+      const id = (data as { feria_id?: string } | null)?.feria_id ?? feriaId;
+      router.push(id ? `/ferias/${id}` : "/ferias");
+      router.refresh();
+    } catch {
+      setGuardando(false);
+      setError(mensajeErrorFeria(null));
     }
-    const id = (data as { feria_id?: string } | null)?.feria_id ?? feriaId;
-    router.push(id ? `/ferias/${id}` : "/ferias");
-    router.refresh();
   }
 
   return (

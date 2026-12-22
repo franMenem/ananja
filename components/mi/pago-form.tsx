@@ -118,24 +118,29 @@ export function PagoForm({
       }
     }
 
-    const supabase = createClient();
-    const { error: rpcError } = await informarPagoRevendedor(supabase, {
-      montoCentavos: centavos,
-      medioPago,
-      fecha,
-      imagenPath,
-      nota: nota.trim() || null,
-    });
+    try {
+      const supabase = createClient();
+      const { error: rpcError } = await informarPagoRevendedor(supabase, {
+        montoCentavos: centavos,
+        medioPago,
+        fecha,
+        imagenPath,
+        nota: nota.trim() || null,
+      });
 
-    if (rpcError) {
-      setError(traducirErrorRpc(rpcError.message, ERRORES, "No se pudo guardar el pago. Probá de nuevo."));
+      if (rpcError) {
+        setError(traducirErrorRpc(rpcError.message, ERRORES, "No se pudo guardar el pago. Probá de nuevo."));
+        envio.liberar();
+        return;
+      }
+
+      envio.completar();
+      router.push("/mi");
+      router.refresh();
+    } catch {
+      setError("No se pudo guardar el pago. Probá de nuevo.");
       envio.liberar();
-      return;
     }
-
-    envio.completar();
-    router.push("/mi");
-    router.refresh();
   }
 
   return (

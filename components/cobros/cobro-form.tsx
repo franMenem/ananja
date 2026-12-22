@@ -70,23 +70,28 @@ export function CobroForm({ comprobanteId, deudaCentavos, volverA }: CobroFormPr
     }
 
     setSubmitting(true);
-    const supabase = createClient();
-    const { error } = await registrarCobro(supabase, {
-      comprobanteId,
-      montoCentavos,
-      medioPago,
-      fecha,
-      nota: nota.trim() || undefined,
-    });
+    try {
+      const supabase = createClient();
+      const { error } = await registrarCobro(supabase, {
+        comprobanteId,
+        montoCentavos,
+        medioPago,
+        fecha,
+        nota: nota.trim() || undefined,
+      });
 
-    if (error) {
-      handleRpcError(error);
+      if (error) {
+        handleRpcError(error);
+        setSubmitting(false);
+        return;
+      }
+
+      router.push(volverA);
+      router.refresh();
+    } catch {
+      handleRpcError({});
       setSubmitting(false);
-      return;
     }
-
-    router.push(volverA);
-    router.refresh();
   }
 
   return (

@@ -195,22 +195,27 @@ export function PagoLoteForm({
     }
 
     setSubmitting(true);
-    const supabase = createClient();
-    const { error } = await registrarPagoLote(supabase, {
-      loteId,
-      fecha: fechaPago,
-      pagos,
-      nota: nota.trim() || null,
-    });
+    try {
+      const supabase = createClient();
+      const { error } = await registrarPagoLote(supabase, {
+        loteId,
+        fecha: fechaPago,
+        pagos,
+        nota: nota.trim() || null,
+      });
 
-    if (error) {
-      setFormError(mensajeErrorLote(error.message, error.details));
+      if (error) {
+        setFormError(mensajeErrorLote(error.message, error.details));
+        setSubmitting(false);
+        return;
+      }
+
+      router.push(`/stock/lotes/${loteId}`);
+      router.refresh();
+    } catch {
+      setFormError(mensajeErrorLote(undefined));
       setSubmitting(false);
-      return;
     }
-
-    router.push(`/stock/lotes/${loteId}`);
-    router.refresh();
   }
 
   return (

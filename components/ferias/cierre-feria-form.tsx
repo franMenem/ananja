@@ -219,33 +219,39 @@ export function CierreFeriaForm({
   async function guardar() {
     if (!envio.empezar()) return;
     setError(null);
-    const supabase = createClient();
-    const { error: rpcError } = await feriaCerrarParticipacion(supabase, {
-      feriaId,
-      vendedorId,
-      fecha,
-      devueltas: productos.map((p) => ({ productoId: p.productoId, cantidad: devueltas[p.productoId] ?? 0 })),
-      degustadas: productos.map((p) => ({ productoId: p.productoId, cantidad: degustadas[p.productoId] ?? 0 })),
-      precios: productos.flatMap((p) => {
-        const c = preciosParseados[p.productoId];
-        return c !== null && c > 0 ? [{ productoId: p.productoId, precioCentavos: c }] : [];
-      }),
-      efectivoCentavos: efectivoC ?? 0,
-      mercadoPagoCentavos: mpC ?? 0,
-      bancoCentavos: bancoC ?? 0,
-      nota: nota.trim() || null,
-    });
+    try {
+      const supabase = createClient();
+      const { error: rpcError } = await feriaCerrarParticipacion(supabase, {
+        feriaId,
+        vendedorId,
+        fecha,
+        devueltas: productos.map((p) => ({ productoId: p.productoId, cantidad: devueltas[p.productoId] ?? 0 })),
+        degustadas: productos.map((p) => ({ productoId: p.productoId, cantidad: degustadas[p.productoId] ?? 0 })),
+        precios: productos.flatMap((p) => {
+          const c = preciosParseados[p.productoId];
+          return c !== null && c > 0 ? [{ productoId: p.productoId, precioCentavos: c }] : [];
+        }),
+        efectivoCentavos: efectivoC ?? 0,
+        mercadoPagoCentavos: mpC ?? 0,
+        bancoCentavos: bancoC ?? 0,
+        nota: nota.trim() || null,
+      });
 
-    if (rpcError) {
+      if (rpcError) {
+        setConfirmando(false);
+        setError(mensajeErrorFeria(rpcError.message));
+        envio.liberar();
+        return;
+      }
+
+      envio.completar();
+      router.push(volverHref);
+      router.refresh();
+    } catch {
       setConfirmando(false);
-      setError(mensajeErrorFeria(rpcError.message));
+      setError(mensajeErrorFeria(null));
       envio.liberar();
-      return;
     }
-
-    envio.completar();
-    router.push(volverHref);
-    router.refresh();
   }
 
   return (

@@ -66,31 +66,36 @@ export function MaterialForm({ material = null, siguienteOrden = 0 }: MaterialFo
     }
 
     if (!envio.empezar()) return;
-    const supabase = createClient();
+    try {
+      const supabase = createClient();
 
-    const { error: dbError } = esEdicion
-      ? await actualizarMaterial(supabase, material.id, {
-          titulo: titulo.trim(),
-          cuerpo,
-          publicado,
-        })
-      : await crearMaterial(supabase, {
-          titulo: titulo.trim(),
-          cuerpo,
-          orden: siguienteOrden,
-          publicado,
-        });
+      const { error: dbError } = esEdicion
+        ? await actualizarMaterial(supabase, material.id, {
+            titulo: titulo.trim(),
+            cuerpo,
+            publicado,
+          })
+        : await crearMaterial(supabase, {
+            titulo: titulo.trim(),
+            cuerpo,
+            orden: siguienteOrden,
+            publicado,
+          });
 
-    if (dbError) {
-      console.error("MaterialForm.handleSubmit", dbError);
+      if (dbError) {
+        console.error("MaterialForm.handleSubmit", dbError);
+        setError("No se pudo guardar el material.");
+        envio.liberar();
+        return;
+      }
+
+      envio.completar();
+      router.push("/material");
+      router.refresh();
+    } catch {
       setError("No se pudo guardar el material.");
       envio.liberar();
-      return;
     }
-
-    envio.completar();
-    router.push("/material");
-    router.refresh();
   }
 
   function handleEliminar() {
