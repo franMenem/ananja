@@ -2,7 +2,7 @@
 
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { CLASE_ENTRADA, CLASE_ETIQUETA, MensajeError } from "@/components/ui/campo";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AvisoCarga } from "@/components/ui/aviso-carga";
 import { useCarga } from "@/components/ui/use-carga";
@@ -21,6 +21,8 @@ function sinEnviarLaVenta(event: React.KeyboardEvent) {
   if (event.key === "Enter") event.preventDefault();
 }
 
+const FOCUSABLES = "button:not([disabled]), input:not([disabled])";
+
 type ClienteSelectProps = {
   value: string | null;
   onChange: (clienteId: string | null, cliente: Cliente | null) => void;
@@ -35,6 +37,7 @@ type ClienteSelectProps = {
  */
 export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
   const [open, setOpen] = useState(false);
+  const hoja = useRef<HTMLDivElement>(null);
   // Clientes dados de alta en esta sesión del selector (se suman a la lista cargada).
   const [nuevos, setNuevos] = useState<Cliente[]>([]);
   const [query, setQuery] = useState("");
@@ -94,6 +97,18 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
   useEffect(() => {
     if (!open) return;
     function alTeclear(event: KeyboardEvent) {
+      if (event.key === "Tab") {
+        // Tab queda en la hoja: detrás está el botón que guarda la venta.
+        const focos = [...(hoja.current?.querySelectorAll<HTMLElement>(FOCUSABLES) ?? [])];
+        if (focos.length === 0) return;
+        const actual = focos.indexOf(document.activeElement as HTMLElement);
+        const borde = event.shiftKey ? 0 : focos.length - 1;
+        if (actual === -1 || actual === borde) {
+          event.preventDefault();
+          focos[event.shiftKey ? focos.length - 1 : 0].focus();
+        }
+        return;
+      }
       if (event.key !== "Escape") return;
       event.preventDefault();
       if (!savingNuevo) setOpen(false);
@@ -161,6 +176,7 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
 
       {open && (
         <div
+          ref={hoja}
           role="dialog"
           aria-modal="true"
           aria-label="Elegir cliente"

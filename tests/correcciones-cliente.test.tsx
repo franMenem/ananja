@@ -70,6 +70,14 @@ describe("alta rápida de cliente en vuelo", () => {
     }
     tecla(document.body, "Escape");
     expect(tecla(nombre, "Enter").defaultPrevented).toBe(true);
+    // Tab no sale de la hoja: ni desde el último campo ni si el foco se fue.
+    const buscar = document.querySelector<HTMLInputElement>('input[placeholder="Buscar cliente…"]')!;
+    nombre.focus();
+    tecla(nombre, "Tab");
+    expect(document.activeElement).toBe(buscar);
+    buscar.blur();
+    tecla(document.body, "Tab");
+    expect(document.activeElement).toBe(buscar);
     expect(hojaAbierta()).toBe(true);
     expect(onChange).not.toHaveBeenCalled();
 
