@@ -13,6 +13,14 @@ import { createClient } from "@/lib/supabase/client";
 
 export type { Cliente };
 
+const ERROR_AL_CREAR = "No se pudo crear el cliente. Probá de nuevo.";
+
+/** Estos campos viven dentro del formulario de la venta: Enter la guardaría
+ * por detrás de la hoja. */
+function sinEnviarLaVenta(event: React.KeyboardEvent) {
+  if (event.key === "Enter") event.preventDefault();
+}
+
 type ClienteSelectProps = {
   value: string | null;
   onChange: (clienteId: string | null, cliente: Cliente | null) => void;
@@ -77,6 +85,23 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
     return clientes.filter((c) => c.nombre.toLowerCase().includes(q));
   }, [clientes, query]);
 
+  /** Cerrar la hoja sin elegir. Mientras se crea un cliente no se puede: se
+   * guardaría la venta sin él. */
+  function cerrar() {
+    if (!savingNuevo) setOpen(false);
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    function alTeclear(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (!savingNuevo) setOpen(false);
+    }
+    document.addEventListener("keydown", alTeclear);
+    return () => document.removeEventListener("keydown", alTeclear);
+  }, [open, savingNuevo]);
+
   function handleSelect(cliente: Cliente | null) {
     setSelected(cliente);
     onChange(cliente?.id ?? null, cliente);
@@ -97,18 +122,22 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
     setSavingNuevo(true);
     setCreatingError(null);
 
-    const supabase = createClient();
-    const { data, error } = await supabase.rpc("crear_cliente", { p_nombre: nombre });
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc("crear_cliente", { p_nombre: nombre });
 
-    setSavingNuevo(false);
+      if (error || !data) {
+        setCreatingError(ERROR_AL_CREAR);
+        return;
+      }
 
-    if (error || !data) {
-      setCreatingError("No se pudo crear el cliente. Probá de nuevo.");
-      return;
+      setNuevos((prev) => [...prev, data]);
+      handleSelect(data);
+    } catch {
+      setCreatingError(ERROR_AL_CREAR);
+    } finally {
+      setSavingNuevo(false);
     }
-
-    setNuevos((prev) => [...prev, data]);
-    handleSelect(data);
   }
 
   return (
@@ -144,8 +173,9 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
               </span>
               <button
                 type="button"
-                onClick={() => setOpen(false)}
-                className="inline-flex min-h-11 items-center px-2 text-[15px] text-text-muted"
+                onClick={cerrar}
+                disabled={savingNuevo}
+                className="inline-flex min-h-11 items-center px-2 text-[15px] text-text-muted disabled:opacity-45"
               >
                 Cerrar
               </button>
@@ -155,6 +185,7 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={sinEnviarLaVenta}
               placeholder="Buscar cliente…"
               autoFocus
               className={CLASE_ENTRADA}
@@ -164,7 +195,8 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
               <button
                 type="button"
                 onClick={() => handleSelect(null)}
-                className="flex min-h-12 items-center border-b border-border px-1 text-left text-[16px] text-text hover:bg-surface-raised"
+                disabled={savingNuevo}
+                className="disabled:opacity-45 flex min-h-12 items-center border-b border-border px-1 text-left text-[16px] text-text hover:bg-surface-raised"
               >
                 Sin cliente
               </button>
@@ -185,7 +217,8 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
                     key={cliente.id}
                     type="button"
                     onClick={() => handleSelect(cliente)}
-                    className="flex min-h-12 items-center border-b border-border px-1 text-left text-[16px] text-text hover:bg-surface-raised"
+                    disabled={savingNuevo}
+                    className="disabled:opacity-45 flex min-h-12 items-center border-b border-border px-1 text-left text-[16px] text-text hover:bg-surface-raised"
                   >
                     {cliente.nombre}
                   </button>
@@ -208,6 +241,7 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
                     type="text"
                     value={nuevoNombre}
                     onChange={(event) => setNuevoNombre(event.target.value)}
+                    onKeyDown={sinEnviarLaVenta}
                     placeholder="Nombre o empresa"
                     autoFocus
                     className={CLASE_ENTRADA}
@@ -223,7 +257,8 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
                         setNuevoNombre("");
                         setCreatingError(null);
                       }}
-                      className={`${BOTON_SECUNDARIO} flex flex-1 px-3`}
+                      disabled={savingNuevo}
+                      className={`${BOTON_SECUNDARIO} flex flex-1 px-3 disabled:opacity-45`}
                     >
                       Cancelar
                     </button>
