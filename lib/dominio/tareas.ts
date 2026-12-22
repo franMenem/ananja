@@ -1,7 +1,7 @@
 /**
  * Cálculo puro de "Tareas" — rediseño final (Inicio y Tareas, 2026-09-15).
  *
- * Una sola lista (sin grupos por sector, decisión de Fran), ordenada por
+ * Una sola lista (sin grupos por sector, decisión del dueño), ordenada por
  * urgencia y después por antigüedad. Cada tarea lleva una etiqueta chica de
  * tipo ("Plata", "Pedido", …) y una urgencia:
  *  - `urgente`: hay que hacerlo ya (pago sin confirmar > 2 días, plata en
@@ -12,7 +12,7 @@
  *    deuda, la plata en mano de otra persona). Aparece en la lista igual que
  *    las demás — el badge y el "N pendientes" de `/tareas` cuentan el TOTAL
  *    de tareas que la página lista, sin filtrar por urgencia (decisión de
- *    Fran 2026-09-21: antes el badge excluía las informativas y quedaba
+ *    el dueño 2026-09-21: antes el badge excluía las informativas y quedaba
  *    desincronizado del número que mostraba la propia página).
  *
  * A quién le toca cada tarea se decide acá (con `miVendedorId`), no en la
@@ -22,7 +22,7 @@
  * 2026-09-15 un admin puede confirmar (o rechazar) su propio pago, ver
  * `0046_admin_pago_propio.sql`; la plata en mano le toca a quien la tiene
  * ("Tenés $X en mano", cuenta para su badge) y los demás admins la ven como
- * aviso ("Laura tiene $X…", nunca cuenta para su badge, pedido de Fran
+ * aviso ("Laura tiene $X…", nunca cuenta para su badge, pedido del dueño
  * 2026-09-15); nunca se muestran las deudas propias.
  *
  * Sin Supabase: `lib/tareas-datos.ts` junta las fuentes y las pasa acá.
@@ -367,7 +367,7 @@ export interface LoteCostosInput {
  *    tampoco una línea de aceite con precio en pesos (> 0).
  *  - Envase: falta por cada presentación producida que no tenga su línea
  *    de envase (una línea en $ 0 cuenta como cargada: puede ser a propósito).
- *  - Transporte: falta si no hay ninguna línea de transporte (según Fran,
+ *  - Transporte: falta si no hay ninguna línea de transporte (según el dueño,
  *    siempre hay transporte).
  * Devuelve lo que falta, en texto ("aceite", "envase 500 ml", "transporte").
  * Los pedidos viejos se separan antes con `esPedidoViejoSinCostos`.
@@ -583,7 +583,7 @@ function tareasPlataEnManos(plata: PlataEnManoTarea[], miVendedorId: string | nu
     }
 
     // Plata de otra persona: aviso para el resto de los admins (en la
-    // práctica Fran registra el depósito). Nunca urgente para quien no la
+    // práctica el dueño registra el depósito). Nunca urgente para quien no la
     // tiene, pero SÍ cuenta en el total del badge (igual que en la lista).
     return [
       {
@@ -797,7 +797,7 @@ export function calcularTareas(input: CalcularTareasInput): Tarea[] {
  * Fuente ÚNICA del número de "pendientes": el total de tareas que le tocan
  * a quien mira, el MISMO que lista `/tareas` — usada por la propia página
  * (`app/(app)/tareas/page.tsx`), el badge (`app/api/tareas-count/route.ts`)
- * e Inicio (`lib/inicio-datos.ts`). Decisión de Fran (2026-09-21): antes el
+ * e Inicio (`lib/inicio-datos.ts`). Decisión del dueño (2026-09-21): antes el
  * badge excluía las informativas y la plata en mano de otra persona, y
  * terminaba mostrando un número distinto al de la propia pantalla — ahora
  * los tres lugares cuentan lo mismo. Los "Avisos" (notificaciones,

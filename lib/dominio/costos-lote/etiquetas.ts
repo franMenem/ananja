@@ -62,10 +62,10 @@ export function calcularCostoUnitarioEtiqueta(
 
 // ============================================================
 // Un solo campo por tamaño de etiqueta (build "costos del pedido simple",
-// INVERTIDO por el build "etiquetas suma" — 2026-09-15): Fran pidió sacar
+// INVERTIDO por el build "etiquetas suma" — 2026-09-15): el dueño pidió sacar
 // el input de envío y unificar frente + reverso en un campo. Al principio
 // ese campo mostraba el precio de UNA etiqueta (promedio ponderado de los
-// dos lados, aplicado a AMBOS por igual al guardar). Fran compra los
+// dos lados, aplicado a AMBOS por igual al guardar). El dueño compra los
 // insumos por separado y pidió que el campo sea la SUMA de los dos lados
 // ("frente grande + reverso grande") — lo que salen las DOS etiquetas de
 // UNA botella. Estas funciones son el fold que hace que ese único campo (a)
@@ -147,7 +147,7 @@ export function fusionarPrecioEtiquetaGrupo(
  * total entero va ahí (no hay nada que repartir). `cantidadInsumos <= 0`:
  * array vacío. El resultado tiene el mismo largo que `cantidadInsumos`, en
  * ese mismo orden, y su suma es EXACTAMENTE `totalCentavos` — el costo
- * total por botella queda igual al que cargó Fran, sin perder centavos en
+ * total por botella queda igual al que cargó el dueño, sin perder centavos en
  * el reparto.
  */
 export function repartirPrecioEtiquetaGrupo(

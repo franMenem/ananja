@@ -5,7 +5,7 @@ import { formatPresentacion, NEGOCIO, type NegocioConfig } from "@/lib/negocio";
  * Cálculos puros del coordinador (`0055_coordinador.sql`): reparte botellas
  * a un grupo de revendedoras y les cobra por Ananja, pero no es una
  * revendedora (sin stock propio, no vende) ni carga ventas/pagos — "solo
- * mirar y entregar" (pedido de Fran). Las lecturas/escrituras
+ * mirar y entregar" (pedido del dueño). Las lecturas/escrituras
  * (`listarMisRevendedoras`, `listarLotesDisponiblesCoordinador`,
  * `entregarComoCoordinador`) viven en `lib/coordinador.ts`.
  */
@@ -114,7 +114,7 @@ export function mapearLotesDisponibles(
  * (`lib/dominio/lotes-split.ts`, la misma función que ya arma el reparto
  * por defecto de un admin en `SelectorLote`, "más viejo primero"): si un
  * pedido no entra en un solo lote, lo divide entre varios (decisión de
- * Fran, 2026-09-17) en vez de fallar. Si el stock TOTAL entre todos los
+ * el dueño, 2026-09-17) en vez de fallar. Si el stock TOTAL entre todos los
  * lotes de un producto no alcanza para la cantidad pedida, devuelve un
  * error nombrando ese producto — no manda una entrega parcial en
  * silencio.
@@ -175,7 +175,7 @@ export const ERRORES_ENTREGA_COORDINADOR: Record<string, string> = {
  * devuelve `lotes_disponibles_coordinador` (ya sin los que no tienen costo
  * cargado). Pura, testeada. Usado para mostrar "Disponible: X" ANTES de
  * entregar y como tope del stepper (0057_coordinador_plata_stock.sql,
- * pedido de Fran: "sabiendo cuántas hay").
+ * pedido del dueño: "sabiendo cuántas hay").
  */
 export function totalDisponible(lotes: LoteConStock[]): number {
   return lotes.reduce((acc, l) => acc + l.quedan, 0);

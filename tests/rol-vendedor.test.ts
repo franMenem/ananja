@@ -15,7 +15,7 @@ import type { Database } from "@/lib/types";
 function vendedor(overrides: Partial<VendedorConRol>): VendedorConRol {
   return {
     id: "v1",
-    nombre: "Fran",
+    nombre: "Nico",
     activo: true,
     user_id: "u1",
     rol: "admin",

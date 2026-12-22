@@ -4,14 +4,6 @@
  * `app/(app)/clientes/page.tsx` para armar las filas del listado.
  */
 
-import { formatDiaMesAbrev } from "@/lib/fechas";
-
-/** Fecha para una celda de tabla: "1 oct"; con el año solo si no es el de `hoy`. */
-export function fechaDeTabla(fecha: string, hoy: string): string {
-  const anio = fecha.slice(0, 4);
-  return anio === hoy.slice(0, 4) ? formatDiaMesAbrev(fecha) : `${formatDiaMesAbrev(fecha)} ${anio}`;
-}
-
 export type ClienteParaFila = {
   id: string;
   nombre: string;

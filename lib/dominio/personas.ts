@@ -7,7 +7,6 @@
 
 import type { MovimientoPago } from "@/lib/dominio/pagos-revendedor";
 import type { MovimientoRevendedor } from "@/lib/dominio/movimientos-revendedor";
-import { formatDiaMesAbrev, formatFecha } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { envase } from "@/lib/negocio";
 
@@ -69,12 +68,6 @@ export function textoDeudaDeFila(estado: EstadoDeudaDeFila): string {
     case "desconocida":
       return "—";
   }
-}
-
-/** "10 dic"; con el año solo si no es el actual. */
-export function fechaDeTabla(fecha: string, anioActual: string): string {
-  const anio = fecha.slice(0, 4);
-  return anio === anioActual ? formatDiaMesAbrev(fecha) : `${formatDiaMesAbrev(fecha)} ${anio}`;
 }
 
 export type PersonaDeFila = { id: string; nombre: string; activo: boolean; rol: string };
@@ -263,11 +256,4 @@ export function botellasDeMovimiento(m: MovimientoRevendedor): number {
 /** Etiqueta de una cantidad de botellas: "1 botella", "5 botellas". */
 export function textoBotellas(n: number): string {
   return `${n} ${envase(n)}`;
-}
-
-/** Detalle de una fila de `/clientes`: "3 compras · última 12/09/2026" o "Sin compras". */
-export function detalleCliente(c: { cantidadCompras: number; ultimaCompra: string | null }): string {
-  if (c.cantidadCompras === 0 || !c.ultimaCompra) return "Sin compras";
-  const compras = `${c.cantidadCompras} ${c.cantidadCompras === 1 ? "compra" : "compras"}`;
-  return `${compras} · última ${formatFecha(c.ultimaCompra)}`;
 }

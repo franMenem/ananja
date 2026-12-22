@@ -15,7 +15,7 @@ import {
 } from "@/components/stock/pedido/tabla-tarjeta";
 import { MEDIO_PAGO_LABELS } from "@/lib/dominio/caja";
 import { etiquetaConceptoPago } from "@/lib/dominio/gastos";
-import { fechaDiaMes } from "@/lib/dominio/pedidos-tabla";
+import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 
 export type PagoFila = {
@@ -78,7 +78,7 @@ export function TablaPagos({
             <tr key={p.id}>
               <th scope="row" className={PRIMERA_CELDA_CON_BOTON}>
                 <Link prefetch={false} href={href} className={LINK_PRIMERA_CELDA}>
-                  {fechaDiaMes(p.fecha, hoy)}
+                  {fechaDeTabla(p.fecha, hoy)}
                 </Link>
               </th>
               <td className={CELDA_CON_BOTON}>

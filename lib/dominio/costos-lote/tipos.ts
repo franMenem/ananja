@@ -152,7 +152,7 @@ export interface PreciosSugeridos {
    * calculado) — mismo criterio que `v_costo_lote_desglose.costo_ananja_centavos`
    * desde `0054_costo_ananja_redondeado.sql`: `coalesce(redondeado,
    * calculado)`. Es lo que se le exige a las revendedoras y desde donde se
-   * encadenan los sugeridos mayorista/minorista (decisión de Fran: A —
+   * encadenan los sugeridos mayorista/minorista (decisión del dueño: A —
    * sugeridos desde el redondeado, no desde el calculado puro). */
   costoAnanjaCentavos: number;
   /** Costo Ananja calculado, SIN el redondeo — costo real × (1+ganancia%),
@@ -167,7 +167,7 @@ export interface PreciosSugeridos {
  * ganancia de la empresa en el momento en que se lo cobra a un vendedor
  * (admin o revendedor) — `costoAnanjaCalculadoCentavos` = costo real × (1 +
  * ganancia%) es el punto de partida de lo que CUALQUIER vendedor le debe a
- * la empresa por botella. Desde `0054_costo_ananja_redondeado.sql`, Fran
+ * la empresa por botella. Desde `0054_costo_ananja_redondeado.sql`, el dueño
  * puede cargar un REDONDEADO por pedido y presentación (sale con decimales
  * el calculado) — `costoAnanjaRedondeadoCentavos` cuando está presente
  * REEMPLAZA al calculado como "costo Ananja" efectivo (`costoAnanjaCentavos`

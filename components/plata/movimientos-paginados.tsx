@@ -26,7 +26,7 @@ function pasaFiltro(item: ItemMovimiento, filtro: FiltroMovimiento): boolean {
 }
 
 /**
- * "Últimos movimientos" de `/plata` con "Ver más" — Fran no podía recorrer
+ * "Últimos movimientos" de `/plata` con "Ver más" — el dueño no podía recorrer
  * el historial completo, la lista quedaba fija en los últimos 10 (pedido
  * 2026-09-18). En vez de un cursor, cada "Ver más" vuelve a pedir el
  * historial completo con un `limite` más grande (`cargarMovimientosPlata`

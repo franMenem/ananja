@@ -18,8 +18,8 @@ import {
 } from "@/lib/dominio/movimientos-plata";
 
 const LAURA = "laura-id";
-const FRAN = "fran-id";
-const nombres: Record<string, string> = { [LAURA]: "Laura", [FRAN]: "Fran" };
+const NICO = "nico-id";
+const nombres: Record<string, string> = { [LAURA]: "Laura", [NICO]: "Nico" };
 const nombreDe = (id: string | null) => (id ? (nombres[id] ?? "—") : "—");
 
 function rendicion(extra: Partial<Extract<MovimientoPlata, { tipo: "rendicion" }>> = {}): MovimientoPlata {
@@ -39,7 +39,7 @@ describe("pagos de revendedora (rendiciones)", () => {
     expect(montoEnCuenta(m, "mercado_pago")).toBeNull();
     expect(montoEnCuenta(m, "banco")).toBeNull();
     expect(montoEnManos(m, LAURA)).toBe(100_00);
-    expect(montoEnManos(m, FRAN)).toBeNull();
+    expect(montoEnManos(m, NICO)).toBeNull();
   });
 
   it("'directo a la cuenta' y 'un cliente pagó directo' entran a la cuenta de su medio", () => {
@@ -77,12 +77,12 @@ describe("depósitos y transferencias", () => {
       tipo: "transferencia",
       origen: "efectivo",
       destino: "banco",
-      vendedorId: FRAN,
+      vendedorId: NICO,
       montoCentavos: 30_00,
     };
-    expect(montoEnManos(m, FRAN)).toBe(-30_00);
+    expect(montoEnManos(m, NICO)).toBe(-30_00);
     expect(montoEnCuenta(m, "banco")).toBe(30_00);
-    expect(textoDonde(m, nombreDe)).toBe("Fran → Banco");
+    expect(textoDonde(m, nombreDe)).toBe("Nico → Banco");
   });
 
   it("una transferencia banco → mercado pago no toca la mano de nadie", () => {
@@ -90,10 +90,10 @@ describe("depósitos y transferencias", () => {
       tipo: "transferencia",
       origen: "banco",
       destino: "mercado_pago",
-      vendedorId: FRAN,
+      vendedorId: NICO,
       montoCentavos: 30_00,
     };
-    expect(montoEnManos(m, FRAN)).toBeNull();
+    expect(montoEnManos(m, NICO)).toBeNull();
     expect(montoEnCuenta(m, "banco")).toBe(-30_00);
     expect(montoEnCuenta(m, "mercado_pago")).toBe(30_00);
   });
@@ -104,19 +104,19 @@ describe("ventas, cobros, gastos, pagos de deuda y ajustes", () => {
     const tipos = ["comprobante", "cobro", "gasto", "pago_deuda", "ajuste"] as const;
     for (const tipo of tipos) {
       const signo = tipo === "gasto" || tipo === "pago_deuda" ? -1 : 1;
-      const efectivo = { tipo, medioPago: "efectivo", vendedorId: FRAN, montoCentavos: 10_00 } as MovimientoPlata;
-      expect(montoEnManos(efectivo, FRAN)).toBe(signo * 10_00);
+      const efectivo = { tipo, medioPago: "efectivo", vendedorId: NICO, montoCentavos: 10_00 } as MovimientoPlata;
+      expect(montoEnManos(efectivo, NICO)).toBe(signo * 10_00);
       expect(montoEnCuenta(efectivo, "mercado_pago")).toBeNull();
 
-      const mp = { tipo, medioPago: "mercado_pago", vendedorId: FRAN, montoCentavos: 10_00 } as MovimientoPlata;
+      const mp = { tipo, medioPago: "mercado_pago", vendedorId: NICO, montoCentavos: 10_00 } as MovimientoPlata;
       expect(montoEnCuenta(mp, "mercado_pago")).toBe(signo * 10_00);
-      expect(montoEnManos(mp, FRAN)).toBeNull();
+      expect(montoEnManos(mp, NICO)).toBeNull();
       expect(esMovimientoInterno(mp)).toBe(false);
     }
   });
 
   it("un ajuste negativo resta", () => {
-    const m: MovimientoPlata = { tipo: "ajuste", medioPago: "banco", vendedorId: FRAN, montoCentavos: -5_00 };
+    const m: MovimientoPlata = { tipo: "ajuste", medioPago: "banco", vendedorId: NICO, montoCentavos: -5_00 };
     expect(montoEnCuenta(m, "banco")).toBe(-5_00);
   });
 });
@@ -161,7 +161,7 @@ describe("ingresosEnManos (antigüedad de la plata en mano)", () => {
     const dia = (iso: string) => iso.slice(0, 10);
     const filas = [
       { mov: rendicion({ montoCentavos: 70_00 }), createdAt: "2026-09-10T12:00:00Z" },
-      { mov: rendicion({ tenedorId: FRAN }), createdAt: "2026-09-11T12:00:00Z" },
+      { mov: rendicion({ tenedorId: NICO }), createdAt: "2026-09-11T12:00:00Z" },
       {
         mov: { tipo: "deposito", medioPago: "banco", tenedorId: LAURA, montoCentavos: 20_00 } as MovimientoPlata,
         createdAt: "2026-09-12T12:00:00Z",
@@ -186,7 +186,7 @@ describe("diasEnManoPorPersona", () => {
   it("solo calcula para quien tiene saldo positivo — deja afuera negativos y en cero", () => {
     const personas = [
       { tenedor_id: LAURA, total_centavos: 100_00 },
-      { tenedor_id: FRAN, total_centavos: -50_00 },
+      { tenedor_id: NICO, total_centavos: -50_00 },
       { tenedor_id: "otro-id", total_centavos: 0 },
     ];
     const filas = [{ mov: rendicion({ montoCentavos: 100_00 }), createdAt: "2026-09-10T12:00:00Z" }];
@@ -194,7 +194,7 @@ describe("diasEnManoPorPersona", () => {
     const dias = diasEnManoPorPersona(personas, filas, "2026-09-15");
 
     expect(dias.has(LAURA)).toBe(true);
-    expect(dias.has(FRAN)).toBe(false);
+    expect(dias.has(NICO)).toBe(false);
     expect(dias.has("otro-id")).toBe(false);
   });
 
@@ -227,13 +227,13 @@ describe("diasEnManoPorPersona", () => {
  * a mano o si nació del aviso de una coordinadora (0057/0071).
  */
 describe("detalleDeposito", () => {
-  const base = { tenedorId: LAURA, autorId: FRAN, avisado: false, nombreDe };
+  const base = { tenedorId: LAURA, autorId: NICO, avisado: false, nombreDe };
 
   it("cargado por un admin: la nota y 'lo anotó {admin}'", () => {
     expect(detalleDeposito({ ...base, nota: "Transferencia del viernes" })).toBe(
-      "Transferencia del viernes · lo anotó Fran",
+      "Transferencia del viernes · lo anotó Nico",
     );
-    expect(detalleDeposito({ ...base, nota: null })).toBe("lo anotó Fran");
+    expect(detalleDeposito({ ...base, nota: null })).toBe("lo anotó Nico");
   });
 
   it("cargado por la misma persona que tenía la plata: no dice quién lo anotó", () => {
@@ -243,19 +243,19 @@ describe("detalleDeposito", () => {
 
   it("nacido de un aviso: 'lo avisó desde la app · lo confirmó {admin}'", () => {
     expect(detalleDeposito({ ...base, avisado: true, nota: null })).toBe(
-      "lo avisó desde la app · lo confirmó Fran",
+      "lo avisó desde la app · lo confirmó Nico",
     );
   });
 
   it("nacido de un aviso: no repite la nota por defecto que le pone la base", () => {
     expect(detalleDeposito({ ...base, avisado: true, nota: NOTA_DEPOSITO_AVISADO_POR_DEFECTO })).toBe(
-      "lo avisó desde la app · lo confirmó Fran",
+      "lo avisó desde la app · lo confirmó Nico",
     );
   });
 
   it("nacido de un aviso: conserva una nota propia", () => {
     expect(detalleDeposito({ ...base, avisado: true, nota: "Desde el Banco Nación" })).toBe(
-      "Desde el Banco Nación · lo avisó desde la app · lo confirmó Fran",
+      "Desde el Banco Nación · lo avisó desde la app · lo confirmó Nico",
     );
   });
 
@@ -264,7 +264,7 @@ describe("detalleDeposito", () => {
       "lo avisó desde la app · lo confirmó Laura",
     );
     expect(detalleDeposito({ ...base, avisado: true, nota: null, confirmoId: null })).toBe(
-      "lo avisó desde la app · lo confirmó Fran",
+      "lo avisó desde la app · lo confirmó Nico",
     );
   });
 });

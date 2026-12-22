@@ -466,7 +466,7 @@ export function filtrarPagosPorEstado<T extends Pick<PagoRevendedorFila, "estado
 
 /**
  * Texto de estado de una fila: "Por confirmar", "Confirmado por
- * Fran" o "Rechazado por Fran" (sin "por …" si no se sabe quién lo
+ * Nico" o "Rechazado por Nico" (sin "por …" si no se sabe quién lo
  * resolvió). El motivo del rechazo va aparte (`motivoRechazo`).
  */
 export function textoEstadoPago(f: Pick<PagoRevendedorFila, "estado" | "estadoLabel" | "resueltoPor">): string {

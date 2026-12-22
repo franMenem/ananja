@@ -221,7 +221,7 @@ describe("calcularPreciosSugeridos", () => {
     expect(resultado.costoAnanjaCentavos).toBe(131_000);
   });
 
-  it("los sugeridos mayorista/minorista se encadenan desde el REDONDEADO, no desde el calculado (decisión de Fran)", () => {
+  it("los sugeridos mayorista/minorista se encadenan desde el REDONDEADO, no desde el calculado (decisión del dueño)", () => {
     const resultado = calcularPreciosSugeridos(
       100_000,
       { gananciaPct: 30, mayoristaPct: 20, minoristaPct: 60 },
@@ -1292,7 +1292,7 @@ describe("precioNetoEquivalenteEtiqueta", () => {
 });
 
 describe("fusionarPrecioEtiquetaGrupo", () => {
-  it("el ejemplo de Fran: frente $100 + reverso $120 → campo $220 (suma, no promedio)", () => {
+  it("el ejemplo del dueño: frente $100 + reverso $120 → campo $220 (suma, no promedio)", () => {
     const miembros: EtiquetaGrupoMiembro[] = [
       { precioUnitarioCentavos: 10_000, envioUnitarioCentavos: 0, cantidad: 1 },
       { precioUnitarioCentavos: 12_000, envioUnitarioCentavos: 0, cantidad: 1 },
@@ -1358,7 +1358,7 @@ describe("repartirPrecioEtiquetaGrupo", () => {
 });
 
 describe("cuentaEnvaseCampo", () => {
-  it("el ejemplo de Fran: 200 × $1.000 + IVA 21% = $242.000", () => {
+  it("el ejemplo del dueño: 200 × $1.000 + IVA 21% = $242.000", () => {
     // 200 × $ 1.000,00 × 1,21 = $ 242.000,00.
     expect(cuentaEnvaseCampo(200, 100_000, 24_200_000, 21, true)).toBe(
       "200 × $ 1.000,00 + IVA 21% = $ 242.000,00",

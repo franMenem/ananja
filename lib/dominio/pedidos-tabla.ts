@@ -19,6 +19,7 @@ import {
   type DesgloseLoteProducto,
   variacionContraAnterior,
 } from "@/lib/dominio/pedidos-lote";
+import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { envase, formatPresentacion } from "@/lib/negocio";
 
@@ -26,18 +27,9 @@ import { envase, formatPresentacion } from "@/lib/negocio";
 // Fechas y textos chicos
 // ────────────────────────────────────────────────────────────────
 
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-
-/** "2026-09-08" → "8 sep"; con otro año que `hoy`: "12 dic 2025". `hoy` es "yyyy-mm-dd" (Argentina). */
-export function fechaDiaMes(fechaISO: string, hoy: string): string {
-  const [y, m, d] = fechaISO.split("-");
-  const base = `${Number(d)} ${MESES[Number(m) - 1] ?? m}`;
-  return y === hoy.split("-")[0] ? base : `${base} ${y}`;
-}
-
 /** "Pedido del 2 dic" (o "Pedido" si no hay fecha). */
 export function tituloPedido(fecha: string | null | undefined, hoy: string): string {
-  return fecha ? `Pedido del ${fechaDiaMes(fecha, hoy)}` : "Pedido";
+  return fecha ? `Pedido del ${fechaDeTabla(fecha, hoy)}` : "Pedido";
 }
 
 /** "200×250 ml · 300×500 ml" (en el orden de los ítems). */

@@ -49,7 +49,7 @@ export function EnvasesBlock({ items, value, onChange, ivaPctNum, calculo, soloC
 
   return (
     <SeccionForm titulo="Envasado" descripcion="Los envases de cada tamaño.">
-      {/* Fran (dueño): en un mismo pedido todos los envases van iguales
+      {/* El dueño: en un mismo pedido todos los envases van iguales
           (con o sin IVA) — UN solo tilde para toda la sección, no uno por
           presentación (antes confundía: tocar uno cambiaba todos igual,
           pero parecía que cada envase tenía su propio IVA). */}

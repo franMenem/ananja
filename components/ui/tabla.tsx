@@ -14,6 +14,9 @@ import { Tarjeta } from "@/components/ui/tarjeta";
 /** `<table>`. Para exigir un ancho mínimo, agregar `min-w-[…]` en vez de usar esta constante. */
 export const TABLA = "w-full min-w-max border-separate border-spacing-0 text-[16px]";
 
+/** `<table>` sin `min-w-max` (a diferencia de `TABLA`): los textos bajan de línea. */
+export const TABLA_AJUSTADA = "w-full border-separate border-spacing-0 text-[16px]";
+
 /** `<tr>` del `<thead>`. */
 export const FILA_ENCABEZADO = "text-[14px] text-text-muted";
 

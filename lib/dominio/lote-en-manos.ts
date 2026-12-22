@@ -90,7 +90,7 @@ export function totalEnManosPorLoteProducto(filas: EnManosFila[]): Map<string, n
  * Total sin vender de un lote+presentación: depósito + en manos de
  * revendedoras. `/stock/lotes` mostraba "Quedan N" (solo depósito) con
  * "M en revendedoras" debajo, que se leía como si fueran dos cosas que se
- * contradicen (Fran, 2026-09-15) — acá el número grande pasa a ser la
+ * contradicen (el dueño, 2026-09-15) — acá el número grande pasa a ser la
  * suma de las dos.
  *
  * `enDeposito: null` cuando no hay fila en `v_stock_por_lote` para ese

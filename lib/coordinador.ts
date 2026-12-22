@@ -13,7 +13,7 @@ import type { Database } from "@/lib/types";
  * Lecturas/escrituras del coordinador (`0055_coordinador.sql`): reparte
  * botellas a un grupo de revendedoras y les cobra por Ananja, pero no es
  * una revendedora (sin stock propio, no vende) ni carga ventas/pagos —
- * "solo mirar y entregar" (pedido de Fran). Consumido por
+ * "solo mirar y entregar" (pedido del dueño). Consumido por
  * `app/(mi)/mi/page.tsx` (rama coordinador) y
  * `components/mi/coordinador-home.tsx`.
  *

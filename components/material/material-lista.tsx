@@ -15,13 +15,12 @@ import {
   LINK_CELDA,
   TH_PRIMERA,
   TH_TEXTO,
+  TABLA_AJUSTADA,
 } from "@/components/ui/tabla";
 import type { Material } from "@/lib/data/material";
 import { moverMaterial } from "@/lib/material";
 import { createClient } from "@/lib/supabase/client";
 
-/** Sin `min-w-max` (a diferencia de `TABLA`): el título largo baja de línea. */
-const TABLA_AJUSTADA = "w-full border-separate border-spacing-0 text-[16px]";
 /** Menos relleno en angosto, para que las 4 columnas entren sin deslizar. */
 const COMPACTA = "@max-md:px-1.5";
 const BOTON_MOVER =

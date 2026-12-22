@@ -224,7 +224,7 @@ describe("confirmar depósito informado por un coordinador", () => {
 });
 
 function plata(extra: Partial<PlataEnManoTarea> = {}): PlataEnManoTarea {
-  return { tenedor_id: YO, nombre: "Fran", total_centavos: 250000, activo: true, desde: "2026-09-10", ...extra };
+  return { tenedor_id: YO, nombre: "Nico", total_centavos: 250000, activo: true, desde: "2026-09-10", ...extra };
 }
 
 describe("plata en mano — quien la tiene", () => {
@@ -294,14 +294,14 @@ describe("plata en mano — los demás admins", () => {
       "Tenés $ 800,00 en mano para pasar a la cuenta",
     );
     expect(deLaura.find((t) => t.accion?.tipo === "depositar" && t.accion.tenedorId === YO)?.titulo).toBe(
-      "Fran tiene $ 2.500,00 para pasar a la cuenta",
+      "Nico tiene $ 2.500,00 para pasar a la cuenta",
     );
     expect(contarTareasPendientes(deLaura)).toBe(2);
   });
 
   it("sin sesión de vendedor (miVendedorId null) todas son de otra persona, pero igual cuentan", () => {
     const tareas = calcularTareas({ ...BASE, miVendedorId: null, plataEnManos: [plata()] });
-    expect(tareas[0].titulo).toBe("Fran tiene $ 2.500,00 para pasar a la cuenta");
+    expect(tareas[0].titulo).toBe("Nico tiene $ 2.500,00 para pasar a la cuenta");
     expect(contarTareasPendientes(tareas)).toBe(1);
   });
 

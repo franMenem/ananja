@@ -14,7 +14,8 @@ import {
   ENCABEZADO_PRIMERO,
 } from "@/components/stock/pedido/tabla-tarjeta";
 import { formatProductosEnManos, type PersonaEnManos } from "@/lib/dominio/lote-en-manos";
-import { fechaDiaMes, textoVariacion, type FilaTamano, type TotalesTamanos } from "@/lib/dominio/pedidos-tabla";
+import { textoVariacion, type FilaTamano, type TotalesTamanos } from "@/lib/dominio/pedidos-tabla";
+import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { formatPresentacion } from "@/lib/negocio";
 
@@ -188,7 +189,7 @@ export function TablaBotellasTamano({
                     </span>
                     {f.variacion.anterior && v.tono !== "neutro" && (
                       <span className={SUB}>
-                        {f.variacion.anterior.fecha ? `el ${fechaDiaMes(f.variacion.anterior.fecha, hoy)}: ` : "antes: "}
+                        {f.variacion.anterior.fecha ? `el ${fechaDeTabla(f.variacion.anterior.fecha, hoy)}: ` : "antes: "}
                         {formatCentavos(f.variacion.anterior.costoCentavos)}
                       </span>
                     )}

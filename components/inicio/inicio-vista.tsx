@@ -21,14 +21,13 @@ import {
   TH_PRIMERA,
   TH_TEXTO,
   TH_TOTAL,
+  TABLA_AJUSTADA,
 } from "@/components/ui/tabla";
 import type { GananciaInicio, InicioDatos } from "@/lib/data/inicio";
 import type { AceiteInicio, CuantoQueda } from "@/lib/dominio/inicio";
 import { formatCentavos } from "@/lib/money";
 import { NEGOCIO, capitalizar, envase, formatPresentacion } from "@/lib/negocio";
 
-/** Sin `min-w-max` (a diferencia de `TABLA`): acá los textos bajan de línea. */
-const TABLA_INICIO = "w-full border-separate border-spacing-0 text-[16px]";
 /** Columnas que solo entran con la tabla ancha. */
 const SOLO_ANCHA = "hidden @xl:table-cell";
 /** Celdas apretadas y encabezado chico en celular, para que no haga falta deslizar. */
@@ -70,7 +69,7 @@ function Seccion({ id, titulo, children }: { id: string; titulo: string; childre
 function CuantoQuedaTabla({ stock }: { stock: CuantoQueda | null }) {
   return (
     <ContenedorTabla>
-      <table className={`${TABLA_INICIO} ${APRETADA}`}>
+      <table className={`${TABLA_AJUSTADA} ${APRETADA}`}>
         <thead>
           <tr className={FILA_ENCABEZADO}>
             <th scope="col" className={TH_PRIMERA}>
@@ -187,7 +186,7 @@ function CeldaPorAcabarse({ href, className = "", children }: { href: string; cl
 function TablaPorAcabarse({ filas }: { filas: FilaPorAcabarse[] }) {
   return (
     <ContenedorTabla>
-      <table className={TABLA_INICIO}>
+      <table className={TABLA_AJUSTADA}>
         <thead>
           <tr className={FILA_ENCABEZADO}>
             <th scope="col" className={TH_PRIMERA}>
@@ -269,7 +268,7 @@ function LineaAceite({ aceite }: { aceite: AceiteInicio | null }) {
 function TablaParaHacer({ datos }: { datos: InicioDatos }) {
   return (
     <ContenedorTabla>
-      <table className={`${TABLA_INICIO} @max-md:text-[15px] @max-md:[&_td]:px-2! @max-md:[&_th]:px-3!`}>
+      <table className={`${TABLA_AJUSTADA} @max-md:text-[15px] @max-md:[&_td]:px-2! @max-md:[&_th]:px-3!`}>
         <thead>
           <tr className={FILA_ENCABEZADO}>
             <th scope="col" className={TH_PRIMERA}>

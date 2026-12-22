@@ -11,14 +11,12 @@ import {
   TH_NUMERO,
   TH_PRIMERA,
   TH_TEXTO,
+  TABLA_AJUSTADA,
 } from "@/components/ui/tabla";
 import type { FeriaConTotales } from "@/lib/data/ferias-admin";
-import { fechaDeTabla } from "@/lib/dominio/clientes";
 import { feriaAbierta, ordenarFerias, textoParticipantes } from "@/lib/dominio/feria-admin";
-import { hoyISO } from "@/lib/fechas";
+import { fechaDeTabla, hoyISO } from "@/lib/fechas";
 
-/** Sin `min-w-max` (a diferencia de `TABLA`): los textos largos bajan de línea para que entren las 8 columnas. */
-const TABLA_AJUSTADA = "w-full border-separate border-spacing-0 text-[16px]";
 /** Columnas que en angosto pasan a la sublínea de la primera. */
 const SOLO_ANCHO = "hidden @3xl:table-cell";
 /** Menos relleno en angosto, para que las tres cantidades entren sin deslizar. */

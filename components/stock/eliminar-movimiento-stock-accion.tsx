@@ -59,7 +59,7 @@ export function EliminarMovimientoStockAccion({
       <button
         type="button"
         onClick={confirmacion.abrir}
-        className="text-[13px] text-text-muted hover:text-accent"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center text-[13px] text-text-muted hover:text-accent"
       >
         Eliminar
       </button>

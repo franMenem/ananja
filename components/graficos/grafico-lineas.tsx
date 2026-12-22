@@ -158,7 +158,7 @@ export function GraficoLineas({
   compacto = false,
   anioActual,
   mesActual,
-  leyenda = "Ventas por mes (comprobantes + revendedores).",
+  leyenda = "Ventas por mes (tuyas + revendedoras).",
 }: GraficoLineasProps) {
   // Fallback al reloj del cliente cuando la página no pasa un año/mes
   // explícito (son números planos, no funciones — ver nota de arriba sobre

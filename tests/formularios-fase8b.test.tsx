@@ -111,7 +111,7 @@ describe("Pedido nuevo", () => {
     for (const esperado of ["Cantidades por tamaño", "Aceite", "Envasado", "Etiquetas", "Transporte", "IVA"]) {
       expect(t).toContain(esperado);
     }
-    // Envasado antes que Etiquetas (orden pedido por Fran: aceite, envasado, etiquetas, transporte).
+    // Envasado antes que Etiquetas (orden pedido por el dueño: aceite, envasado, etiquetas, transporte).
     expect(t.indexOf("Envasado")).toBeLessThan(t.indexOf("Etiquetas"));
     expect(t.indexOf("Etiquetas")).toBeLessThan(t.indexOf("Transporte"));
   });

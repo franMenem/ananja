@@ -47,7 +47,7 @@ type InformarDepositoCoordinadorProps = {
 
 /**
  * "Avisé que la pasé" de un coordinador (0057_coordinador_plata_stock.sql):
- * el coordinador NO carga ni ve nada de Plata (pedido de Fran, sin cambios)
+ * el coordinador NO carga ni ve nada de Plata (pedido del dueño, sin cambios)
  * pero puede avisar que pasó su plata en mano a la cuenta de
  * {NEGOCIO.nombre} — queda pendiente hasta que un admin lo confirma (o lo
  * rechaza) desde Tareas, mismo patrón que "informar un pago" de una

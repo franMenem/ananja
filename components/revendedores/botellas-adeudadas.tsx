@@ -112,7 +112,7 @@ function ListaPorPersona({ personas }: { personas: GrupoPorPersona[] }) {
                 prefetch={false}
                 // `?rol=coordinador`: pista para que la ficha pida solo su tanda (ver `/revendedores/[id]`).
                 href={p.esCoordinadora ? `/revendedores/${p.personaId}?rol=coordinador` : `/revendedores/${p.personaId}`}
-                className="text-text underline decoration-border underline-offset-4 hover:text-primary"
+                className="inline-flex min-h-11 min-w-11 max-w-full items-center text-text underline decoration-border underline-offset-4 [overflow-wrap:anywhere] hover:text-primary"
               >
                 {p.nombre}
               </Link>

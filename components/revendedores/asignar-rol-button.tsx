@@ -28,7 +28,7 @@ const CUERPO: Record<"admin" | "revendedor" | "coordinador", string> = {
     "Va a entrar a su espacio de revendedor: solo ve su stock en consignación, sus ventas y su ganancia.",
   admin: "Va a ver toda la app, igual que el resto del equipo.",
   coordinador:
-    "Deja de ser admin: pierde el acceso a Plata, Gastos, Comprobantes y Revendedores. Va a ver solo su pantalla de coordinador, con sus revendedoras a cargo. También se apaga su espacio de revendedora. Si vuelve a ser admin, lo podés volver a activar desde su ficha.",
+    "Deja de ser admin: pierde el acceso a Plata, Gastos, Ventas y Revendedoras. Va a ver solo su pantalla de coordinador, con sus revendedoras a cargo. También se apaga su espacio de revendedora. Si vuelve a ser admin, lo podés volver a activar desde su ficha.",
 };
 
 /** Mapeo de códigos de error de `asignar_rol_revendedor`

@@ -13,7 +13,7 @@ export type UnidadInsumo = "litro" | "kilo" | "unidad";
  * Orden fijo de agrupación de `/stock/insumos` (spec §
  * /stock/insumos — listado): materia prima primero, después envases,
  * después etiquetas — NO alfabético ("envase" < "etiqueta" <
- * "materia_prima" alfabéticamente no es el orden que pidió Fran, que
+ * "materia_prima" alfabéticamente no es el orden que pidió el dueño, que
  * sigue el flujo real de producción).
  */
 export const ORDEN_TIPO_INSUMO: TipoInsumo[] = ["materia_prima", "envase", "etiqueta"];
@@ -117,7 +117,7 @@ export interface GrupoEtiquetas {
 /**
  * Agrupa insumos de etiqueta por `nombreBaseEtiqueta`: frente y reverso de
  * la misma presentación quedan en un solo grupo — `CostosLoteCampos`
- * muestra un campo de precio por grupo en vez de uno por insumo (Fran:
+ * muestra un campo de precio por grupo en vez de uno por insumo (el dueño:
  * "un solo campo para las chicas y uno solo para las grandes"). Conserva
  * el orden de aparición de `etiquetas`.
  */

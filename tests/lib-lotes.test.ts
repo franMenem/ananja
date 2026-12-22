@@ -747,7 +747,7 @@ describe("prefillCostosLoteDesdeValoracion + etiquetas suma (0052 × etiquetas-s
     precio_litro_aceite_centavos: null,
     precio_etiqueta_centavos: null,
     etiquetas: [
-      // Frente $100 + reverso $120 (el ejemplo de Fran) — misma
+      // Frente $100 + reverso $120 (el ejemplo del dueño) — misma
       // presentación, dos insumos, `p_costos` guarda cada uno por
       // separado.
       { insumo_id: "frente", precio_unitario_centavos: 10_000, envio_unitario_centavos: 0 },

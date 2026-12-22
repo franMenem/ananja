@@ -5,7 +5,7 @@ import { puedeBorrarVentaRevendedor } from "@/lib/dominio/ventas-revendedor";
 describe("puedeBorrarVentaRevendedor (espejo de eliminar_venta_revendedor, 0040)", () => {
   it("un admin borra cualquier venta, incluso de otra revendedora y cargada por otro admin", () => {
     expect(
-      puedeBorrarVentaRevendedor({ esAdmin: true, miVendedorId: "fran", vendedorId: "ana", registradaPor: "laura" }),
+      puedeBorrarVentaRevendedor({ esAdmin: true, miVendedorId: "nico", vendedorId: "ana", registradaPor: "laura" }),
     ).toBe(true);
   });
 

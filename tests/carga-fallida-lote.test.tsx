@@ -28,7 +28,7 @@ vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }
 vi.mock("@/components/app/form-header-desktop", () => ({ FormHeaderDesktop: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
 vi.mock("@/lib/vendedor-actual", () => ({
-  useVendedorActual: () => ({ vendedor: { id: "v1", nombre: "Fran" }, loading: false }),
+  useVendedorActual: () => ({ vendedor: { id: "v1", nombre: "Nico" }, loading: false }),
 }));
 const listarRecetas = vi.fn();
 const listarInsumosActivos = vi.fn();

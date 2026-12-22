@@ -173,7 +173,7 @@ describe("agruparValorStockPorVendedor", () => {
       valorEnPoderCentavos: 0,
       valorEnPoderAnanjaCentavos: 0,
     });
-    expect(porVendedor.has("fran")).toBe(false);
+    expect(porVendedor.has("nico")).toBe(false);
   });
 
   it("usa valorEnPoderAnanjaCentavos por separado cuando viene de una revendedora de coordinador (0059)", () => {

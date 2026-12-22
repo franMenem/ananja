@@ -56,7 +56,7 @@ export interface ClaseMovimiento {
  * deshecha; 3 ingreso con entrega → Devolución; 4 egreso con comprobante →
  * Venta; 5 egreso con entrega automática ("agarra directo") → Venta; 6
  * egreso con entrega → Entrega; 7 cualquier otro egreso → Salida. Regla fija
- * (decisión de Fran, 2026-12-21, no hay decisión pendiente): un egreso manual
+ * (decisión del dueño, 2026-12-21, no hay decisión pendiente): un egreso manual
  * viejo con motivo "venta" y sin comprobante queda en Salida ("Otras
  * salidas"); el formulario de egreso manual ya no ofrece ese motivo.
  * Siempre devuelve una de las 5: total.

@@ -31,10 +31,11 @@ import { MEDIO_PAGO_LABELS } from "@/lib/dominio/caja";
 import type { OpcionEliminarRendicion } from "@/lib/dominio/eliminar-movimientos";
 import type { MovimientoEntrega, MovimientoVenta } from "@/lib/dominio/movimientos-revendedor";
 import { ESTADO_PAGO_LABELS, type MovimientoPago } from "@/lib/dominio/pagos-revendedor";
-import { fechaDeTabla, type ItemLineaDeTiempo } from "@/lib/dominio/personas";
+import { type ItemLineaDeTiempo } from "@/lib/dominio/personas";
 import { decidirEdicionVentaRevendedor } from "@/lib/dominio/ventas-revendedor";
 import { etiquetaEntregaAutomatica } from "@/lib/dominio/venta-directa";
 import { EVENTO_MOSTRAR_TODOS_MOVIMIENTOS } from "@/lib/eventos-cliente";
+import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { NEGOCIO } from "@/lib/negocio";
 

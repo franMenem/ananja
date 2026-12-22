@@ -112,7 +112,7 @@ describe("armarRevendedorasCoordinador", () => {
  * — reparte cada cantidad entre los lotes disponibles de ese producto
  * REUSANDO `repartirCantidadEntreLotes` (`lib/lotes-split.ts`, ya testeada
  * en `tests/lotes-split.test.ts`): si un pedido no entra en un solo lote,
- * lo divide entre varios (decisión de Fran, 2026-09-17), igual que ya hace
+ * lo divide entre varios (decisión del dueño, 2026-09-17), igual que ya hace
  * la carga de un admin.
  */
 describe("armarItemsEntregaCoordinador", () => {
@@ -134,7 +134,7 @@ describe("armarItemsEntregaCoordinador", () => {
     expect(resultado.error).toBeNull();
   });
 
-  it("reparte entre dos lotes cuando ninguno alcanza solo (decisión de Fran)", () => {
+  it("reparte entre dos lotes cuando ninguno alcanza solo (decisión del dueño)", () => {
     const lotes: LoteConStock[] = [
       { loteId: "lote-viejo", fecha: "2026-08-01", quedan: 30 },
       { loteId: "lote-nuevo", fecha: "2026-09-01", quedan: 40 },

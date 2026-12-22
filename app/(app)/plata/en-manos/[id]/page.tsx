@@ -52,7 +52,7 @@ export default async function EnManosPage({ params }: PageProps<"/plata/en-manos
   // mostrarle a un admin "Laura tiene en mano" un número que no es todo
   // lo que ella realmente tiene físicamente, un coordinador se etiqueta
   // distinto: lo que "tiene que pasar", no lo que "tiene en mano". Su
-  // ganancia no se muestra en ningún lado (pedido de Fran).
+  // ganancia no se muestra en ningún lado (pedido del dueño).
   const esCoordinador = persona.rol === "coordinador";
   const etiquetaTotal = esCoordinador ? "tiene que pasar a Ananja" : "tiene en mano";
   const etiquetaDesglose = esCoordinador ? "Tiene que pasar a Ananja" : "Tiene en mano";

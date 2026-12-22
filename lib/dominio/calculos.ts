@@ -452,8 +452,8 @@ export function calcularGananciaPorPeriodo(
 /**
  * Espejo de la vista `v_precio_item` (ver
  * `supabase/migrations/0016_precios_deudas.sql`): el mismo
- * cálculo paso a paso que la planilla mensual de costo por botella de
- * Fran — materia prima, subtotal, transporte, IVA, costo, ganancia,
+ * cálculo paso a paso que la planilla mensual de costo por botella del
+ * dueño — materia prima, subtotal, transporte, IVA, costo, ganancia,
  * precio base, precio mayorista. Todos los montos en centavos, redondeando
  * cada paso (`Math.round`, igual que `round()` de Postgres sobre numeric
  * para valores positivos). `precioMinoristaCentavos` no se calcula, es el

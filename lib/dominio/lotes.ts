@@ -79,7 +79,7 @@ export interface CostosLoteState {
    * presentación, clave = `producto_id` — "" = "usa el calculado" (costo
    * real × (1+ganancia%), con decimales). Es lo que se le exige a las
    * revendedoras y desde donde se encadenan los sugeridos mayorista/
-   * minorista (decisión de Fran). */
+   * minorista (decisión del dueño). */
   costoAnanjaRedondeadoPorProducto: Record<string, string>;
   /** % sobre (aceite + envase + etiquetas, a costo) de cada presentación, o monto fijo
    * repartido por volumen — nunca los dos a la vez. */

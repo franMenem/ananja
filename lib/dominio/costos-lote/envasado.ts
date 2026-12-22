@@ -14,7 +14,7 @@ import { formatCentavos } from "@/lib/money";
  * paso "Revisá el pedido"): cantidad × precio cargado [+ IVA%] = total —
  * mismo criterio de IVA que `calcularEnvasePedido`, sin comparar contra
  * ningún redondeo (eso es cosa de `notaEnvasePedido`, un paso después, con
- * el "Monto real" ya en juego). Pedido de Fran: "200 × $1.000 + IVA 21% =
+ * el "Monto real" ya en juego). Pedido del dueño: "200 × $1.000 + IVA 21% =
  * $242.000" bien a la vista, junto al campo.
  */
 export function cuentaEnvaseCampo(

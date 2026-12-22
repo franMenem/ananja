@@ -58,7 +58,7 @@ export type EstadoPedido =
  * propia columna). Sin costos cargados manda por sobre el saldo (un lote sin
  * costos siempre tiene `a_pagar = 0` en `v_saldo_lote`, que se leería como
  * "Pagado"). "Falta pagar" si el saldo en pesos es mayor que cero O si todavía
- * se debe aceite en dólares (decidido por Fran 2026-12-22): "Pagado" solo
+ * se debe aceite en dólares (decidido por el dueño 2026-12-22): "Pagado" solo
  * cuando no se debe nada. `usdPendienteCentavos` sale de
  * `usdPendienteCentavos()` (`lib/dominio/pedidos-tabla.ts`). */
 export function estadoPedido(input: {

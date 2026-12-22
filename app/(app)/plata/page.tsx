@@ -134,7 +134,7 @@ export default async function PlataPage() {
   const diasPorPersona = diasEnManoPorPersona(personas, filasEnManos, hoyISO());
 
   // Deudores con saldo > 0, del más grande al más chico (pedido explícito
-  // de Fran).
+  // del dueño).
   const deudores = (deudaVendedor ?? [])
     .filter(
       (d): d is typeof d & { vendedor_id: string; nombre: string; saldo_centavos: number } =>

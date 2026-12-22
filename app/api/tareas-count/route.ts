@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
  * `cargarTareas`/`contarTareasPendientes` (`lib/tareas-datos.ts`,
  * `lib/tareas.ts`) en vez de duplicar las reglas: el número tiene que salir
  * IDÉNTICO al que ya calculan `/tareas` (`tareas.length`) e Inicio —
- * decisión de Fran (2026-09-21): el badge muestra el total, sin filtrar
+ * decisión del dueño (2026-09-21): el badge muestra el total, sin filtrar
  * informativas ni la plata en mano de otra persona.
  *
  * Cliente Supabase de servidor (`createClient`, sesión real de la cookie,

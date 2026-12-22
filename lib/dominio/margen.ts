@@ -294,7 +294,7 @@ export interface FilaMargen {
  * el lote, aunque `ingresoAnanjaCentavos`/`margenAnanjaCentavos` ya
  * estuvieran congelados correctamente.
  *
- * Decisión de Fran (0058_plata_coordinador_costo.sql, corrección de la
+ * Decisión del dueño (0058_plata_coordinador_costo.sql, corrección de la
  * revisión adversarial 2026-09-19 — reemplaza la decisión anterior "rama
  * sin-diferencia-encargado" de 0044, que había sacado el recorte por
  * completo): Ananja NUNCA gana más que su costo Ananja en una venta de

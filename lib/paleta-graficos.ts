@@ -30,7 +30,7 @@
  * ningún token existente. Verificado en `tests/paleta-graficos.test.ts`
  * (contraste ≥ 3:1 de las 10 contra el fondo, y unicidad).
  *
- * Nota para Fran (a confirmar, no asumido): estos 10 hex están derivados
+ * Nota para el dueño (a confirmar, no asumido): estos 10 hex están derivados
  * de la paleta de **Ananja**. Germá tiene su propia paleta de marca
  * (`#3c3935`/`#b37362`/`#c4a010`, `html[data-negocio="germa"]` en
  * `app/globals.css`) — si en algún momento Germá necesita sus propios

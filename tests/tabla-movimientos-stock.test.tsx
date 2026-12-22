@@ -36,7 +36,7 @@ const entregas = new Map<string, EntregaParaMovimientos>([
   ["autod", { id: "autod", vendedor_id: "r2", tipo: "devolucion", fecha: "2026-12-18", automatica: true }],
 ]);
 const quien: QuienDeMovimientos = {
-  personas: new Map([["r1", "Ana"], ["r2", "Beto"], ["admin", "Fran"]]),
+  personas: new Map([["r1", "Ana"], ["r2", "Beto"], ["admin", "Nico"]]),
   comprobantes: new Map([["c1", { clienteId: "cl1", cliente: "Cliente Uno" }]]),
   lotes: new Map([["l1", "2026-09-10"]]),
   incompleto: false,
@@ -92,7 +92,7 @@ describe("TablaMovimientosStock", () => {
     ]);
     expect(html).toContain("Rotura");
     expect(html).toContain("se cayó");
-    expect(html).toContain("Cargó Fran");
+    expect(html).toContain("Cargó Nico");
     expect(html).toContain("Salida · Venta");
     expect(html.match(/ELIMINAR-STOCK/g)).toHaveLength(2);
   });
@@ -140,7 +140,7 @@ describe("Eliminados", () => {
     const html = renderToStaticMarkup(
       <ListaMovimientosStockEliminados
         borrados={[
-          { id: "b", tipo: "egreso", cantidad: 1, motivo: "degustacion", nota: null, created_at: "2026-12-01T15:00:00Z", borrado_at: "2026-12-02T15:00:00Z", producto: "Botella 500 ml", fecha_lote: null, lote_id: null, borrado_por: "Fran" },
+          { id: "b", tipo: "egreso", cantidad: 1, motivo: "degustacion", nota: null, created_at: "2026-12-01T15:00:00Z", borrado_at: "2026-12-02T15:00:00Z", producto: "Botella 500 ml", fecha_lote: null, lote_id: null, borrado_por: "Nico" },
         ]}
       />,
     );

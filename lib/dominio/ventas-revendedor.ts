@@ -19,7 +19,7 @@ export interface VentaParaBorrar {
 }
 
 /**
- * Decisión de Fran: un admin puede borrar cualquier venta; la revendedora
+ * Decisión del dueño: un admin puede borrar cualquier venta; la revendedora
  * solo las suyas que cargó ella misma — una venta que cargó un admin en su
  * nombre solo la borra un admin.
  */

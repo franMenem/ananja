@@ -13,7 +13,7 @@ import {
   TH_TOTAL,
 } from "@/components/ui/tabla";
 import type { ColumnaEnMano, TablaEnMano } from "@/lib/dominio/ficha-botellas";
-import { fechaDeTabla } from "@/lib/dominio/personas";
+import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { NEGOCIO } from "@/lib/negocio";
 

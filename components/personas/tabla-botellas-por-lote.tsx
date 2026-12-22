@@ -98,9 +98,10 @@ export function TablaBotellasPorLote({ tabla }: { tabla: TablaPorLote | null }) 
                     <tr key={f.personaId}>
                       <th
                         scope="row"
-                        className="sticky left-0 z-10 max-w-[9rem] border-b border-line bg-surface px-4 py-2 text-left align-top font-semibold break-words text-text lg:px-5"
+                        className="sticky left-0 z-10 border-b border-line bg-surface px-4 py-2 text-left align-top font-semibold text-text lg:px-5"
                       >
-                        {f.nombre}
+                        {/* Corta entre palabras; parte una palabra solo si sola no entra. */}
+                        <span className="block w-max max-w-[14rem] break-words @max-md:max-w-[7rem]">{f.nombre}</span>
                       </th>
                       {f.celdas.map((c, i) => (
                         <td key={tabla.lotes[i].id} className={`${CELDA} border-b border-line`}>

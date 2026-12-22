@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { bloqueoScroll } from "@/lib/bloqueo-scroll";
 
@@ -54,11 +55,24 @@ const pila: symbol[] = [];
  * `position: fixed` en el body ni `touchmove`: tienen más efectos secundarios.
  * Probado con Chromium emulando iPhone y escritorio, NO en un iPhone real:
  * falta confirmarlo en Safari y en la PWA instalada.
+ *
+ * La hoja se dibuja con un portal en `document.body`: así no queda encerrada
+ * en el `z-index` de una celda fija, un header o el rail, ni hereda estilos de
+ * donde se abre. Los eventos de React siguen subiendo por el árbol de
+ * componentes: una fila se abre solo con su botón (sin `onClick` en `<tr>` o
+ * en la tarjeta) y una hoja no lleva botones que envíen un formulario de
+ * afuera. El renderer del servidor no admite portales: en el servidor y
+ * durante la hidratación no se dibuja nada.
  */
 export function BottomSheet(props: BottomSheetProps) {
-  if (!props.open) return null;
-  return <HojaAbierta {...props} />;
+  const enCliente = useSyncExternalStore(sinSuscripcion, siempreSi, siempreNo);
+  if (!props.open || !enCliente) return null;
+  return createPortal(<HojaAbierta {...props} />, document.body);
 }
+
+const sinSuscripcion = () => () => {};
+const siempreSi = () => true;
+const siempreNo = () => false;
 
 function HojaAbierta({
   ariaLabel,

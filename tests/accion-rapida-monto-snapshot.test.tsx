@@ -77,7 +77,8 @@ function montarYAbrir(node: React.ReactElement): string {
     boton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
   mounted.push({ root, container });
-  return container.innerHTML;
+  // La hoja se dibuja con un portal en `body`: se suma al HTML del contenedor.
+  return container.innerHTML + (document.querySelector('[role="dialog"]')?.outerHTML ?? "");
 }
 
 describe("DepositarRapido / PagarDiferenciaRapido — snapshot antes de useAccionRapidaMonto", () => {

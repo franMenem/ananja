@@ -18,7 +18,7 @@ import { contarTareasPendientes, type Tarea } from "@/lib/dominio/tareas";
 export const dynamic = "force-dynamic";
 
 /**
- * `/tareas` — una sola lista (sin grupos por sector, pedido de Fran),
+ * `/tareas` — una sola lista (sin grupos por sector, pedido del dueño),
  * ordenada por urgencia y después por antigüedad (`lib/tareas.ts`). Solo
  * aparecen las tareas que le tocan a quien mira. "Confirmar" pagos y "Pasar
  * a la cuenta" se resuelven en el lugar; el resto lleva a su pantalla.
@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
  * `lib/notificaciones.ts`), el banner de permiso de push
  * (`NotificacionesBanner`) y el link discreto "Cambiar contraseña" —
  * pantalla `/notificaciones` retirada 2026-09-16, fundida acá (Avisos se
- * fusiona en Tareas, decisión de Fran); el link de cambio de contraseña
+ * fusiona en Tareas, decisión del dueño); el link de cambio de contraseña
  * voluntario vivía al pie de esa pantalla y no tenía ninguna otra entrada
  * en la app, así que viaja acá con el resto.
  */

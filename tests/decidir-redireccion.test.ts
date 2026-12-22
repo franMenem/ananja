@@ -14,7 +14,7 @@ import type { VendedorConRol } from "@/lib/rol-vendedor";
 function vendedor(overrides: Partial<VendedorConRol>): VendedorConRol {
   return {
     id: "v1",
-    nombre: "Fran",
+    nombre: "Nico",
     activo: true,
     user_id: "u1",
     rol: "admin",

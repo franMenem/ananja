@@ -296,13 +296,13 @@ describe("pagoRevendedorFila", () => {
     const f = pagoRevendedorFila(
       pagoFuente({
         estado: "confirmado",
-        resolvio: { nombre: "Fran" },
+        resolvio: { nombre: "Nico" },
         resuelto_en: "2026-10-02T12:00:00Z",
       }),
     );
     expect(f.estado).toBe("confirmado");
     expect(f.estadoLabel).toBe("Confirmado");
-    expect(f.resueltoPor).toBe("Fran");
+    expect(f.resueltoPor).toBe("Nico");
     expect(f.resueltoEn).toBe("2026-10-02T12:00:00Z");
   });
 
@@ -310,7 +310,7 @@ describe("pagoRevendedorFila", () => {
     const f = pagoRevendedorFila(
       pagoFuente({
         estado: "rechazado",
-        resolvio: { nombre: "Fran" },
+        resolvio: { nombre: "Nico" },
         motivo_rechazo: "El monto no coincide",
       }),
     );
@@ -367,13 +367,13 @@ describe("textoEstadoPago", () => {
   });
 
   it("confirmado y rechazado: dicen quién", () => {
-    const resolvio = { nombre: "Fran" };
+    const resolvio = { nombre: "Nico" };
     expect(
       textoEstadoPago(pagoRevendedorFila(pagoFuente({ estado: "confirmado", resolvio }))),
-    ).toBe("Confirmado por Fran");
+    ).toBe("Confirmado por Nico");
     expect(
       textoEstadoPago(pagoRevendedorFila(pagoFuente({ estado: "rechazado", resolvio }))),
-    ).toBe("Rechazado por Fran");
+    ).toBe("Rechazado por Nico");
   });
 
   it("resuelto sin saber quién: solo el estado", () => {

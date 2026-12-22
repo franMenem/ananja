@@ -148,6 +148,13 @@ export function formatDiaMesAbrev(fechaISO: string): string {
   return `${Number(d)} ${NOMBRES_MES_ABREV[Number(m) - 1] ?? m}`;
 }
 
+/** Fecha para una celda de tabla: "1 oct"; con el año solo si no es el de `hoy`
+ * ("yyyy-mm-dd" o "yyyy"). */
+export function fechaDeTabla(fecha: string, hoy: string): string {
+  const anio = fecha.slice(0, 4);
+  return anio === hoy.slice(0, 4) ? formatDiaMesAbrev(fecha) : `${formatDiaMesAbrev(fecha)} ${anio}`;
+}
+
 /**
  * Rótulo del grupo de un listado agrupado por período ("Hoy" / "Septiembre"
  * / "Diciembre 2025"): hoy es un grupo aparte, el resto se agrupa por mes
@@ -176,7 +183,7 @@ export function formatDiaMesHora(iso: string): string {
  * locale "en-CA" da directamente ese formato con `Intl.DateTimeFormat`. A
  * diferencia de construir el string a mano con `getFullYear`/`getMonth`/
  * `getDate` (correcto solo si el proceso corre en horario de Argentina, lo
- * que vale para el navegador de Fran pero no para un Server Component en
+ * que vale para el navegador del dueño pero no para un Server Component en
  * Vercel/UTC), esto da la fecha argentina sin importar dónde corra.
  */
 export function hoyEnArgentina(): string {

@@ -55,14 +55,14 @@ describe("codificarSesionHeader / decodificarSesionHeader", () => {
     expect(decodificarSesionHeader(sinUserId)).toBeNull();
 
     const vendedorIncompleto = Buffer.from(
-      JSON.stringify({ userId: "u1", vendedor: { id: "v1", nombre: "Fran" } }),
+      JSON.stringify({ userId: "u1", vendedor: { id: "v1", nombre: "Nico" } }),
     ).toString("base64url");
     expect(decodificarSesionHeader(vendedorIncompleto)).toBeNull();
 
     const activoComoString = Buffer.from(
       JSON.stringify({
         userId: "u1",
-        vendedor: { id: "v1", nombre: "Fran", activo: "true", rol: "admin", revende: false },
+        vendedor: { id: "v1", nombre: "Nico", activo: "true", rol: "admin", revende: false },
       }),
     ).toString("base64url");
     expect(decodificarSesionHeader(activoComoString)).toBeNull();
@@ -142,7 +142,7 @@ describe("descartarHeaderEntrante", () => {
 describe("payloadSesionParaHeader", () => {
   const VENDEDOR: VendedorConRol = {
     id: "v1",
-    nombre: "Fran",
+    nombre: "Nico",
     activo: true,
     rol: "admin",
     revende: false,
@@ -161,7 +161,7 @@ describe("payloadSesionParaHeader", () => {
   it("vendedorResuelto=true con vendedor → payload con el subconjunto de campos del header", () => {
     expect(payloadSesionParaHeader("u1", true, VENDEDOR)).toEqual({
       userId: "u1",
-      vendedor: { id: "v1", nombre: "Fran", activo: true, rol: "admin", revende: false },
+      vendedor: { id: "v1", nombre: "Nico", activo: true, rol: "admin", revende: false },
     });
   });
 

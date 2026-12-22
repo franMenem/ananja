@@ -17,16 +17,15 @@ import {
   TH_PRIMERA,
   TH_TEXTO,
   TH_TOTAL,
+  TABLA_AJUSTADA,
 } from "@/components/ui/tabla";
-import { fechaDeTabla, totalesClientes, type ClienteConStats } from "@/lib/dominio/clientes";
+import { totalesClientes, type ClienteConStats } from "@/lib/dominio/clientes";
 import { sinAcentos } from "@/lib/dominio/personas";
-import { hoyISO } from "@/lib/fechas";
+import { fechaDeTabla, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 
 export type { ClienteConStats };
 
-/** Sin `min-w-max` (a diferencia de `TABLA`): los textos largos bajan de línea antes que deslizar. */
-const TABLA_AJUSTADA = "w-full border-separate border-spacing-0 text-[16px]";
 /** Columnas que en angosto se ocultan (teléfono y última compra van en la sublínea). */
 const SOLO_ANCHO = "hidden @3xl:table-cell";
 /** Menos relleno en angosto, para que Total y Debe entren sin deslizar. */

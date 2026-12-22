@@ -23,7 +23,6 @@ import {
   armarTablaConceptos,
   armarTablaListaPedidos,
   armarTablaTamanos,
-  fechaDiaMes,
   ivaDeEnvasado,
   textoVariacion,
   tituloPedido,
@@ -32,6 +31,7 @@ import {
   type EntradaListaPedidos,
   type EntradaTamanos,
 } from "@/lib/dominio/pedidos-tabla";
+import { fechaDeTabla } from "@/lib/fechas";
 
 /** Solo el texto que ve la persona: sin etiquetas ni atributos. */
 function textoVisible(html: string): string {
@@ -116,8 +116,8 @@ describe("usdPendienteCentavos", () => {
 
 describe("fechas de pedido", () => {
   it("el año se muestra solo si no es el actual", () => {
-    expect(fechaDiaMes("2025-12-12", HOY)).toBe("12 dic 2025");
-    expect(fechaDiaMes("2026-09-08", HOY)).toBe("8 sep");
+    expect(fechaDeTabla("2025-12-12", HOY)).toBe("12 dic 2025");
+    expect(fechaDeTabla("2026-09-08", HOY)).toBe("8 sep");
     expect(tituloPedido("2026-10-02", HOY)).toBe("Pedido del 2 oct");
     expect(tituloPedido(null, HOY)).toBe("Pedido");
   });

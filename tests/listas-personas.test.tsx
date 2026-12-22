@@ -19,7 +19,8 @@ import { MaterialLista } from "@/components/material/material-lista";
 import { listarComprobantesConCliente } from "@/lib/data/clientes";
 import { listarFeriasConTotales, type FeriaConTotales } from "@/lib/data/ferias-admin";
 import type { Material } from "@/lib/data/material";
-import { armarFilasClientes, fechaDeTabla, totalesClientes } from "@/lib/dominio/clientes";
+import { armarFilasClientes, totalesClientes } from "@/lib/dominio/clientes";
+import { fechaDeTabla } from "@/lib/fechas";
 
 const HOY = "2030-06-15";
 
@@ -199,6 +200,8 @@ describe("tabla de clientes", () => {
   it("el año solo si no es el actual", () => {
     expect(fechaDeTabla("2030-01-05", HOY)).toBe("5 ene");
     expect(fechaDeTabla("2028-01-05", HOY)).toBe("5 ene 2028");
+    expect(fechaDeTabla("2030-01-05", "2030")).toBe("5 ene");
+    expect(fechaDeTabla("2028-01-05", "2030")).toBe("5 ene 2028");
   });
 });
 

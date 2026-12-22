@@ -42,6 +42,6 @@ describe("mensajeEliminarDeposito", () => {
   });
 
   it("usa la etiqueta de la cuenta destino", () => {
-    expect(mensajeEliminarDeposito("Fran", "banco", 100)).toContain("salen de Banco.");
+    expect(mensajeEliminarDeposito("Nico", "banco", 100)).toContain("salen de Banco.");
   });
 });

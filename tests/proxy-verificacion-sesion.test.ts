@@ -47,7 +47,7 @@ function claimsOk(extra: Record<string, unknown> = {}): Record<string, unknown> 
 function vendedor(extra: Record<string, unknown> = {}) {
   return {
     id: "v1",
-    nombre: "Fran",
+    nombre: "Nico",
     activo: true,
     user_id: "u1",
     rol: "admin",

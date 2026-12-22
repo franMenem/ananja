@@ -18,11 +18,11 @@ import {
 } from "@/components/stock/pedido/tabla-tarjeta";
 import {
   botellasTexto,
-  fechaDiaMes,
   textoUsd,
   type FilaListaPedido,
   type TablaListaPedidos,
 } from "@/lib/dominio/pedidos-tabla";
+import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { formatPresentacion } from "@/lib/negocio";
 
@@ -113,7 +113,7 @@ export function TablaPedidos({ tabla, hoy, enManosError }: { tabla: TablaListaPe
                 href={`/stock/lotes/${f.loteId}`}
                 className={LINK_PRIMERA_CELDA}
               >
-                {f.fecha ? fechaDiaMes(f.fecha, hoy) : "Sin fecha"}
+                {f.fecha ? fechaDeTabla(f.fecha, hoy) : "Sin fecha"}
               </Link>
             </th>
             <td className={CELDA_IZQ}>

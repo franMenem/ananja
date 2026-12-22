@@ -69,7 +69,7 @@ function Fila({
 
 /**
  * "Monto real": editable pero ESCONDIDO por default detrás de "el proveedor
- * me cobró otro número" — Fran (2026-09-15): tenerlo siempre visible confunde
+ * me cobró otro número" — el dueño (2026-09-15): tenerlo siempre visible confunde
  * mucho (deja montos viejos cargados sin darse cuenta y la cuenta le da
  * distinto sin entender por qué). Arranca abierto solo cuando `abierto` ya
  * viene `true` (el lote tenía un monto real guardado — ver
@@ -267,7 +267,7 @@ export function RevisionPedido({
           <span className="pb-1 text-[14px] text-text-muted">
             Ya comprado — suma al costo, no se paga ahora
           </span>
-          {/* Fran (dueño): en un mismo pedido todas las etiquetas van
+          {/* El dueño: en un mismo pedido todas las etiquetas van
               iguales — un solo aviso acá arriba en vez de repetir "+ IVA
               21%" como si cada renglón pudiera decidirlo por su cuenta. */}
           {calculo.etiquetas.length > 0 && !entrada.incluyeIva && (

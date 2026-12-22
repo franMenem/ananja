@@ -21,7 +21,7 @@ describe("historial de insumos en renglones", () => {
       nota: null,
       gasto_id: null,
       lote_id: null,
-      vendedores: { nombre: "Fran" },
+      vendedores: { nombre: "Nico" },
     };
     const html = renderToStaticMarkup(
       <TablaHistorialInsumo

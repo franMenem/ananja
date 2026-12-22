@@ -142,7 +142,7 @@ export function EtiquetasBlock({
    * Al perder el foco del campo unificado: reparte el total escrito entre
    * los insumos del grupo (`repartirPrecioEtiquetaGrupo` — mitad y mitad,
    * el resto del redondeo al primer insumo del grupo) y recién ahí lo
-   * guarda en `etiquetasPorInsumo`, sin envío por separado (Fran: "sacarlo"
+   * guarda en `etiquetasPorInsumo`, sin envío por separado (el dueño: "sacarlo"
    * — si hace falta, va sumado directo al precio de acá). Campo vacío:
    * limpia los dos insumos. Texto que no se entiende (una cuenta sin
    * terminar): se guarda TAL CUAL, repetido en todos los insumos del
@@ -254,7 +254,7 @@ export function EtiquetasBlock({
    * mientras se escribe — el borrador todavía no tiene reparto ni total de
    * `calculo`, que sigue el estado ya guardado): botellas que usan este
    * grupo × precio cargado (las dos etiquetas) [+ IVA%] = total del grupo
-   * en todo el pedido. Mismo formato que pidió Fran para el envasado
+   * en todo el pedido. Mismo formato que pidió el dueño para el envasado
    * (`cuentaEnvaseCampo`): "300 × $ 220,00 + IVA 21% = $ 66.000,00". */
   function cuentaEtiquetaGrupo(campo: (typeof camposEtiqueta)[number]): string | null {
     if (!calculo || campo.grupo.clave in borradorEtiqueta) return null;
@@ -299,7 +299,7 @@ export function EtiquetasBlock({
           </p>
         </Aviso>
       )}
-      {/* Fran (dueño): en un mismo pedido todas las etiquetas van
+      {/* El dueño: en un mismo pedido todas las etiquetas van
           iguales (con o sin IVA) — UN solo tilde para toda la sección,
           no uno por renglón (antes confundía: parecía que cada
           etiqueta podía tener su propio IVA, y tocar una cambiaba

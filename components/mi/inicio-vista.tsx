@@ -19,7 +19,7 @@ import {
   TH_TOTAL,
 } from "@/components/ui/tabla";
 import { Tarjeta } from "@/components/ui/tarjeta";
-import { formatDiaMesAbrev, formatFecha, hoyISO } from "@/lib/fechas";
+import { fechaDeTabla, formatFecha, hoyISO } from "@/lib/fechas";
 import { calcularGananciaRevendedor, gananciaDelMes, type VentaGanancia } from "@/lib/dominio/ganancia-revendedor";
 import { estadoDeudaHero } from "@/lib/dominio/deuda-hero";
 import { armarTablaPorEntrega, type TablaPorEntrega } from "@/lib/dominio/mi-stock";
@@ -121,11 +121,6 @@ function Cantidad({ n }: { n: number }) {
 
 /** Tabla tamaño × fecha de entrega (nunca el pedido). */
 function TablaStock({ tabla, anioActual, abajo }: { tabla: TablaPorEntrega; anioActual: string; abajo?: React.ReactNode }) {
-  const rotulo = (fecha: string) => {
-    const anio = fecha.slice(0, 4);
-    return anio === anioActual ? formatDiaMesAbrev(fecha) : `${formatDiaMesAbrev(fecha)} ${anio}`;
-  };
-
   return (
     <ContenedorTabla aria-label={`Tus ${envase(2)} por tamaño y fecha de entrega`} abajo={abajo}>
       <table className={TABLA}>
@@ -141,7 +136,7 @@ function TablaStock({ tabla, anioActual, abajo }: { tabla: TablaPorEntrega; anio
                 ) : (
                   <>
                     <span className="block">Entrega </span>
-                    <span className="block whitespace-nowrap">{rotulo(c.fecha)}</span>
+                    <span className="block whitespace-nowrap">{fechaDeTabla(c.fecha, anioActual)}</span>
                   </>
                 )}
               </th>

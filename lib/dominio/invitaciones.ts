@@ -237,7 +237,7 @@ export const MENSAJE_EMAIL_REGISTRADO = "Ese email ya tiene una cuenta.";
 
 /**
  * Traduce errores de Supabase Auth (invitar, reenviar, recuperar) a un
- * mensaje claro para Fran. Nunca devuelve el mensaje crudo en inglés.
+ * mensaje claro para el dueño. Nunca devuelve el mensaje crudo en inglés.
  */
 export function mensajeErrorAuth(error: ErrorAuthLike | null | undefined): string {
   const code = error?.code ?? "";

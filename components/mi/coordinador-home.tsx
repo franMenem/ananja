@@ -44,7 +44,7 @@ type CoordinadorHomeProps = {
 };
 
 /**
- * `/mi` de un coordinador (`0055_coordinador.sql`) — pedido de Fran: "en su
+ * `/mi` de un coordinador (`0055_coordinador.sql`) — pedido del dueño: "en su
  * app ve SOLO las revendedoras a su cargo: cuántas botellas le entregó a
  * cada una y cuánto le deben, en pesos al costo Ananja". Sin nada de
  * Plata, Producción, Gastos ni Ganancia — las acciones son "Entregar" (a
@@ -178,7 +178,7 @@ function EntregarSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Disponible por producto (0057, pedido de Fran: "sabiendo cuántas hay"
+  // Disponible por producto (0057, pedido del dueño: "sabiendo cuántas hay"
   // antes de entregar) — se pide una sola vez al abrir la hoja, para TODOS
   // los productos (no solo los que ya tienen cantidad cargada), así el
   // stepper nace con su tope puesto. `null` mientras carga: el stepper
@@ -225,7 +225,7 @@ function EntregarSheet({
     setSaving(true);
     const supabase = createClient();
 
-    // Reparto por lote (0055, decisión de Fran: si un pedido no entra en
+    // Reparto por lote (0055, decisión del dueño: si un pedido no entra en
     // un solo lote, se divide entre varios — reusa `repartirCantidadEntreLotes`,
     // `lib/lotes-split.ts`, la misma función que ya usa un admin). Solo se
     // pide el stock por lote de los productos con cantidad > 0 — nunca se

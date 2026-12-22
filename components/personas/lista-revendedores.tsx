@@ -18,13 +18,13 @@ import {
 } from "@/components/ui/tabla";
 import {
   estadoDeudaDeFila,
-  fechaDeTabla,
   sinAcentos,
   textoDeudaDeFila,
   totalesDeLista,
   type EstadoDeudaDeFila,
   type FilaRevendedora,
 } from "@/lib/dominio/personas";
+import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 
 /** Columnas que solo se ven con 48rem de contenedor o más. */

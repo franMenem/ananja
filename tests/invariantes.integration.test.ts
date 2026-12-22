@@ -330,7 +330,7 @@ describe.skipIf(!tieneCredenciales)(
       // Sin acceso a qué movimientos se guardaron con permitir_negativo desde
       // este test (el flag no se persiste por fila), se documenta como
       // invariante "en operación normal" — si aparece una fila negativa,
-      // confirmar con Fran si fue una devolución/entrega guardada
+      // confirmar con el dueño si fue una devolución/entrega guardada
       // deliberadamente en negativo antes de considerarlo una regresión.
       const negativos = (data ?? []).filter((r) => (r.en_poder ?? 0) < 0);
       if (negativos.length > 0) {

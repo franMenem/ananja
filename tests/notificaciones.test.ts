@@ -81,13 +81,13 @@ describe("fraseDeAviso", () => {
             monto_centavos: 500000,
             medio_pago: "efectivo",
             categoria: "Envases",
-            vendedor: "Fran",
+            vendedor: "Nico",
           },
         ],
       ]),
     );
 
-    expect(frase).toBe("Fran registró $ 5.000 en Envases, pagado en efectivo.");
+    expect(frase).toBe("Nico registró $ 5.000 en Envases, pagado en efectivo.");
   });
 
   it("gasto_nuevo sin vendedor ni categoría: cae a los genéricos", () => {

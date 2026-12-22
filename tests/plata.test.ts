@@ -23,16 +23,16 @@ import {
  * las tablas, ya filtrados por origen).
  */
 
-describe("Escenario 1 — Fran vende en efectivo en una feria y después deposita", () => {
-  const FRAN = "fran-id";
+describe("Escenario 1 — Nico vende en efectivo en una feria y después deposita", () => {
+  const NICO = "nico-id";
 
-  it("Fran vende $200.000 en efectivo en una feria → Fran tiene $200.000 en mano", () => {
+  it("Nico vende $200.000 en efectivo en una feria → Nico tiene $200.000 en mano", () => {
     const ventasCobros: MovimientoTenedor[] = [
-      { tenedor_id: FRAN, monto_centavos: 20000000 },
+      { tenedor_id: NICO, monto_centavos: 20000000 },
     ];
 
-    const [fran] = calcularPlataEnManos(
-      [{ id: FRAN, nombre: "Fran" }],
+    const [nico] = calcularPlataEnManos(
+      [{ id: NICO, nombre: "Nico" }],
       ventasCobros,
       [],
       [],
@@ -42,7 +42,7 @@ describe("Escenario 1 — Fran vende en efectivo en una feria y después deposit
       [],
     );
 
-    expect(fran.totalCentavos).toBe(20000000);
+    expect(nico.totalCentavos).toBe(20000000);
 
     const saldos = calcularSaldos(
       { banco: 0, mercado_pago: 0, efectivo: 0 },
@@ -52,19 +52,19 @@ describe("Escenario 1 — Fran vende en efectivo en una feria y después deposit
     );
     expect(
       saldos.find((s) => s.medio_pago === "efectivo")!.saldo_centavos,
-    ).toBe(fran.totalCentavos);
+    ).toBe(nico.totalCentavos);
   });
 
-  it("Fran deposita $150.000 a Mercado Pago → Cuenta Ananja +$150.000, Fran queda con $50.000 en mano", () => {
+  it("Nico deposita $150.000 a Mercado Pago → Cuenta Ananja +$150.000, Nico queda con $50.000 en mano", () => {
     const ventasCobros: MovimientoTenedor[] = [
-      { tenedor_id: FRAN, monto_centavos: 20000000 },
+      { tenedor_id: NICO, monto_centavos: 20000000 },
     ];
     const depositos: MovimientoTenedor[] = [
-      { tenedor_id: FRAN, monto_centavos: 15000000 },
+      { tenedor_id: NICO, monto_centavos: 15000000 },
     ];
 
-    const [fran] = calcularPlataEnManos(
-      [{ id: FRAN, nombre: "Fran" }],
+    const [nico] = calcularPlataEnManos(
+      [{ id: NICO, nombre: "Nico" }],
       ventasCobros,
       [],
       [],
@@ -73,7 +73,7 @@ describe("Escenario 1 — Fran vende en efectivo en una feria y después deposit
       [],
       depositos,
     );
-    expect(fran.totalCentavos).toBe(5000000);
+    expect(nico.totalCentavos).toBe(5000000);
 
     const saldos = calcularSaldos(
       { banco: 0, mercado_pago: 0, efectivo: 0 },
@@ -93,7 +93,7 @@ describe("Escenario 1 — Fran vende en efectivo en una feria y después deposit
     expect(cuenta.totalCentavos).toBe(15000000);
 
     // El total general (mano + cuenta) no cambió con el depósito.
-    expect(fran.totalCentavos + cuenta.totalCentavos).toBe(20000000);
+    expect(nico.totalCentavos + cuenta.totalCentavos).toBe(20000000);
   });
 });
 
@@ -221,7 +221,7 @@ describe("Escenario 3 — un cliente le paga directo a la cuenta por la venta de
     // Nadie la tiene en mano: v_plata_en_manos no debe reflejar nada de
     // este monto para ningún tenedor.
     const personas = calcularPlataEnManos(
-      [{ id: "laura-id", nombre: "Laura" }, { id: "fran-id", nombre: "Fran" }],
+      [{ id: "laura-id", nombre: "Laura" }, { id: "nico-id", nombre: "Nico" }],
       [],
       [], // rendicionesRecibidas: vacío, porque via != 'encargado'
       [],
@@ -261,33 +261,33 @@ describe("Escenario 3 — un cliente le paga directo a la cuenta por la venta de
 describe("contribucionTransferenciaEfectivo", () => {
   it("resta cuando 'efectivo' es el origen", () => {
     const t: TransferenciaEfectivo = {
-      vendedor_id: "fran-id",
+      vendedor_id: "nico-id",
       origen: "efectivo",
       destino: "mercado_pago",
       monto_centavos: 1500000,
     };
     expect(contribucionTransferenciaEfectivo(t)).toEqual({
-      tenedor_id: "fran-id",
+      tenedor_id: "nico-id",
       monto_centavos: -1500000,
     });
   });
 
   it("suma cuando 'efectivo' es el destino", () => {
     const t: TransferenciaEfectivo = {
-      vendedor_id: "fran-id",
+      vendedor_id: "nico-id",
       origen: "banco",
       destino: "efectivo",
       monto_centavos: 500000,
     };
     expect(contribucionTransferenciaEfectivo(t)).toEqual({
-      tenedor_id: "fran-id",
+      tenedor_id: "nico-id",
       monto_centavos: 500000,
     });
   });
 
   it("devuelve null si no toca 'efectivo' en absoluto (banco <-> mercado_pago)", () => {
     const t: TransferenciaEfectivo = {
-      vendedor_id: "fran-id",
+      vendedor_id: "nico-id",
       origen: "banco",
       destino: "mercado_pago",
       monto_centavos: 100000,
@@ -297,18 +297,18 @@ describe("contribucionTransferenciaEfectivo", () => {
 });
 
 describe("v_plata_en_manos — transferencias_caja atribuidas a quien las carga", () => {
-  const FRAN = "fran-id";
+  const NICO = "nico-id";
   const LAURA = "laura-id";
 
   it("repro del revisor: $70.000 en mano + $15.000 transferidos a mercado_pago — el invariante sigue valiendo", () => {
-    // Fran tiene $70.000 en mano (por ejemplo, de ventas propias) y
+    // Nico tiene $70.000 en mano (por ejemplo, de ventas propias) y
     // transfiere $15.000 de 'efectivo' a 'mercado_pago' (pantalla
     // /tareas/transferir, ya deployada, anterior a esta migración).
     const ventasCobros: MovimientoTenedor[] = [
-      { tenedor_id: FRAN, monto_centavos: 7000000 },
+      { tenedor_id: NICO, monto_centavos: 7000000 },
     ];
     const transferenciaSalida: TransferenciaEfectivo = {
-      vendedor_id: FRAN,
+      vendedor_id: NICO,
       origen: "efectivo",
       destino: "mercado_pago",
       monto_centavos: 1500000,
@@ -317,8 +317,8 @@ describe("v_plata_en_manos — transferencias_caja atribuidas a quien las carga"
       .map(contribucionTransferenciaEfectivo)
       .filter((c): c is MovimientoTenedor => c !== null);
 
-    const [fran] = calcularPlataEnManos(
-      [{ id: FRAN, nombre: "Fran" }],
+    const [nico] = calcularPlataEnManos(
+      [{ id: NICO, nombre: "Nico" }],
       ventasCobros,
       [],
       [],
@@ -328,8 +328,8 @@ describe("v_plata_en_manos — transferencias_caja atribuidas a quien las carga"
       [],
     );
     // $70.000 − $15.000 transferidos = $55.000 en mano.
-    expect(fran.transferenciasCentavos).toBe(-1500000);
-    expect(fran.totalCentavos).toBe(5500000);
+    expect(nico.transferenciasCentavos).toBe(-1500000);
+    expect(nico.totalCentavos).toBe(5500000);
 
     const saldos = calcularSaldos(
       { banco: 0, mercado_pago: 0, efectivo: 0 },
@@ -343,12 +343,12 @@ describe("v_plata_en_manos — transferencias_caja atribuidas a quien las carga"
       .saldo_centavos;
     // El invariante de la cabecera de 0037: efectivo === Σ en manos.
     expect(efectivo).toBe(5500000);
-    expect(efectivo).toBe(fran.totalCentavos);
+    expect(efectivo).toBe(nico.totalCentavos);
 
     // El total general (mano + Cuenta Ananja) es el mismo que sin la
     // transferencia — solo se movió de bolsillo, como antes de 0037.
     const cuenta = calcularCuentaAnanja(saldos);
-    expect(fran.totalCentavos + cuenta.totalCentavos).toBe(7000000);
+    expect(nico.totalCentavos + cuenta.totalCentavos).toBe(7000000);
   });
 
   it("una transferencia INTO efectivo (retirar plata real) suma a la mano de quien la cargó", () => {
@@ -397,7 +397,7 @@ describe("v_plata_en_manos — transferencias_caja atribuidas a quien las carga"
   it("una transferencia que no toca efectivo (banco <-> mercado_pago) no afecta a ningún tenedor", () => {
     const transferencias = [
       {
-        vendedor_id: FRAN,
+        vendedor_id: NICO,
         origen: "banco" as const,
         destino: "mercado_pago" as const,
         monto_centavos: 500000,
@@ -408,8 +408,8 @@ describe("v_plata_en_manos — transferencias_caja atribuidas a quien las carga"
 
     expect(transferencias).toEqual([]);
 
-    const [fran] = calcularPlataEnManos(
-      [{ id: FRAN, nombre: "Fran" }],
+    const [nico] = calcularPlataEnManos(
+      [{ id: NICO, nombre: "Nico" }],
       [],
       [],
       [],
@@ -418,7 +418,7 @@ describe("v_plata_en_manos — transferencias_caja atribuidas a quien las carga"
       transferencias,
       [],
     );
-    expect(fran.totalCentavos).toBe(0);
+    expect(nico.totalCentavos).toBe(0);
   });
 });
 
@@ -454,10 +454,10 @@ describe("calcularPlataEnManos — comportamiento con datos vacíos", () => {
 
   it("un gasto en efectivo resta de la mano de quien lo pagó", () => {
     const gastos: MovimientoTenedor[] = [
-      { tenedor_id: "fran-id", monto_centavos: 50000 },
+      { tenedor_id: "nico-id", monto_centavos: 50000 },
     ];
-    const [fran] = calcularPlataEnManos(
-      [{ id: "fran-id", nombre: "Fran" }],
+    const [nico] = calcularPlataEnManos(
+      [{ id: "nico-id", nombre: "Nico" }],
       [],
       [],
       gastos,
@@ -466,16 +466,16 @@ describe("calcularPlataEnManos — comportamiento con datos vacíos", () => {
       [],
       [],
     );
-    expect(fran.gastosCentavos).toBe(50000);
-    expect(fran.totalCentavos).toBe(-50000);
+    expect(nico.gastosCentavos).toBe(50000);
+    expect(nico.totalCentavos).toBe(-50000);
   });
 
   it("un ajuste negativo resta, uno positivo suma (con signo, igual que ajustes_caja)", () => {
     const ajustes: MovimientoTenedor[] = [
-      { tenedor_id: "fran-id", monto_centavos: -20000 },
+      { tenedor_id: "nico-id", monto_centavos: -20000 },
     ];
-    const [fran] = calcularPlataEnManos(
-      [{ id: "fran-id", nombre: "Fran" }],
+    const [nico] = calcularPlataEnManos(
+      [{ id: "nico-id", nombre: "Nico" }],
       [],
       [],
       [],
@@ -484,16 +484,16 @@ describe("calcularPlataEnManos — comportamiento con datos vacíos", () => {
       [],
       [],
     );
-    expect(fran.ajustesCentavos).toBe(-20000);
-    expect(fran.totalCentavos).toBe(-20000);
+    expect(nico.ajustesCentavos).toBe(-20000);
+    expect(nico.totalCentavos).toBe(-20000);
   });
 
   it("un pago de deuda en efectivo resta de la mano de quien lo pagó", () => {
     const pagosDeuda: MovimientoTenedor[] = [
-      { tenedor_id: "fran-id", monto_centavos: 100000 },
+      { tenedor_id: "nico-id", monto_centavos: 100000 },
     ];
-    const [fran] = calcularPlataEnManos(
-      [{ id: "fran-id", nombre: "Fran" }],
+    const [nico] = calcularPlataEnManos(
+      [{ id: "nico-id", nombre: "Nico" }],
       [],
       [],
       [],
@@ -502,17 +502,17 @@ describe("calcularPlataEnManos — comportamiento con datos vacíos", () => {
       [],
       [],
     );
-    expect(fran.pagosDeudaCentavos).toBe(100000);
-    expect(fran.totalCentavos).toBe(-100000);
+    expect(nico.pagosDeudaCentavos).toBe(100000);
+    expect(nico.totalCentavos).toBe(-100000);
   });
 
   it("movimientos de otro tenedor no se filtran a la persona equivocada", () => {
     const ventasCobros: MovimientoTenedor[] = [
-      { tenedor_id: "fran-id", monto_centavos: 10000 },
+      { tenedor_id: "nico-id", monto_centavos: 10000 },
       { tenedor_id: "laura-id", monto_centavos: 99999 },
     ];
-    const [fran] = calcularPlataEnManos(
-      [{ id: "fran-id", nombre: "Fran" }],
+    const [nico] = calcularPlataEnManos(
+      [{ id: "nico-id", nombre: "Nico" }],
       ventasCobros,
       [],
       [],
@@ -521,7 +521,7 @@ describe("calcularPlataEnManos — comportamiento con datos vacíos", () => {
       [],
       [],
     );
-    expect(fran.totalCentavos).toBe(10000);
+    expect(nico.totalCentavos).toBe(10000);
   });
 });
 
@@ -711,7 +711,7 @@ describe("calcularParteAnanjaFifo — la parte Ananja de cada rendición 'encarg
   });
 
   it("venta por debajo del costo Ananja (ratio > 1 para ESA venta): NO se clampea, Ananja igual recibe su costo completo", () => {
-    // Sin caso real hoy — pedido explícito de Fran: la regla es
+    // Sin caso real hoy — pedido explícito del dueño: la regla es
     // que Ananja recibe su costo, así que si el coordinador cobró MENOS
     // que el costo Ananja, la parte Ananja de una rendición puede superar
     // lo que esa rendición puntual trajo.

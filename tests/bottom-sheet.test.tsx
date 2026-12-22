@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BottomSheet } from "@/components/bottom-sheet";
@@ -49,6 +50,26 @@ afterEach(() => {
   contenedor = null;
   document.body.removeAttribute("style");
   document.body.innerHTML = "";
+});
+
+describe("BottomSheet: portal", () => {
+  it("la hoja es hija de body, no de quien la abre", () => {
+    render(hoja());
+    const dialogo = document.querySelector('[role="dialog"]')!;
+    expect(dialogo.parentElement).toBe(document.body);
+    expect(contenedor!.contains(dialogo)).toBe(false);
+  });
+
+  it("en el servidor una hoja abierta no dibuja nada y no tira error", () => {
+    expect(renderToStaticMarkup(hoja())).toBe("");
+  });
+
+  it("tocar adentro de la hoja sigue llegando a quien la contiene en React", () => {
+    const alTocar = vi.fn();
+    render(<div onClick={alTocar}>{hoja()}</div>);
+    act(() => $("a").click());
+    expect(alTocar).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("BottomSheet — Escape", () => {

@@ -36,7 +36,7 @@ describe("clasificarMovimiento", () => {
     expect(clasificarMovimiento({ ...base, tipo: "egreso", motivo: "ajuste" }, AUTO).tipo).toBe("salida");
   });
 
-  it("egreso manual viejo con motivo 'venta' sin comprobante: queda en Otras salidas (decisión de Fran 2026-12-21)", () => {
+  it("egreso manual viejo con motivo 'venta' sin comprobante: queda en Otras salidas (decisión del dueño 2026-12-21)", () => {
     expect(clasificarMovimiento({ ...base, tipo: "egreso", motivo: "venta" }, AUTO).tipo).toBe("salida");
   });
 
