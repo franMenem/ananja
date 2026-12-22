@@ -1,3 +1,4 @@
+import { LineaDestinoPago } from "@/components/pagos/linea-destino-pago";
 import { ListaRenglones, RenglonMovimiento, type EstadoAngosto } from "@/components/ui/renglon-movimiento";
 import { MEDIO_PAGO_LABELS } from "@/lib/dominio/caja";
 import { formatCentavos } from "@/lib/money";
@@ -55,6 +56,7 @@ export function HistorialPagos({ movimientos, limite, vacio }: HistorialPagosPro
             <p>
               <span className="font-semibold text-text">Estado:</span> {estadoTexto}
             </p>
+            <LineaDestinoPago texto={m.destinoTexto} rotulo="Se lo diste a:" />
             {m.estado === "rechazado" && m.motivoRechazo && <p>Motivo: {m.motivoRechazo}</p>}
           </RenglonMovimiento>
         );

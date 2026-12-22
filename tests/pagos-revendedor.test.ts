@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { NEGOCIO } from "@/lib/negocio";
+
 import {
   calcularDeudaConPendientes,
   comprobanteObligatorio,
@@ -8,7 +10,10 @@ import {
   historialPagos,
   mediosPermitidosPago,
   pagoRevendedorFila,
+  ponerTextoDestino,
+  textoDestinoPago,
   textoEstadoPago,
+  type MovimientoPago,
   type PagoHistorial,
   type PagoRevendedorFuente,
   type RendicionHistorial,
@@ -52,6 +57,7 @@ describe("historialPagos", () => {
     estado: "pendiente",
     motivoRechazo: null,
     rendicionId: null,
+    destinatarioId: null,
     ...p,
   });
   const rendicion = (r: Partial<RendicionHistorial> & { id: string }): RendicionHistorial => ({
@@ -59,6 +65,8 @@ describe("historialPagos", () => {
     medioPago: "efectivo",
     fecha: "2026-09-08",
     createdAt: "2026-09-08T10:00:00+00:00",
+    via: "directo_cuenta",
+    tenedorId: null,
     ...r,
   });
 
@@ -89,6 +97,135 @@ describe("historialPagos", () => {
     );
     expect(movimientos.map((m) => m.id)).toEqual(["tarde", "temprano", "r", "rechazado"]);
     expect(movimientos[3].motivoRechazo).toBe("No llegó");
+  });
+});
+
+describe("historialPagos: a dónde fue la plata", () => {
+  const pago = (p: Partial<PagoHistorial> & { id: string }): PagoHistorial => ({
+    montoCentavos: 100000,
+    medioPago: "mercado_pago",
+    fecha: "2026-09-10",
+    createdAt: "2026-09-10T10:00:00+00:00",
+    estado: "pendiente",
+    motivoRechazo: null,
+    rendicionId: null,
+    destinatarioId: null,
+    ...p,
+  });
+  const rendicion = (r: Partial<RendicionHistorial> & { id: string }): RendicionHistorial => ({
+    montoCentavos: 100000,
+    medioPago: "efectivo",
+    fecha: "2026-09-10",
+    createdAt: "2026-09-10T10:00:00+00:00",
+    via: "encargado",
+    tenedorId: null,
+    ...r,
+  });
+  const destinoDe = (m: MovimientoPago[], id: string) => m.find((x) => x.id === id)!.destino;
+
+  it("pago pendiente: va a quien se lo informó (persona o cuenta)", () => {
+    const m = historialPagos(
+      [pago({ id: "a", destinatarioId: "enc1" }), pago({ id: "b", destinatarioId: null })],
+      [],
+    );
+    expect(destinoDe(m, "a")).toEqual({ tipo: "persona", personaId: "enc1" });
+    expect(destinoDe(m, "b")).toEqual({ tipo: "cuenta" });
+  });
+
+  it("pago rechazado: también mira el destinatario del pago", () => {
+    const m = historialPagos([pago({ id: "r", estado: "rechazado", destinatarioId: "enc1" })], []);
+    expect(destinoDe(m, "r")).toEqual({ tipo: "persona", personaId: "enc1" });
+  });
+
+  it("confirmado con rendición directo_cuenta: cuenta, aunque el pago nombrara a una persona", () => {
+    const m = historialPagos(
+      [pago({ id: "p", estado: "confirmado", rendicionId: "r1", destinatarioId: "enc1" })],
+      [rendicion({ id: "r1", via: "directo_cuenta" })],
+    );
+    expect(destinoDe(m, "p")).toEqual({ tipo: "cuenta" });
+  });
+
+  it("la rendición manda: el tenedor puede ser otro que el destinatario del pago", () => {
+    const m = historialPagos(
+      [pago({ id: "p", estado: "confirmado", rendicionId: "r1", destinatarioId: "enc1" })],
+      [rendicion({ id: "r1", via: "encargado", tenedorId: "enc2" })],
+    );
+    expect(destinoDe(m, "p")).toEqual({ tipo: "persona", personaId: "enc2" });
+  });
+
+  it("rendición cargada por un admin: por via y tenedor", () => {
+    const m = historialPagos(
+      [],
+      [
+        rendicion({ id: "x", via: "encargado", tenedorId: "enc1" }),
+        rendicion({ id: "y", via: "cliente_directo" }),
+        rendicion({ id: "z", via: "directo_cuenta" }),
+      ],
+    );
+    expect(destinoDe(m, "x")).toEqual({ tipo: "persona", personaId: "enc1" });
+    expect(destinoDe(m, "y")).toEqual({ tipo: "cuenta" });
+    expect(destinoDe(m, "z")).toEqual({ tipo: "cuenta" });
+  });
+
+  it("confirmado sin rendición localizable (sin id o eliminada): vuelve al destinatario del pago", () => {
+    const m = historialPagos(
+      [
+        pago({ id: "sin", estado: "confirmado", rendicionId: null, destinatarioId: "enc1" }),
+        pago({ id: "borrada", estado: "confirmado", rendicionId: "ya-no-esta", destinatarioId: null }),
+      ],
+      [],
+    );
+    expect(destinoDe(m, "sin")).toEqual({ tipo: "persona", personaId: "enc1" });
+    expect(destinoDe(m, "borrada")).toEqual({ tipo: "cuenta" });
+  });
+
+  it("encargado sin tenedor: desconocido", () => {
+    const m = historialPagos([], [rendicion({ id: "x", via: "encargado", tenedorId: null })]);
+    expect(destinoDe(m, "x")).toEqual({ tipo: "desconocido" });
+  });
+});
+
+describe("textoDestinoPago", () => {
+  const nombres = new Map([["enc1", "Marcela"]]);
+  it("cuenta: el destino de la cuenta del negocio", () => {
+    expect(textoDestinoPago({ tipo: "cuenta" }, { nombrePorId: nombres, contexto: "revendedora" })).toBe(
+      `Cuenta de ${NEGOCIO.nombre}`,
+    );
+  });
+  it("persona con nombre: el nombre", () => {
+    expect(
+      textoDestinoPago({ tipo: "persona", personaId: "enc1" }, { nombrePorId: nombres, contexto: "revendedora" }),
+    ).toBe("Marcela");
+  });
+  it("persona sin nombre: 'Un encargado de <negocio>' para la revendedora, 'Un encargado' para admin", () => {
+    const d = { tipo: "persona", personaId: "otro" } as const;
+    expect(textoDestinoPago(d, { nombrePorId: nombres, contexto: "revendedora" })).toBe(
+      `Un encargado de ${NEGOCIO.nombre}`,
+    );
+    expect(textoDestinoPago(d, { nombrePorId: nombres, contexto: "admin" })).toBe("Un encargado");
+  });
+  it("desconocido: null (no se muestra la línea)", () => {
+    expect(textoDestinoPago({ tipo: "desconocido" }, { nombrePorId: nombres, contexto: "admin" })).toBeNull();
+  });
+  it("ponerTextoDestino completa destinoTexto de cada movimiento", () => {
+    const m = historialPagos(
+      [
+        {
+          id: "p",
+          montoCentavos: 1,
+          medioPago: "banco",
+          fecha: "2026-09-10",
+          createdAt: "2026-09-10T10:00:00+00:00",
+          estado: "pendiente",
+          motivoRechazo: null,
+          rendicionId: null,
+          destinatarioId: "enc1",
+        },
+      ],
+      [],
+    );
+    expect(m[0].destinoTexto).toBeNull();
+    expect(ponerTextoDestino(m, { nombrePorId: nombres, contexto: "admin" })[0].destinoTexto).toBe("Marcela");
   });
 });
 

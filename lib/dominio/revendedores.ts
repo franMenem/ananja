@@ -1,4 +1,5 @@
-import { pagoEstado, type PagoHistorial } from "@/lib/dominio/pagos-revendedor";
+import { pagoEstado, type PagoHistorial, type RendicionHistorial } from "@/lib/dominio/pagos-revendedor";
+import { parsearViaRendicion } from "@/lib/dominio/plata";
 import type { VentaFifo } from "@/lib/dominio/revendedor-stock";
 import type { Tables } from "@/lib/types";
 
@@ -31,5 +32,27 @@ export function pagoComoHistorial(p: PagoRevendedor): PagoHistorial {
     estado: pagoEstado(p.estado),
     motivoRechazo: p.motivo_rechazo,
     rendicionId: p.rendicion_id,
+    destinatarioId: p.destinatario_id,
+  };
+}
+
+/** `rendiciones` → forma de `lib/dominio/pagos-revendedor.ts` (con a dónde fue la plata). */
+export function rendicionComoHistorial(r: {
+  id: string;
+  monto_centavos: number;
+  medio_pago: PagoHistorial["medioPago"];
+  fecha: string;
+  created_at: string;
+  via: string;
+  tenedor_id: string | null;
+}): RendicionHistorial {
+  return {
+    id: r.id,
+    montoCentavos: r.monto_centavos,
+    medioPago: r.medio_pago,
+    fecha: r.fecha,
+    createdAt: r.created_at,
+    via: parsearViaRendicion(r.via),
+    tenedorId: r.tenedor_id,
   };
 }

@@ -36,11 +36,11 @@ import {
 } from "@/lib/dominio/movimientos-revendedor";
 import { opcionEliminarRendicion, type OpcionEliminarRendicion } from "@/lib/dominio/eliminar-movimientos";
 import { parsearViaRendicion } from "@/lib/dominio/plata";
-import { calcularDeudaConPendientes, historialPagos } from "@/lib/dominio/pagos-revendedor";
+import { calcularDeudaConPendientes, historialPagos, ponerTextoDestino } from "@/lib/dominio/pagos-revendedor";
 import { armarLineaDeTiempo, botellasVendidasEnMes, textoBotellas } from "@/lib/dominio/personas";
 import { hoyISO } from "@/lib/fechas";
 import { obtenerVersionVigente } from "@/lib/precios";
-import { pagoComoHistorial } from "@/lib/dominio/revendedores";
+import { pagoComoHistorial, rendicionComoHistorial } from "@/lib/dominio/revendedores";
 import {
   listarPagosRevendedor,
   listarPreciosRevendedor,
@@ -360,16 +360,19 @@ export default async function RevendedorDetallePage({
     deuda ?? 0,
     historial.map((p) => ({ montoCentavos: p.montoCentavos, estado: p.estado })),
   );
-  const movimientosPago = historialPagos(
-    historial,
-    (rendiciones ?? []).map((r) => ({
-      id: r.id,
-      montoCentavos: r.monto_centavos,
-      medioPago: r.medio_pago,
-      fecha: r.fecha,
-      createdAt: r.created_at,
-    })),
-  );
+  const movimientosPagoSinTexto = historialPagos(historial, (rendiciones ?? []).map(rendicionComoHistorial));
+  // "Se lo pagó a: …" — nombre real por id (incluso de quien está dado de
+  // baja: `coordinadores` solo trae activos, por eso no se usa).
+  const idsDestino = [
+    ...new Set(
+      movimientosPagoSinTexto.flatMap((m) => (m.destino.tipo === "persona" ? [m.destino.personaId] : [])),
+    ),
+  ];
+  const { data: destinatarios } = await listarVendedoresPorIds(supabase, idsDestino);
+  const movimientosPago = ponerTextoDestino(movimientosPagoSinTexto, {
+    nombrePorId: new Map((destinatarios ?? []).map((d) => [d.id, d.nombre])),
+    contexto: "admin",
+  });
 
   // Entregas + devoluciones y ventas (agrupadas por `grupo_id`), fusionadas
   // en el hilo único de "Movimientos". Se pasa el hilo COMPLETO (sin el

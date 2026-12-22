@@ -17,9 +17,10 @@ import {
   historialPagos,
   pagoEstado,
   pagoRechazadoParaAvisar,
+  ponerTextoDestino,
 } from "@/lib/dominio/pagos-revendedor";
 import { stockPorEntrega } from "@/lib/dominio/revendedor-stock";
-import { pagoComoHistorial, ventasComoFifo } from "@/lib/dominio/revendedores";
+import { pagoComoHistorial, rendicionComoHistorial, ventasComoFifo } from "@/lib/dominio/revendedores";
 import {
   listarEntregaItemsFifo,
   listarPagosRevendedor,
@@ -153,15 +154,11 @@ export default async function MiPage() {
     deuda ?? 0,
     pagos.map((p) => ({ montoCentavos: p.monto_centavos, estado: pagoComoHistorial(p).estado })),
   );
-  const movimientos = historialPagos(
-    pagos.map(pagoComoHistorial),
-    rendiciones.map((r) => ({
-      id: r.id,
-      montoCentavos: r.monto_centavos,
-      medioPago: r.medio_pago,
-      fecha: r.fecha,
-      createdAt: r.created_at,
-    })),
+  // A quién se lo dio: la revendedora solo conoce a su encargado actual
+  // (RLS); cualquier otro destinatario figura como "Un encargado de Ananja".
+  const movimientos = ponerTextoDestino(
+    historialPagos(pagos.map(pagoComoHistorial), rendiciones.map(rendicionComoHistorial)),
+    { nombrePorId: new Map(encargado ? [[encargado.id, encargado.nombre]] : []), contexto: "revendedora" },
   );
 
   // `v_productos_publicos` reporta columnas nullable (toda vista lo hace en

@@ -6,6 +6,7 @@
  */
 
 import { diasEntre, fechaArgentinaDeTimestamp } from "@/lib/fechas";
+import type { ViaRendicion } from "@/lib/dominio/plata";
 import { NEGOCIO } from "@/lib/negocio";
 import type { Enums } from "@/lib/types";
 
@@ -68,6 +69,8 @@ export interface PagoHistorial {
   estado: EstadoPago;
   motivoRechazo: string | null;
   rendicionId: string | null;
+  /** A quién se lo informó (`pagos_revendedor.destinatario_id`): `null` = directo a la Cuenta. */
+  destinatarioId: string | null;
 }
 
 export interface RendicionHistorial {
@@ -76,7 +79,21 @@ export interface RendicionHistorial {
   medioPago: MedioPago;
   fecha: string;
   createdAt: string;
+  /** Cómo llegó la plata (`rendiciones.via`). */
+  via: ViaRendicion;
+  /** Quién la tiene en mano (`rendiciones.tenedor_id`), cuando `via = 'encargado'`. */
+  tenedorId: string | null;
 }
+
+/**
+ * A dónde fue la plata de un pago: la Cuenta de Ananja, una persona (por id;
+ * el nombre lo resuelve quien arma la pantalla) o `desconocido` (rendición
+ * "vía encargado" sin tenedor: no se sabe a quién, y no se inventa).
+ */
+export type DestinoPago =
+  | { tipo: "cuenta" }
+  | { tipo: "persona"; personaId: string }
+  | { tipo: "desconocido" };
 
 export interface MovimientoPago {
   id: string;
@@ -91,6 +108,56 @@ export interface MovimientoPago {
    * para una cargada por un admin, la que se creó al confirmar para un pago
    * informado. `null` si está pendiente o rechazado. Es lo que se elimina. */
   rendicionId: string | null;
+  /**
+   * A dónde fue la plata. Dos fuentes: el pago (`destinatario_id`) y la
+   * rendición (`via` + `tenedor_id`). La RENDICIÓN MANDA sobre el pago, porque
+   * es donde quedó la plata de verdad; el pago solo decide mientras no hay
+   * rendición (pendiente, rechazado, o sin rendición localizable).
+   */
+  destino: DestinoPago;
+  /** Texto ya armado de `destino` ({@link textoDestinoPago}); lo llena la
+   * página con {@link ponerTextoDestino}. `null` = no se muestra la línea. */
+  destinoTexto: string | null;
+}
+
+/** Destino que dice una rendición (la plata ya registrada). */
+function destinoDeRendicion(r: RendicionHistorial): DestinoPago {
+  if (r.via !== "encargado") return { tipo: "cuenta" };
+  return r.tenedorId ? { tipo: "persona", personaId: r.tenedorId } : { tipo: "desconocido" };
+}
+
+/** Destino que dice un pago informado (sin rendición que lo corrija). */
+function destinoDePago(p: PagoHistorial): DestinoPago {
+  return p.destinatarioId === null
+    ? { tipo: "cuenta" }
+    : { tipo: "persona", personaId: p.destinatarioId };
+}
+
+/** Texto de una línea "Se lo diste a: …" / "Se lo pagó a: …"; `null` = no mostrar. */
+export function textoDestinoPago(
+  destino: DestinoPago,
+  {
+    nombrePorId,
+    contexto,
+  }: {
+    nombrePorId: ReadonlyMap<string, string>;
+    /** "revendedora": `/mi` (solo conoce a su encargado actual); "admin": la ficha. */
+    contexto: "revendedora" | "admin";
+  },
+): string | null {
+  if (destino.tipo === "cuenta") return DESTINO_CUENTA;
+  if (destino.tipo === "desconocido") return null;
+  const nombre = nombrePorId.get(destino.personaId);
+  if (nombre) return nombre;
+  return contexto === "revendedora" ? `Un encargado de ${NEGOCIO.nombre}` : "Un encargado";
+}
+
+/** Completa `destinoTexto` de cada movimiento (lo único que la UI muestra). */
+export function ponerTextoDestino(
+  movimientos: MovimientoPago[],
+  opciones: Parameters<typeof textoDestinoPago>[1],
+): MovimientoPago[] {
+  return movimientos.map((m) => ({ ...m, destinoTexto: textoDestinoPago(m.destino, opciones) }));
 }
 
 /**
@@ -106,6 +173,7 @@ export function historialPagos(
   const rendicionesDePagos = new Set(
     pagos.map((p) => p.rendicionId).filter((id): id is string => id !== null),
   );
+  const rendicionPorId = new Map(rendiciones.map((r) => [r.id, r]));
 
   const movimientos: (MovimientoPago & { createdAt: string })[] = [
     ...pagos.map((p) => ({
@@ -118,6 +186,8 @@ export function historialPagos(
       estado: p.estado,
       motivoRechazo: p.motivoRechazo,
       rendicionId: p.estado === "confirmado" ? p.rendicionId : null,
+      destino: destinoPagoInformado(p, rendicionPorId),
+      destinoTexto: null,
     })),
     ...rendiciones
       .filter((r) => !rendicionesDePagos.has(r.id))
@@ -131,6 +201,8 @@ export function historialPagos(
         estado: "confirmado" as const,
         motivoRechazo: null,
         rendicionId: r.id,
+        destino: destinoDeRendicion(r),
+        destinoTexto: null,
       })),
   ];
 
@@ -149,7 +221,20 @@ export function historialPagos(
     estado: m.estado,
     motivoRechazo: m.motivoRechazo,
     rendicionId: m.rendicionId,
+    destino: m.destino,
+    destinoTexto: m.destinoTexto,
   }));
+}
+
+/** Pago confirmado con su rendición a mano: manda la rendición. Si no (pendiente,
+ * rechazado, o rendición no localizable): el destinatario que informó. */
+function destinoPagoInformado(
+  p: PagoHistorial,
+  rendicionPorId: ReadonlyMap<string, RendicionHistorial>,
+): DestinoPago {
+  const rendicion =
+    p.estado === "confirmado" && p.rendicionId ? rendicionPorId.get(p.rendicionId) : undefined;
+  return rendicion ? destinoDeRendicion(rendicion) : destinoDePago(p);
 }
 
 export interface EncargadoPago {

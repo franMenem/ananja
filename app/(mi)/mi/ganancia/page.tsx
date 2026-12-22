@@ -1,9 +1,10 @@
 import { MiGananciaVista } from "@/components/mi/ganancia-vista";
 import { obtenerDeudaVendedor } from "@/lib/data/revendedores";
-import { calcularDeudaConPendientes, historialPagos } from "@/lib/dominio/pagos-revendedor";
-import { pagoComoHistorial } from "@/lib/dominio/revendedores";
+import { calcularDeudaConPendientes, historialPagos, ponerTextoDestino } from "@/lib/dominio/pagos-revendedor";
+import { pagoComoHistorial, rendicionComoHistorial } from "@/lib/dominio/revendedores";
 import {
   listarPagosRevendedor,
+  obtenerMiEncargado,
   listarRendicionesRevendedor,
   listarVentasRevendedor,
 } from "@/lib/revendedores";
@@ -27,11 +28,12 @@ export default async function MiGananciaPage() {
   // debería ser `null` acá, pero se cubre igual (todo en 0) en vez de
   // asumirlo con `!`.
   const vacio = Promise.resolve({ data: [], error: null });
-  const [{ data: ventas }, { data: pagos }, { data: rendiciones }, deuda] = await Promise.all([
+  const [{ data: ventas }, { data: pagos }, { data: rendiciones }, deuda, encargado] = await Promise.all([
     revendedor ? listarVentasRevendedor(supabase, revendedor.id) : vacio,
     revendedor ? listarPagosRevendedor(supabase, revendedor.id) : vacio,
     revendedor ? listarRendicionesRevendedor(supabase, revendedor.id) : vacio,
     revendedor ? obtenerDeudaVendedor(supabase, revendedor.id) : Promise.resolve(null),
+    revendedor ? obtenerMiEncargado(supabase) : Promise.resolve(null),
   ]);
 
   const historial = pagos.map(pagoComoHistorial);
@@ -39,15 +41,11 @@ export default async function MiGananciaPage() {
     deuda ?? 0,
     historial.map((p) => ({ montoCentavos: p.montoCentavos, estado: p.estado })),
   );
-  const movimientos = historialPagos(
-    historial,
-    rendiciones.map((r) => ({
-      id: r.id,
-      montoCentavos: r.monto_centavos,
-      medioPago: r.medio_pago,
-      fecha: r.fecha,
-      createdAt: r.created_at,
-    })),
+  // A quién se lo dio: solo se conoce al encargado actual (RLS); cualquier
+  // otro destinatario figura como "Un encargado de Ananja".
+  const movimientos = ponerTextoDestino(
+    historialPagos(historial, rendiciones.map(rendicionComoHistorial)),
+    { nombrePorId: new Map(encargado ? [[encargado.id, encargado.nombre]] : []), contexto: "revendedora" },
   );
 
   return (

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 import { EliminarMovimientoAccion } from "@/components/caja/eliminar-movimiento-accion";
+import { LineaDestinoPago } from "@/components/pagos/linea-destino-pago";
 import { EliminarVentaButton } from "@/components/mi/eliminar-venta-button";
 import { CargarPrecioVenta } from "@/components/revendedores/cargar-precio-venta";
 import { LoteLink } from "@/components/revendedores/ficha/lote-link";
@@ -109,7 +110,7 @@ function datosPago(pago: MovimientoPago): DatosRenglon {
   };
 }
 
-function LineaPago({
+export function LineaPago({
   pago,
   eliminar,
 }: {
@@ -123,6 +124,7 @@ function LineaPago({
       <p>
         <span className="font-semibold text-text">Estado:</span> {datos.estadoAncho?.texto}
       </p>
+      <LineaDestinoPago texto={pago.destinoTexto} rotulo="Se lo pagó a:" />
       {pago.estado === "rechazado" && pago.motivoRechazo && <p>Motivo: {pago.motivoRechazo}</p>}
       {pago.origen === "pago" && (
         <Link
