@@ -38,6 +38,10 @@ export interface OpcionesTareas {
   miVendedorId: string | null;
   /** Fecha de hoy en Argentina (`hoyISO()`). */
   hoy: string;
+  /** Lectura de `v_stock_actual` (`select *`, por presentación) que ya lanzó
+   * quien llama (Inicio): se usa en vez de consultar de nuevo. Tiene que ser
+   * una promesa, no el builder de Supabase (vuelve a pedir en cada `then`). */
+  stockActual?: Promise<{ data: Tables<"v_stock_actual">[] | null; error: unknown }>;
 }
 
 /** Todo lo que se leyó para armar las tareas — Inicio reusa estas filas en
@@ -48,6 +52,8 @@ export interface FuentesTareas {
   deudaVendedor: Tables<"v_deuda_vendedor">[];
   stock: Tables<"v_stock_actual">[];
   deudaCliente: Tables<"v_deuda_cliente">[];
+  /** `v_stock_insumos` completo (con envases). */
+  insumos: Tables<"v_stock_insumos">[];
 }
 
 /**
@@ -130,7 +136,8 @@ export async function cargarFuentesTareas(supabase: Supa, opciones: OpcionesTare
         .range(desde, hasta),
     ),
     supabase.from("vendedores").select("id, activo, rol"),
-    supabase.from("v_stock_actual").select("*").order("presentacion_ml", { ascending: true }),
+    opciones.stockActual ??
+      supabase.from("v_stock_actual").select("*").order("presentacion_ml", { ascending: true }),
     listarStockInsumos(supabase),
     supabase.from("v_deuda_cliente").select("*"),
     listarPagosPorConfirmar(supabase),
@@ -298,6 +305,7 @@ export async function cargarFuentesTareas(supabase: Supa, opciones: OpcionesTare
     deudaVendedor,
     stock,
     deudaCliente: deudaClienteRes.data ?? [],
+    insumos: insumosRes.data ?? [],
   };
 }
 

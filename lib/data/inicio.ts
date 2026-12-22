@@ -17,14 +17,18 @@ import {
 import { cargarFuentesTareas, completarComprobantes, type FuentesTareas } from "@/lib/data/tareas";
 import { DESTINO_EFECTIVO_DEFAULT } from "@/lib/dominio/transferencias";
 import {
+  aceiteDeInicio,
+  cuantoQueda,
   inicioMesAnterior,
+  insumosPorAcabarse,
   periodoDeMes,
   periodoMesAnterior,
   resumirPlataEnManos,
-  saludoSegunHora,
-  totalBotellasDeposito,
   totalLeDeben,
   variacionPorcentual,
+  type AceiteInicio,
+  type CuantoQueda,
+  type InsumoPorAcabarse,
 } from "@/lib/dominio/inicio";
 import {
   filtrarGastosOperativos,
@@ -33,20 +37,24 @@ import {
 } from "@/lib/dominio/margen";
 import { calcularTareas, contarTareasPendientes, type Tarea } from "@/lib/dominio/tareas";
 import { NOMBRES_MES, hoyISO, partesFechaHoraArgentina } from "@/lib/fechas";
-import { formatPresentacion } from "@/lib/negocio";
 import { sesionActual } from "@/lib/sesion-actual";
 import type { Database } from "@/lib/types";
 
-/** Todo lo que muestra Hoy — datos planos (sin funciones ni `Map`), listos
- * para pasar del Server Component a la vista. Rediseño fase 3 (2026-10):
- * "Para hacer" (las 3 tareas más urgentes) y "Cómo estamos" (plata en la
- * cuenta, te deben, botellas en el depósito) más la ganancia del mes. Cada
- * cifra sale de la misma función que la pantalla de origen (`/plata`,
- * `/stock`, `/ganancia`). */
+/** Todo lo que muestra Inicio — datos planos (sin funciones ni `Map`), listos
+ * para pasar del Server Component a la vista: cuánto queda, qué está por
+ * acabarse, qué hay que hacer y la plata. Cada cifra sale de la misma función
+ * que la pantalla de origen (`/stock`, `/plata`, `/ganancia`). En todos los
+ * campos, `null` = no se pudo leer (nunca se muestra como 0). */
 export interface InicioDatos {
-  saludo: string;
   fechaLarga: string;
-  nombre: string | null;
+  /** "diciembre": el mes de la ganancia. */
+  nombreMes: string;
+  /** "Cuánto queda" (`v_stock_actual` + `v_stock_revendedor`). No depende de
+   * las tareas. */
+  stock: CuantoQueda | null;
+  /** Insumos bajo su mínimo, sin envases. */
+  insumosBajos: InsumoPorAcabarse[] | null;
+  aceite: AceiteInicio | null;
   /** Las 3 más urgentes (mismo cálculo que `/tareas`). */
   tareasTop: Tarea[];
   /** Mismo número que el badge y que "N pendientes" de `/tareas`: el total
@@ -58,17 +66,11 @@ export interface InicioDatos {
   errorTareas: boolean;
   medioDeposito: MedioPago;
   /** `v_cuenta_ananja.total_centavos` — la cifra de `/plata`. */
-  cuentaTotalCentavos: number;
+  cuentaTotalCentavos: number | null;
   /** Plata en manos de personas, con el criterio de `/plata`. */
-  enManos: { totalCentavos: number; cantidad: number };
+  enManosCentavos: number | null;
   /** "Le deben a Ananja" (revendedoras + clientes) — la cifra de `/plata`. */
-  leDebenCentavos: number;
-  /** Σ `v_stock_actual.stock` — lo que muestra `/stock`. */
-  botellasDeposito: number;
-  /** Solo las presentaciones bajo su mínimo (`v_stock_actual.bajo_umbral`,
-   * ya cargado por `cargarFuentesTareas` — Hoy no vuelve a consultar
-   * stock). `[]` si no hay ninguna. */
-  stockBajo: { productoId: string; presentacion: string; stock: number }[];
+  leDebenCentavos: number | null;
 }
 
 /** "Ganancia de Ananja" de este mes — la de `/ganancia` › "Este mes". Sale
@@ -90,79 +92,100 @@ function formatFechaLarga(fecha: Date): string {
     day: "numeric",
     month: "long",
   }).format(fecha);
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
+  return texto.charAt(0).toUpperCase() + texto.slice(1).replace(",", "");
 }
 
 /**
  * Loader único de Inicio: un solo `getUser`, las fuentes de Tareas (que ya
- * traen plata en manos y stock — Inicio las reusa en vez de repetir
- * consultas) y en paralelo lo propio de Inicio: Cuenta Ananja y el destino
- * del efectivo (lo usa el "Pasar a la cuenta" inline de "Lo más
- * urgente").
+ * traen plata en manos, deudas e insumos — Inicio las reusa en vez de repetir
+ * consultas) y en paralelo lo propio de Inicio: Cuenta Ananja, el destino del
+ * efectivo ("Pasar a la cuenta"), lo que tienen las revendedoras, las recetas
+ * y el tanque de aceite.
+ *
+ * `v_stock_actual` se consulta una sola vez, acá, y se le pasa a las fuentes
+ * de Tareas: así el stock se ve igual aunque fallen las tareas.
  *
  * NO incluye la ganancia del mes: depende de `v_margen_ventas` (la lectura
  * más lenta) y se pide aparte con {@link cargarGananciaInicio}, para que el
  * resto de Inicio no espere.
- *
- * Si fallan las fuentes de Tareas, Inicio no se cae: los bloques que
- * dependen de ellas quedan vacíos y se avisa con `errorTareas`.
  */
 export async function cargarInicio(supabase: SupabaseClient<Database>): Promise<InicioDatos> {
   const ahora = new Date();
   const hoy = hoyISO();
-  const { hora } = partesFechaHoraArgentina(ahora);
+  const { mes } = partesFechaHoraArgentina(ahora);
 
   const { vendedor: yo } = await sesionActual();
   const miVendedorId = yo?.id ?? null;
 
-  const [fuentes, cuentaRes, destinoEfectivo] =
-    await Promise.all([
-      cargarFuentesTareas(supabase, { miVendedorId, hoy }).catch(
-        (error: unknown): FuentesTareas | null => {
-          console.error("cargarInicio: tareas", error);
-          return null;
-        },
-      ),
-      supabase.from("v_cuenta_ananja").select("*").maybeSingle(),
-      obtenerDestinoEfectivo(supabase),
-    ]);
+  // `Promise.resolve`: el builder de Supabase vuelve a pedir en cada `then`.
+  const stockActual = Promise.resolve(
+    supabase.from("v_stock_actual").select("*").order("presentacion_ml", { ascending: true }),
+  );
 
+  const [fuentes, stockRes, enManosRes, recetasRes, tanqueRes, cuentaRes, destinoEfectivo] = await Promise.all([
+    cargarFuentesTareas(supabase, { miVendedorId, hoy, stockActual }).catch(
+      (error: unknown): FuentesTareas | null => {
+        console.error("cargarInicio: tareas", error);
+        return null;
+      },
+    ),
+    stockActual,
+    supabase.from("v_stock_revendedor").select("producto_id, en_poder"),
+    supabase.from("recetas").select("producto_id, insumo_id, cantidad, insumos(tipo)"),
+    supabase.from("v_tanque_aceite").select("*"),
+    supabase.from("v_cuenta_ananja").select("*").maybeSingle(),
+    obtenerDestinoEfectivo(supabase),
+  ]);
+
+  if (stockRes.error) console.error("cargarInicio: stock", stockRes.error);
+  if (enManosRes.error) console.error("cargarInicio: revendedoras", enManosRes.error);
+  if (recetasRes.error) console.error("cargarInicio: recetas", recetasRes.error);
+  if (tanqueRes.error) console.error("cargarInicio: tanque", tanqueRes.error);
   if (cuentaRes.error) console.error("cargarInicio: cuenta", cuentaRes.error);
 
   // "Te deben": las mismas vistas (`v_deuda_vendedor` / `v_deuda_cliente`,
   // `select *` sin filtros) que ya leyó `cargarFuentesTareas` — se reusan.
   // Solo si las fuentes fallaron se leen acá, para que esa cifra siga
   // saliendo igual que en `/plata`.
-  const [deudaVendedor, deudaCliente] = fuentes
-    ? [fuentes.deudaVendedor, fuentes.deudaCliente]
-    : await Promise.all([listarDeudaVendedor(supabase), listarDeudaClienteMontos(supabase)]).then(
-        ([deudaVendedorRes, deudaClienteRes]) => [deudaVendedorRes.data, deudaClienteRes.data] as const,
-      );
+  let leDebenCentavos: number | null;
+  if (fuentes) {
+    leDebenCentavos = totalLeDeben(fuentes.deudaVendedor, fuentes.deudaCliente);
+  } else {
+    const [vendedor, cliente] = await Promise.all([
+      listarDeudaVendedor(supabase),
+      listarDeudaClienteMontos(supabase),
+    ]);
+    leDebenCentavos = vendedor.error || cliente.error ? null : totalLeDeben(vendedor.data, cliente.data);
+  }
 
   // ── Tareas ──
   const tareas = fuentes ? calcularTareas(fuentes.input) : [];
   const tareasTop = await completarComprobantes(supabase, tareas.slice(0, 3));
 
   return {
-    saludo: saludoSegunHora(hora),
     fechaLarga: formatFechaLarga(ahora),
-    nombre: yo?.nombre ?? null,
+    nombreMes: NOMBRES_MES[mes].toLowerCase(),
+    stock: stockRes.error
+      ? null
+      : cuantoQueda(stockRes.data ?? [], enManosRes.error ? null : (enManosRes.data ?? [])),
+    insumosBajos: fuentes ? insumosPorAcabarse(fuentes.insumos) : null,
+    aceite:
+      fuentes && !recetasRes.error && !tanqueRes.error
+        ? aceiteDeInicio({
+            tanque: tanqueRes.data ?? [],
+            insumos: fuentes.insumos,
+            productos: fuentes.stock,
+            recetas: recetasRes.data ?? [],
+          })
+        : null,
     tareasTop,
     totalTareasBadge: contarTareasPendientes(tareas),
     totalTareas: tareas.length,
     errorTareas: fuentes === null,
     medioDeposito: destinoEfectivo ?? DESTINO_EFECTIVO_DEFAULT,
-    cuentaTotalCentavos: cuentaRes.data?.total_centavos ?? 0,
-    enManos: resumirPlataEnManos(fuentes?.plataEnManos ?? []),
-    leDebenCentavos: totalLeDeben(deudaVendedor, deudaCliente),
-    botellasDeposito: totalBotellasDeposito(fuentes?.stock ?? []),
-    stockBajo: (fuentes?.stock ?? [])
-      .filter((s) => s.producto_id && s.bajo_umbral)
-      .map((s) => ({
-        productoId: s.producto_id as string,
-        presentacion: formatPresentacion(s.presentacion_ml),
-        stock: s.stock ?? 0,
-      })),
+    cuentaTotalCentavos: cuentaRes.error ? null : (cuentaRes.data?.total_centavos ?? null),
+    enManosCentavos: fuentes ? resumirPlataEnManos(fuentes.plataEnManos).totalCentavos : null,
+    leDebenCentavos,
   };
 }
 
@@ -171,7 +194,7 @@ export async function cargarInicio(supabase: SupabaseClient<Database>): Promise<
  * anterior — es lo único que necesita la comparación "+X% vs mes anterior")
  * y los gastos con categoría, con la misma función que `/ganancia` › "Este
  * mes". Se lee UNA vez por carga. `null` si cualquiera de las dos lecturas
- * falla (la tarjeta no se muestra). Nunca rechaza: la página la lanza sin
+ * falla (se muestra "—"). Nunca rechaza: la página la lanza sin
  * esperar y la consume dentro de `<Suspense>`.
  */
 export async function cargarGananciaInicio(

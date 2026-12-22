@@ -13,8 +13,8 @@ import { createClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 /** La ganancia espera su propia lectura, dentro de `<Suspense>`. */
-async function GananciaDelMes({ promesa }: { promesa: Promise<GananciaInicio | null> }) {
-  return <TarjetaGananciaInicio ganancia={await promesa} />;
+async function GananciaDelMes({ promesa, nombreMes }: { promesa: Promise<GananciaInicio | null>; nombreMes: string }) {
+  return <TarjetaGananciaInicio ganancia={await promesa} nombreMes={nombreMes} />;
 }
 
 /**
@@ -24,8 +24,8 @@ async function GananciaDelMes({ promesa }: { promesa: Promise<GananciaInicio | n
  *
  * La ganancia del mes (`v_margen_ventas`, la lectura más lenta) se lanza al
  * mismo tiempo pero NO se espera: el resto de Inicio sale en cuanto está, y
- * la tarjeta llega por streaming dentro de `<Suspense>` con un esqueleto de
- * su mismo tamaño. `cargarGananciaInicio` nunca rechaza (devuelve `null`).
+ * la cifra llega por streaming dentro de `<Suspense>` con un esqueleto de su
+ * mismo alto. `cargarGananciaInicio` nunca rechaza (devuelve `null`).
  */
 export default async function HomePage() {
   const supabase = await createClient();
@@ -39,7 +39,7 @@ export default async function HomePage() {
         datos={datos}
         ganancia={
           <Suspense fallback={<EsqueletoGananciaInicio />}>
-            <GananciaDelMes promesa={ganancia} />
+            <GananciaDelMes promesa={ganancia} nombreMes={datos.nombreMes} />
           </Suspense>
         }
       />

@@ -28,6 +28,7 @@ const DEUDA_CLIENTE: Fila[] = [
   { cliente_id: "c2", deuda_centavos: 0 },
 ];
 
+/** `conError`: tablas que fallan siempre. */
 function fakeSupabase(tablas: Record<string, Fila[]>, conError: string[] = []) {
   const lecturas: Record<string, number> = {};
   const from = (tabla: string) => {
@@ -104,10 +105,76 @@ describe("cargarInicio / cargarGananciaInicio — la lectura lenta sale del cami
     expect(g?.algunCostoCargado).toBe(false);
   });
 
-  it("si falla cualquiera de las dos lecturas devuelve null (la tarjeta no se muestra)", async () => {
+  it("si falla cualquiera de las dos lecturas devuelve null (se muestra '—')", async () => {
     for (const tabla of ["v_margen_ventas", "gastos"]) {
       const { supabase } = fakeSupabase({}, [tabla]);
       expect(await cargarGananciaInicio(supabase)).toBeNull();
     }
   });
+});
+
+const STOCK: Fila[] = [
+  { producto_id: "a", nombre: "A", presentacion_ml: 250, stock: 40, umbral_minimo: 10, bajo_umbral: false },
+  { producto_id: "b", nombre: "B", presentacion_ml: 500, stock: 3, umbral_minimo: 8, bajo_umbral: true },
+];
+const BASE: Record<string, Fila[]> = {
+  v_stock_actual: STOCK,
+  v_stock_revendedor: [
+    { producto_id: "a", en_poder: 7 },
+    { producto_id: "a", en_poder: 1 },
+    { producto_id: "b", en_poder: 2 },
+  ],
+  v_stock_insumos: [
+    { insumo_id: "o", nombre: "Aceite de prueba", tipo: "materia_prima", unidad: "litro", stock: 30, umbral_minimo: 0, bajo_umbral: false },
+    { insumo_id: "v", nombre: "Frasco vacío", tipo: "envase", unidad: "unidad", stock: 0, umbral_minimo: 5, bajo_umbral: true },
+  ],
+  recetas: [{ producto_id: "a", insumo_id: "o", cantidad: 0.25, insumos: { tipo: "materia_prima" } }],
+  v_tanque_aceite: [],
+  v_cuenta_ananja: [{ total_centavos: 90_000 }],
+};
+
+describe("cargarInicio — stock, insumos y aceite", () => {
+  it("números de /stock, sin envases en los insumos, y v_stock_actual una sola vez", async () => {
+    const { supabase, lecturas } = fakeSupabase(BASE);
+    const datos = await cargarInicio(supabase);
+    expect(datos.errorTareas).toBe(false);
+    expect(datos.stock).toMatchObject({ deposito: 43, revendedoras: 10, total: 53 });
+    expect(datos.stock?.filas.map((f) => [f.deposito, f.revendedoras, f.quedanPocas])).toEqual([
+      [40, 8, false],
+      [3, 2, true],
+    ]);
+    expect(datos.insumosBajos).toEqual([]);
+    expect(datos.aceite).toEqual({ litros: 30, alcance: [{ presentacionMl: 250, unidades: 120 }] });
+    expect(datos.cuentaTotalCentavos).toBe(90_000);
+    expect(lecturas["v_stock_actual"]).toBe(1);
+  });
+
+  it("si fallan las tareas (no el stock), el stock se ve igual y se consulta una vez", async () => {
+    const { supabase, lecturas } = fakeSupabase(BASE, ["v_saldo_lote"]);
+    const datos = await cargarInicio(supabase);
+    expect(datos.errorTareas).toBe(true);
+    expect(datos.stock).toMatchObject({ deposito: 43, revendedoras: 10, total: 53 });
+    expect(datos.insumosBajos).toBeNull();
+    expect(datos.aceite).toBeNull();
+    expect(datos.enManosCentavos).toBeNull();
+    expect(lecturas["v_stock_actual"]).toBe(1);
+  });
+
+  it.each([
+    ["v_stock_actual", (d: Awaited<ReturnType<typeof cargarInicio>>) => expect(d.stock).toBeNull()],
+    ["v_stock_revendedor", (d) => expect(d.stock).toMatchObject({ deposito: 43, revendedoras: null, total: null })],
+    ["recetas", (d) => expect(d.aceite).toBeNull()],
+    ["v_tanque_aceite", (d) => expect(d.aceite).toBeNull()],
+    ["v_stock_insumos", (d) => expect([d.insumosBajos, d.aceite]).toEqual([null, null])],
+    ["v_cuenta_ananja", (d) => expect(d.cuentaTotalCentavos).toBeNull()],
+    ["v_plata_en_manos", (d) => expect(d.enManosCentavos).toBeNull()],
+    ["v_deuda_vendedor", (d) => expect(d.leDebenCentavos).toBeNull()],
+    ["v_deuda_cliente", (d) => expect(d.leDebenCentavos).toBeNull()],
+  ] as [string, (d: Awaited<ReturnType<typeof cargarInicio>>) => void][])(
+    "si falla %s, ese dato es null (no 0)",
+    async (tabla, comprobar) => {
+      const { supabase } = fakeSupabase(BASE, [tabla]);
+      comprobar(await cargarInicio(supabase));
+    },
+  );
 });

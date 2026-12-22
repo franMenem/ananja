@@ -1,11 +1,20 @@
 /**
- * Cálculos puros de Inicio (pantalla principal del admin, rediseño de 4
- * bloques 2026-09-16 — ver `lib/inicio-datos.ts`). Sin Supabase:
- * `lib/inicio-datos.ts` trae las filas y las pasa acá. `resumirClientes`
+ * Cálculos puros de Inicio (pantalla principal del admin). Sin Supabase:
+ * `lib/data/inicio.ts` trae las filas y las pasa acá. `resumirClientes`
  * también lo usa `/plata` (deuda de clientes). Mismos números que Plata
  * (`v_cuenta_ananja`, `v_plata_en_manos`) y que Ganancia
  * (`v_margen_ventas`).
  */
+
+import {
+  alcancePorPresentacion,
+  litrosDeAceite,
+  repartoPorTamano,
+  totalBotellas,
+  type AlcancePresentacion,
+  type FilaDeposito,
+  type FilaEnManos,
+} from "@/lib/dominio/botellas";
 
 export interface PersonaEnManos {
   tenedorId: string;
@@ -102,12 +111,6 @@ export function resumirVentasMes(filas: FilaMargenInicio[], anio: number, mes: n
   return { actual, anterior, variacionIngresoPct };
 }
 
-export function saludoSegunHora(hora: number): string {
-  if (hora < 12) return "Buen día";
-  if (hora < 20) return "Buenas tardes";
-  return "Buenas noches";
-}
-
 /** Primer día del mes inmediatamente anterior a `anio`-`mes` (mes 0-11) —
  * lo único que necesita `resumirVentasMes` para comparar el mes actual
  * contra el anterior. Diciembre del año previo si `mes` es enero. Exportada
@@ -116,8 +119,8 @@ export function inicioMesAnterior(anio: number, mes: number): string {
   return mes === 0 ? `${anio - 1}-12-01` : `${anio}-${String(mes).padStart(2, "0")}-01`;
 }
 
-// ─── Hoy (rediseño 2026-10, fase 3) ─────────────────────────────────────────
-// Las cifras de "Cómo estamos" salen de las MISMAS funciones que usan las
+// ─── Plata de Inicio ─────────────────────────────────────────
+// Las cifras de Inicio salen de las MISMAS funciones que usan las
 // pantallas de origen (/plata, /stock, /ganancia): si una cambia, cambia
 // la otra.
 
@@ -143,11 +146,6 @@ export function totalLeDeben(
     .filter((d) => Boolean(d.vendedor_id && d.nombre) && (d.saldo_centavos ?? 0) > 0)
     .reduce((acc, d) => acc + (d.saldo_centavos ?? 0), 0);
   return revendedoras + resumirClientes(deudaCliente).totalCentavos;
-}
-
-/** Botellas en el depósito: Σ `v_stock_actual.stock` (lo que muestra `/stock`). */
-export function totalBotellasDeposito(filas: { stock: number | null }[]): number {
-  return filas.reduce((acc, f) => acc + (f.stock ?? 0), 0);
 }
 
 /** Variación porcentual entera de `actual` contra `anterior`. `null` si el
@@ -183,4 +181,109 @@ export function totalAnanjaDebe(
     else pesosCentavos += d.restanteCentavos;
   }
   return { pesosCentavos, usdCentavos };
+}
+
+// ─── Stock de Inicio ────────────────────────────────────────────────────────
+// `null` = no se pudo leer; nunca se reemplaza por 0.
+
+export interface FilaCuantoQueda {
+  productoId: string;
+  presentacionMl: number;
+  deposito: number;
+  revendedoras: number | null;
+  total: number | null;
+  /** Mínimo en depósito. */
+  minimo: number;
+  quedanPocas: boolean;
+}
+
+export interface CuantoQueda {
+  filas: FilaCuantoQueda[];
+  deposito: number;
+  revendedoras: number | null;
+  total: number | null;
+}
+
+/** "Cuánto queda": una fila por tamaño y los totales de `/stock`
+ * (`repartoPorTamano` / `totalBotellas`). `enManos === null` = no se leyó. */
+export function cuantoQueda(deposito: FilaDeposito[], enManos: FilaEnManos[] | null): CuantoQueda {
+  const totales = totalBotellas(deposito, enManos ?? []);
+  return {
+    filas: repartoPorTamano(deposito, enManos ?? []).map((f) => ({
+      productoId: f.productoId,
+      presentacionMl: f.presentacionMl,
+      deposito: f.deposito,
+      revendedoras: enManos ? f.revendedoras : null,
+      total: enManos ? f.deposito + f.revendedoras : null,
+      minimo: f.umbralMinimo,
+      quedanPocas: f.quedanPocas,
+    })),
+    deposito: totales.deposito,
+    revendedoras: enManos ? totales.revendedoras : null,
+    total: enManos ? totales.total : null,
+  };
+}
+
+export interface InsumoPorAcabarse {
+  insumoId: string;
+  nombre: string;
+  unidad: string | null;
+  stock: number;
+  minimo: number;
+}
+
+/** Insumos bajo su mínimo, sin envases (los pone el proveedor): el mismo
+ * criterio que la tarea "Insumos bajos" (`lib/data/tareas.ts`). */
+export function insumosPorAcabarse(
+  filas: {
+    insumo_id: string | null;
+    nombre: string | null;
+    tipo: string | null;
+    unidad: string | null;
+    stock: number | null;
+    umbral_minimo: number | null;
+    bajo_umbral: boolean | null;
+  }[],
+): InsumoPorAcabarse[] {
+  return filas.flatMap((i) =>
+    i.insumo_id && i.bajo_umbral && i.tipo !== "envase"
+      ? [
+          {
+            insumoId: i.insumo_id,
+            nombre: i.nombre ?? "—",
+            unidad: i.unidad,
+            stock: i.stock ?? 0,
+            minimo: i.umbral_minimo ?? 0,
+          },
+        ]
+      : [],
+  );
+}
+
+export interface AceiteInicio {
+  litros: number;
+  alcance: AlcancePresentacion[];
+}
+
+/** Aceite en el proveedor y para cuántas botellas alcanza, igual que `/stock`. */
+export function aceiteDeInicio(input: {
+  tanque: { litros_restantes: number | null }[];
+  insumos: { insumo_id: string | null; tipo: string | null; stock: number | null }[];
+  productos: { producto_id: string | null; presentacion_ml: number | null }[];
+  recetas: { producto_id: string; insumo_id: string; cantidad: number; insumos: { tipo: string | null } | null }[];
+}): AceiteInicio {
+  return {
+    litros: litrosDeAceite(input.tanque, input.insumos),
+    alcance: alcancePorPresentacion({
+      productos: input.productos.map((p) => ({ id: p.producto_id ?? "", presentacion_ml: p.presentacion_ml ?? 0 })),
+      recetas: input.recetas.map((r) => ({
+        producto_id: r.producto_id,
+        insumo_id: r.insumo_id,
+        cantidad: r.cantidad,
+        tipoInsumo: r.insumos?.tipo ?? null,
+      })),
+      stockPorInsumo: new Map(input.insumos.map((s) => [s.insumo_id ?? "", s.stock ?? 0])),
+      tipo: "materia_prima",
+    }),
+  };
 }

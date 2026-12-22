@@ -8,11 +8,57 @@ import type { MedioPago } from "@/lib/dominio/caja";
 import type { Tarea } from "@/lib/dominio/tareas";
 import { LinkBoton } from "@/components/ui/link-boton";
 
+/** La acción de una tarea (botón rápido o "Ver"), sin contenedor: la usan
+ * `FilaTarea` y la tabla "Para hacer" de Inicio. */
+export function AccionDeTarea({ tarea, medioDeposito }: { tarea: Tarea; medioDeposito: MedioPago }) {
+  const { accion } = tarea;
+  return accion?.tipo === "confirmar_pago" ? (
+    <ConfirmarPagoRapido
+      pagoId={accion.pagoId}
+      montoCentavos={accion.montoCentavos}
+      medioPago={accion.medioPago}
+      fecha={accion.fecha}
+      vendedorNombre={accion.vendedorNombre}
+      destino={accion.destino}
+      avisoDestinatario={accion.avisoDestinatario}
+      comprobanteUrl={accion.comprobanteUrl ?? null}
+      tieneComprobante={accion.imagenPath !== null}
+    />
+  ) : accion?.tipo === "confirmar_deposito" ? (
+    <ConfirmarDepositoRapido
+      depositoInformadoId={accion.depositoInformadoId}
+      montoCentavos={accion.montoCentavos}
+      medioPago={accion.medioPago}
+      tenedorNombre={accion.tenedorNombre}
+      comprobanteUrl={accion.comprobanteUrl ?? null}
+      tieneComprobante={accion.imagenPath !== null}
+    />
+  ) : accion?.tipo === "depositar" ? (
+    <>
+      {accion.tenedorNombre !== null && (
+        <LinkBoton prefetch={false} href={tarea.href} className={BOTON_ACCION_TAREA}>
+          Ver
+        </LinkBoton>
+      )}
+      <DepositarRapido
+        tenedorId={accion.tenedorId}
+        montoCentavos={accion.montoCentavos}
+        tenedorNombre={accion.tenedorNombre}
+        medioInicial={medioDeposito}
+      />
+    </>
+  ) : (
+    <LinkBoton prefetch={false} href={tarea.href} className={BOTON_ACCION_TAREA}>
+      Ver
+    </LinkBoton>
+  );
+}
+
 /**
  * Una tarea: título (una oración corta, con "Urgente" al lado si lo es),
  * detalle en una línea y la acción rápida como botón secundario chico — a
  * la derecha desde `sm`, debajo y a ancho completo en el celular. Sin borde
- * de color ni etiqueta de categoría. La usan Hoy y `/tareas`.
+ * de color ni etiqueta de categoría. La usa `/tareas`.
  *
  * "Confirmar" y "Pasar a la cuenta" (o "Registrar que lo pasó", si la plata
  * es de otra persona — con un "Ver" al detalle en /plata) se resuelven en el
@@ -20,7 +66,6 @@ import { LinkBoton } from "@/components/ui/link-boton";
  * Component: a los botones de acción solo les pasa datos planos.
  */
 export function FilaTarea({ tarea, medioDeposito }: { tarea: Tarea; medioDeposito: MedioPago }) {
-  const { accion } = tarea;
   return (
     <li className="flex flex-col gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="flex min-w-0 flex-col gap-1">
@@ -34,46 +79,7 @@ export function FilaTarea({ tarea, medioDeposito }: { tarea: Tarea; medioDeposit
       </div>
 
       <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row sm:items-center">
-        {accion?.tipo === "confirmar_pago" ? (
-          <ConfirmarPagoRapido
-            pagoId={accion.pagoId}
-            montoCentavos={accion.montoCentavos}
-            medioPago={accion.medioPago}
-            fecha={accion.fecha}
-            vendedorNombre={accion.vendedorNombre}
-            destino={accion.destino}
-            avisoDestinatario={accion.avisoDestinatario}
-            comprobanteUrl={accion.comprobanteUrl ?? null}
-            tieneComprobante={accion.imagenPath !== null}
-          />
-        ) : accion?.tipo === "confirmar_deposito" ? (
-          <ConfirmarDepositoRapido
-            depositoInformadoId={accion.depositoInformadoId}
-            montoCentavos={accion.montoCentavos}
-            medioPago={accion.medioPago}
-            tenedorNombre={accion.tenedorNombre}
-            comprobanteUrl={accion.comprobanteUrl ?? null}
-            tieneComprobante={accion.imagenPath !== null}
-          />
-        ) : accion?.tipo === "depositar" ? (
-          <>
-            {accion.tenedorNombre !== null && (
-              <LinkBoton prefetch={false} href={tarea.href} className={BOTON_ACCION_TAREA}>
-                Ver
-              </LinkBoton>
-            )}
-            <DepositarRapido
-              tenedorId={accion.tenedorId}
-              montoCentavos={accion.montoCentavos}
-              tenedorNombre={accion.tenedorNombre}
-              medioInicial={medioDeposito}
-            />
-          </>
-        ) : (
-          <LinkBoton prefetch={false} href={tarea.href} className={BOTON_ACCION_TAREA}>
-            Ver
-          </LinkBoton>
-        )}
+        <AccionDeTarea tarea={tarea} medioDeposito={medioDeposito} />
       </div>
     </li>
   );
