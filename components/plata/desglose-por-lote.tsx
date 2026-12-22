@@ -1,55 +1,122 @@
 import Link from "next/link";
 
-import { Tarjeta } from "@/components/ui/tarjeta";
+import {
+  CELDA_NUMERO,
+  CELDA_PRIMERA,
+  CELDA_PRIMERA_CON_LINK,
+  CELDA_TOTAL,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  FILA_TOTAL,
+  LINK_PRIMERA,
+  TABLA_AJUSTADA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TOTAL,
+} from "@/components/ui/tabla";
 import type { DesglosePorLote } from "@/lib/dominio/plata-por-lote";
-import { formatFechaSinAnio } from "@/lib/fechas";
+import { MONTO } from "@/components/plata/columnas-anchas";
+import { totalDesglose } from "@/lib/dominio/plata-tablas";
+import { fechaDeTabla, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 
+const TITULO = "De qué pedido es";
+
 /**
- * "De qué lote es" — desglose por lote de lo que una coordinadora tiene que
- * pasar a Ananja (`/plata/en-manos/[id]`). Solo presentación: el cálculo
- * está en `lib/dominio/plata-por-lote.ts`.
+ * "De qué pedido es" — desglose por pedido de lo que una coordinadora tiene
+ * que pasar a Ananja (`/plata/en-manos/[id]`). Solo presentación: el cálculo
+ * está en `lib/dominio/plata-por-lote.ts`. `desglose` es `null` si no se pudo
+ * leer.
  */
-export function DesgloseLotes({ desglose }: { desglose: DesglosePorLote }) {
+export function DesgloseLotes({ desglose }: { desglose: DesglosePorLote | null }) {
+  const encabezado = (
+    <h2 id="desglose-lotes" className="text-[20px] leading-tight font-semibold text-text">
+      {TITULO}
+    </h2>
+  );
+
+  if (!desglose) {
+    return (
+      <ContenedorTabla
+        aria-labelledby="desglose-lotes"
+      className="isolate"
+        arriba={encabezado}
+        abajo={
+          <p role="alert" className="text-[14px] text-accent">
+            No se pudo calcular de qué pedido es.
+          </p>
+        }
+      >
+        {null}
+      </ContenedorTabla>
+    );
+  }
+
   const { lineas, otrosMovimientosCentavos } = desglose;
+  const hoy = hoyISO();
 
   return (
-    <Tarjeta como="section" aria-labelledby="desglose-lotes" className="flex flex-col gap-2">
-      <h2 id="desglose-lotes" className="text-[20px] leading-tight font-semibold text-text">
-        De qué pedido es
-      </h2>
-
-      <div className="flex flex-col divide-y divide-line">
-        {lineas.map((l) => (
-          <div key={l.loteId ?? "sin-lote"} className="flex min-h-11 items-center justify-between gap-3 py-2 text-[16px]">
-            {l.loteId === null ? (
-              <span className="min-w-0 break-words text-text-muted">Sin pedido asignado</span>
-            ) : (
-              <Link
-                prefetch={false}
-                href={`/stock/lotes/${l.loteId}`}
-                className="min-w-0 break-words text-text underline decoration-border underline-offset-4 hover:text-primary"
-              >
-                {l.fecha ? `Pedido del ${formatFechaSinAnio(l.fecha)}` : "Pedido"}
-              </Link>
-            )}
-            <span className="shrink-0 tabular-nums text-text">{formatCentavos(l.pendienteCentavos)}</span>
-          </div>
-        ))}
-        {otrosMovimientosCentavos !== 0 && (
-          <div className="flex min-h-11 items-center justify-between gap-3 py-2 text-[16px]">
-            <span className="min-w-0 break-words text-text-muted">Otros movimientos</span>
-            <span className="shrink-0 tabular-nums text-text">
-              {otrosMovimientosCentavos < 0 ? "− " : ""}
-              {formatCentavos(Math.abs(otrosMovimientosCentavos))}
-            </span>
-          </div>
-        )}
-      </div>
-
-      <p className="text-[14px] leading-relaxed text-text-muted">
-        Lo que ya pasó a la cuenta se descuenta primero del pedido más viejo.
-      </p>
-    </Tarjeta>
+    <ContenedorTabla
+      aria-labelledby="desglose-lotes"
+      className="isolate"
+      arriba={encabezado}
+      abajo={
+        <p className="text-[14px] leading-relaxed text-text-muted">
+          Lo que ya pasó a la cuenta se descuenta primero del pedido más viejo.
+        </p>
+      }
+    >
+      <table className={TABLA_AJUSTADA}>
+        <thead>
+          <tr className={FILA_ENCABEZADO}>
+            <th scope="col" className={TH_PRIMERA}>
+              Pedido
+            </th>
+            <th scope="col" className={TH_NUMERO}>
+              Monto
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {lineas.map((l) => (
+            <tr key={l.loteId ?? "sin-lote"}>
+              {l.loteId === null ? (
+                <th scope="row" className={`${CELDA_PRIMERA} text-text-muted`}>
+                  <span className="wrap-anywhere">Sin pedido asignado</span>
+                </th>
+              ) : (
+                <th scope="row" className={CELDA_PRIMERA_CON_LINK}>
+                  <Link prefetch={false} href={`/stock/lotes/${l.loteId}`} className={LINK_PRIMERA}>
+                    <span className="wrap-anywhere underline decoration-border underline-offset-4">
+                      {l.fecha ? `Pedido del ${fechaDeTabla(l.fecha, hoy)}` : "Pedido"}
+                    </span>
+                  </Link>
+                </th>
+              )}
+              <td className={`${CELDA_NUMERO} ${MONTO} whitespace-nowrap`}>{formatCentavos(l.pendienteCentavos)}</td>
+            </tr>
+          ))}
+          {otrosMovimientosCentavos !== 0 && (
+            <tr>
+              <th scope="row" className={`${CELDA_PRIMERA} text-text-muted`}>
+                <span className="wrap-anywhere">Otros movimientos</span>
+              </th>
+              <td className={`${CELDA_NUMERO} ${MONTO} whitespace-nowrap`}>
+                {otrosMovimientosCentavos < 0 ? "− " : ""}
+                {formatCentavos(Math.abs(otrosMovimientosCentavos))}
+              </td>
+            </tr>
+          )}
+        </tbody>
+        <tfoot>
+          <tr className={FILA_TOTAL}>
+            <th scope="row" className={TH_TOTAL}>
+              Total
+            </th>
+            <td className={`${CELDA_TOTAL} ${MONTO} whitespace-nowrap`}>{formatCentavos(totalDesglose(desglose))}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </ContenedorTabla>
   );
 }

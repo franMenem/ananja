@@ -12,18 +12,19 @@ import { Tarjeta } from "@/components/ui/tarjeta";
 import { listarVendedoresNombre } from "@/lib/data/catalogos";
 import { cargarResultadoMes } from "@/lib/data/ganancia";
 import {
-  cargarDeudaAnanja,
-  cargarMovimientosPlata,
   filtrarEnManosDe,
   itemsGenerales,
+  leerCuentaAnanja,
+  leerDestinoEfectivo,
+  leerDeudaAnanja,
+  leerMovimientosPlata,
   listarDeudaClienteMontos,
   listarDeudaVendedor,
   listarPlataEnManos,
   listarSaldosCaja,
-  obtenerCuentaAnanja,
-  obtenerDestinoEfectivo,
   PASO_MOVIMIENTOS,
 } from "@/lib/data/plata";
+import { efectivoSinDuenoCentavos } from "@/lib/dominio/plata-tablas";
 import { DESTINO_EFECTIVO_DEFAULT } from "@/lib/dominio/transferencias";
 import { NOMBRES_MES, hoyISO, partesFechaHoraArgentina } from "@/lib/fechas";
 import { periodoDeMes, resumirClientes, resumirPlataEnManos, totalLeDeben } from "@/lib/dominio/inicio";
@@ -77,40 +78,43 @@ export default async function PlataPage() {
   const resultado = cargarResultadoMes(supabase, periodoMes);
 
   const [
-    { data: saldos },
-    cuenta,
-    { data: plataEnManos },
-    { data: deudaVendedor },
-    { data: deudaCliente },
+    { data: saldos, error: errorSaldos },
+    { data: cuenta, error: errorCuenta },
+    { data: plataEnManos, error: errorManos },
+    { data: deudaVendedor, error: errorDeudaVendedor },
+    { data: deudaCliente, error: errorDeudaCliente },
     movimientos,
     destino,
     deudaAnanja,
-    filasEfectivo,
+    efectivo,
   ] = await Promise.all([
     listarSaldosCaja(supabase),
-    obtenerCuentaAnanja(supabase),
+    leerCuentaAnanja(supabase),
     listarPlataEnManos(supabase),
     listarDeudaVendedor(supabase),
     listarDeudaClienteMontos(supabase),
-    cargarMovimientosPlata(supabase, { tipo: "todo", limite: LIMITE_INICIAL_MOVIMIENTOS }, vendedoresPromise),
-    obtenerDestinoEfectivo(supabase).then((d) => d ?? DESTINO_EFECTIVO_DEFAULT),
-    cargarDeudaAnanja(supabase),
+    leerMovimientosPlata(supabase, { tipo: "todo", limite: LIMITE_INICIAL_MOVIMIENTOS }, vendedoresPromise),
+    leerDestinoEfectivo(supabase),
+    leerDeudaAnanja(supabase),
     // "En manos de" de TODAS las personas, en paralelo con el resto: todavía
     // no se sabe quién tiene plata (sale de `plataEnManos`), así que se
     // filtra en memoria más abajo — antes era una segunda tanda de lecturas
     // en serie, después de esta.
-    cargarMovimientosPlata(supabase, { tipo: "manos", personaIds: null }, vendedoresPromise),
+    leerMovimientosPlata(supabase, { tipo: "manos", personaIds: null }, vendedoresPromise),
   ]);
 
   const saldoPorMedio = new Map<string, number>(
     (saldos ?? []).map((row) => [row.medio_pago ?? "", row.saldo_centavos ?? 0]),
   );
 
-  const cuentaTotal = cuenta?.total_centavos ?? 0;
-  const saldoCuenta: Record<MedioCuenta, number> = {
-    mercado_pago: cuenta?.mercado_pago_centavos ?? 0,
-    banco: cuenta?.banco_centavos ?? 0,
-  };
+  // Una lectura que falla es `null` ("—"), nunca 0.
+  const cuentaTotal = errorCuenta ? null : (cuenta?.total_centavos ?? 0);
+  const saldoCuenta: Record<MedioCuenta, number> | null = errorCuenta
+    ? null
+    : {
+        mercado_pago: cuenta?.mercado_pago_centavos ?? 0,
+        banco: cuenta?.banco_centavos ?? 0,
+      };
 
   // Personas con algo que contar (≠ 0), por nombre — mismo criterio que
   // usaba /caja.
@@ -121,17 +125,23 @@ export default async function PlataPage() {
     )
     .sort((a, b) => a.nombre.localeCompare(b.nombre));
   // Misma cuenta que "Plata en la cuenta › en manos de" de Hoy.
-  const totalEnManos = resumirPlataEnManos(plataEnManos ?? []).totalCentavos;
+  const totalEnManos = errorManos ? null : resumirPlataEnManos(plataEnManos ?? []).totalCentavos;
 
   // Efectivo que no está en manos de ningún admin (saldo inicial de la vieja
   // caja efectivo, o una venta en efectivo de alguien que no es admin).
-  const efectivoSinDueno = (saldoPorMedio.get("efectivo") ?? 0) - totalEnManos;
+  const efectivoSinDueno = efectivoSinDuenoCentavos(
+    errorSaldos ? null : (saldoPorMedio.get("efectivo") ?? 0),
+    totalEnManos,
+  );
 
   // Desde cuándo tiene cada uno la plata: la carga de filas queda acá, el
   // cálculo es puro (`lib/movimientos-plata.ts`).
   const conPlata = personas.filter((p) => p.total_centavos > 0).map((p) => p.tenedor_id);
-  const filasEnManos = filtrarEnManosDe(filasEfectivo, conPlata);
-  const diasPorPersona = diasEnManoPorPersona(personas, filasEnManos, hoyISO());
+  const filasEnManos = filtrarEnManosDe(efectivo.filas, conPlata);
+  // Con la lista incompleta la antigüedad saldría mal: no se muestra.
+  const diasPorPersona = efectivo.error
+    ? new Map<string, number | null>()
+    : diasEnManoPorPersona(personas, filasEnManos, hoyISO());
 
   // Deudores con saldo > 0, del más grande al más chico (pedido explícito
   // del dueño).
@@ -143,9 +153,10 @@ export default async function PlataPage() {
     .sort((a, b) => b.saldo_centavos - a.saldo_centavos);
   const clientes = resumirClientes(deudaCliente ?? []);
   // Misma función que "Te deben" de Hoy.
-  const totalLeDebenCentavos = totalLeDeben(deudaVendedor ?? [], deudaCliente ?? []);
+  const totalLeDebenCentavos =
+    errorDeudaVendedor || errorDeudaCliente ? null : totalLeDeben(deudaVendedor ?? [], deudaCliente ?? []);
 
-  const itemsMovimientos = itemsGenerales(movimientos);
+  const itemsMovimientos = itemsGenerales(movimientos.filas);
 
   return (
     <div className="@container flex w-full min-w-0 flex-col gap-6 pb-8">
@@ -162,6 +173,8 @@ export default async function PlataPage() {
             deudores={deudores}
             clientes={clientes}
             totalLeDeben={totalLeDebenCentavos}
+            errorRevendedoras={Boolean(errorDeudaVendedor)}
+            errorClientes={Boolean(errorDeudaCliente)}
             deudaAnanja={deudaAnanja}
           />
         </div>
@@ -183,6 +196,7 @@ export default async function PlataPage() {
           limiteInicial={LIMITE_INICIAL_MOVIMIENTOS}
           paso={PASO_MOVIMIENTOS}
           vacio="Todavía no hay movimientos."
+          errorInicial={movimientos.error}
         />
       </Tarjeta>
 
@@ -191,7 +205,13 @@ export default async function PlataPage() {
           Opciones
         </h2>
         <div className="flex flex-wrap items-center gap-3">
-          <DestinoEfectivoButton destinoActual={destino} />
+          {destino.error ? (
+            <p role="alert" className="text-[14px] text-accent">
+              {destino.error}
+            </p>
+          ) : (
+            <DestinoEfectivoButton destinoActual={destino.data ?? DESTINO_EFECTIVO_DEFAULT} />
+          )}
           <AjustarSaldoButton className={`${BOTON_SECUNDARIO} flex px-4`} />
         </div>
       </Tarjeta>

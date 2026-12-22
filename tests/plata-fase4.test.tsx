@@ -24,7 +24,13 @@ import {
   type DesgloseResultado,
 } from "@/lib/dominio/margen";
 
-const VACIA = { pedidosPorPagar: [], deudasNegocio: [] };
+const VACIA = {
+  pedidosPorPagar: [],
+  deudasNegocio: [],
+  errorPedidos: false,
+  errorDetallePedidos: false,
+  errorDeudas: false,
+};
 
 function fila(extra: Record<string, unknown>) {
   return {
@@ -196,7 +202,7 @@ describe("FueraDeLaCuenta", () => {
   it("deudas en cero (restante 0) tampoco van en rojo", () => {
     const html = render({
       deudaAnanja: {
-        pedidosPorPagar: [],
+        ...VACIA,
         deudasNegocio: [{ id: "d1", descripcion: "Imprenta", moneda: "ARS", restanteCentavos: 0 }],
       },
     });

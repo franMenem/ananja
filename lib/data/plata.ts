@@ -52,12 +52,22 @@ export async function listarSaldosCaja(
   return { data: data ?? [], error: null };
 }
 
+/** Lectura de una sola fila: `error` distingue "no se pudo leer" de "no hay
+ * fila" (`data: null`, `error: null`). */
+export interface Leido<T> {
+  data: T | null;
+  error: string | null;
+}
+
 /** Cuenta Ananja (Mercado Pago + Banco, `v_cuenta_ananja`) — bloque oliva de
- * `/plata`. `null` si no hay fila (no debería pasar) o si falla. */
-export async function obtenerCuentaAnanja(supabase: Supa): Promise<Tables<"v_cuenta_ananja"> | null> {
+ * `/plata`. */
+export async function leerCuentaAnanja(supabase: Supa): Promise<Leido<Tables<"v_cuenta_ananja">>> {
   const { data, error } = await supabase.from("v_cuenta_ananja").select("*").maybeSingle();
-  if (error) console.error("obtenerCuentaAnanja", error);
-  return data ?? null;
+  if (error) {
+    console.error("leerCuentaAnanja", error);
+    return { data: null, error: "No se pudo cargar lo que hay en la cuenta." };
+  }
+  return { data: data ?? null, error: null };
 }
 
 /** Plata en manos de cada persona (`v_plata_en_manos`) — lista completa,
@@ -74,18 +84,21 @@ export async function listarPlataEnManos(
 }
 
 /** Una fila de `v_plata_en_manos` por `tenedor_id` — detalle de
- * `/plata/en-manos/[id]`. `null` si no existe o si falla. */
-export async function obtenerPersonaEnManos(
+ * `/plata/en-manos/[id]`. */
+export async function leerPersonaEnManos(
   supabase: Supa,
   tenedorId: string,
-): Promise<Tables<"v_plata_en_manos"> | null> {
+): Promise<Leido<Tables<"v_plata_en_manos">>> {
   const { data, error } = await supabase
     .from("v_plata_en_manos")
     .select("*")
     .eq("tenedor_id", tenedorId)
     .maybeSingle();
-  if (error) console.error("obtenerPersonaEnManos", error);
-  return data ?? null;
+  if (error) {
+    console.error("leerPersonaEnManos", error);
+    return { data: null, error: "No se pudo cargar la plata en mano de esta persona." };
+  }
+  return { data: data ?? null, error: null };
 }
 
 /** Solo `tenedor_id`/`total_centavos` de `v_plata_en_manos` — precarga de
@@ -129,35 +142,39 @@ export async function listarDeudaClienteMontos(
 }
 
 /** Saldo de una cuenta puntual (`v_saldos_caja.saldo_centavos`, Mercado Pago
- * o Banco) — cabecera de `/plata/cuenta/[medio]`. `null` si no hay fila o
- * si falla. */
-export async function obtenerSaldoCuentaMedio(
+ * o Banco) — cabecera de `/plata/cuenta/[medio]`. */
+export async function leerSaldoCuentaMedio(
   supabase: Supa,
   medio: MedioCuenta,
-): Promise<Pick<Tables<"v_saldos_caja">, "saldo_centavos"> | null> {
+): Promise<Leido<Pick<Tables<"v_saldos_caja">, "saldo_centavos">>> {
   const { data, error } = await supabase
     .from("v_saldos_caja")
     .select("saldo_centavos")
     .eq("medio_pago", medio)
     .maybeSingle();
-  if (error) console.error("obtenerSaldoCuentaMedio", error);
-  return data ?? null;
+  if (error) {
+    console.error("leerSaldoCuentaMedio", error);
+    return { data: null, error: "No se pudo cargar el saldo." };
+  }
+  return { data: data ?? null, error: null };
 }
 
 /** Saldo inicial de una caja (`cajas.saldo_inicial_centavos`) — dato fijo
- * mostrado bajo el saldo en `/plata/cuenta/[medio]`. `null` si no hay fila
- * o si falla. */
-export async function obtenerCajaSaldoInicial(
+ * mostrado bajo el saldo en `/plata/cuenta/[medio]`. */
+export async function leerCajaSaldoInicial(
   supabase: Supa,
   medio: MedioCuenta,
-): Promise<Pick<Tables<"cajas">, "saldo_inicial_centavos"> | null> {
+): Promise<Leido<Pick<Tables<"cajas">, "saldo_inicial_centavos">>> {
   const { data, error } = await supabase
     .from("cajas")
     .select("saldo_inicial_centavos")
     .eq("medio_pago", medio)
     .maybeSingle();
-  if (error) console.error("obtenerCajaSaldoInicial", error);
-  return data ?? null;
+  if (error) {
+    console.error("leerCajaSaldoInicial", error);
+    return { data: null, error: "No se pudo cargar el saldo inicial." };
+  }
+  return { data: data ?? null, error: null };
 }
 
 /** Admins y coordinadores activos (los que pueden tener plata en mano,
@@ -199,13 +216,11 @@ export async function obtenerSaldoDeuda(
 
 /**
  * Medio configurado como destino de las transferencias de efectivo
- * (`cajas.destino_efectivo`). `null` si ninguna fila lo tiene marcado — el caller
- * decide el fallback (`DESTINO_EFECTIVO_DEFAULT`, `lib/dominio/transferencias.ts`).
- * Inicio y Tareas lo usan para preseleccionar la cuenta en "Pasar a la
- * cuenta". Antes vivía en `lib/transferencias.ts` — movido acá (lectura sin
- * agregación) junto con el resto de `lib/data/plata.ts`.
+ * (`cajas.destino_efectivo`). `data: null` sin error = ninguna fila lo tiene
+ * marcado — el caller decide el fallback (`DESTINO_EFECTIVO_DEFAULT`,
+ * `lib/dominio/transferencias.ts`).
  */
-export async function obtenerDestinoEfectivo(supabase: Supa): Promise<MedioPago | null> {
+export async function leerDestinoEfectivo(supabase: Supa): Promise<Leido<MedioPago>> {
   const { data, error } = await supabase
     .from("cajas")
     .select("medio_pago")
@@ -213,11 +228,17 @@ export async function obtenerDestinoEfectivo(supabase: Supa): Promise<MedioPago 
     .maybeSingle();
 
   if (error) {
-    console.error("obtenerDestinoEfectivo", error);
-    return null;
+    console.error("leerDestinoEfectivo", error);
+    return { data: null, error: "No se pudo leer la cuenta destino del efectivo." };
   }
 
-  return (data?.medio_pago as MedioPago | undefined) ?? null;
+  return { data: (data?.medio_pago as MedioPago | undefined) ?? null, error: null };
+}
+
+/** Como {@link leerDestinoEfectivo}, sin el error (Inicio y Tareas, que
+ * preseleccionan la cuenta en "Pasar a la cuenta"). */
+export async function obtenerDestinoEfectivo(supabase: Supa): Promise<MedioPago | null> {
+  return (await leerDestinoEfectivo(supabase)).data;
 }
 
 /** Lo que Ananja debe, de las dos fuentes que arma este archivo para el
@@ -225,6 +246,11 @@ export async function obtenerDestinoEfectivo(supabase: Supa): Promise<MedioPago 
 export interface DeudaAnanja {
   pedidosPorPagar: PedidoPorPagar[];
   deudasNegocio: DeudaPendienteResumen[];
+  /** No se pudieron leer los pedidos por pagar (no se sabe cuánto son). */
+  errorPedidos: boolean;
+  /** Se leyeron los saldos pero no su detalle por concepto (el monto está bien). */
+  errorDetallePedidos: boolean;
+  errorDeudas: boolean;
 }
 
 /**
@@ -241,10 +267,10 @@ export interface DeudaAnanja {
  * (`deudaSigueDebiendose`, `lib/dominio/deudas.ts`) aunque con otra
  * consulta (acá sin `fecha`, vía `listarDeudasPendientes`).
  *
- * Un error en cualquier fuente se loguea y esa fuente queda vacía — no
+ * Un error en cualquier fuente se loguea y se avisa en su bandera — no
  * tira abajo el resto del bloque.
  */
-export async function cargarDeudaAnanja(supabase: Supa): Promise<DeudaAnanja> {
+export async function leerDeudaAnanja(supabase: Supa): Promise<DeudaAnanja> {
   const [saldoLoteRes, saldoConceptoRes, productosRes, deudasNegocioRes] =
     await Promise.all([
       supabase.from("v_saldo_lote").select("lote_id, fecha, saldo_centavos").gt("saldo_centavos", 0),
@@ -256,14 +282,15 @@ export async function cargarDeudaAnanja(supabase: Supa): Promise<DeudaAnanja> {
       listarDeudasPendientes(supabase),
     ]);
 
-  if (saldoLoteRes.error) console.error("cargarDeudaAnanja: saldoLote", saldoLoteRes.error);
-  if (saldoConceptoRes.error) console.error("cargarDeudaAnanja: saldoConcepto", saldoConceptoRes.error);
-  if (productosRes.error) console.error("cargarDeudaAnanja: productos", productosRes.error);
+  if (saldoLoteRes.error) console.error("leerDeudaAnanja: saldoLote", saldoLoteRes.error);
+  if (saldoConceptoRes.error) console.error("leerDeudaAnanja: saldoConcepto", saldoConceptoRes.error);
+  if (productosRes.error) console.error("leerDeudaAnanja: productos", productosRes.error);
 
   const presentacionPorProducto = new Map<string, number | null>(
     (productosRes.data ?? []).map((p) => [p.id, p.presentacion_ml]),
   );
 
+  const errorDetallePedidos = Boolean(saldoConceptoRes.error || productosRes.error);
   const pedidosPorPagar = agruparPedidosPorPagar(
     (saldoLoteRes.data ?? [])
       .filter((l) => l.lote_id && l.fecha)
@@ -272,7 +299,7 @@ export async function cargarDeudaAnanja(supabase: Supa): Promise<DeudaAnanja> {
         fecha: l.fecha as string,
         saldo_centavos: l.saldo_centavos ?? 0,
       })),
-    (saldoConceptoRes.data ?? [])
+    (errorDetallePedidos ? [] : (saldoConceptoRes.data ?? []))
       .filter((c) => c.lote_id && c.concepto)
       .map((c) => ({
         lote_id: c.lote_id as string,
@@ -286,6 +313,9 @@ export async function cargarDeudaAnanja(supabase: Supa): Promise<DeudaAnanja> {
   return {
     pedidosPorPagar,
     deudasNegocio: deudasNegocioRes.data,
+    errorPedidos: Boolean(saldoLoteRes.error),
+    errorDetallePedidos,
+    errorDeudas: Boolean(deudasNegocioRes.error),
   };
 }
 
@@ -311,17 +341,24 @@ type Pagina<T> = PromiseLike<{ data: T[] | null; error: { message: string } | nu
  * una lista larga de uuids la pasa del largo permitido. */
 const IDS_POR_CONSULTA = 100;
 
+function enTandas(ids: string[]): string[][] {
+  const tandas: string[][] = [];
+  for (let i = 0; i < ids.length; i += IDS_POR_CONSULTA) tandas.push(ids.slice(i, i + IDS_POR_CONSULTA));
+  return tandas;
+}
+
 /** Avisos de coordinadora (`depositos_informados`) detrás de los depósitos
  * dados, por `deposito_id`. Consulta aparte, no un embed implícito (en este
  * proyecto un embed ya se rompió por FKs duplicadas, PGRST201). */
 type AvisoDeposito = { resueltoPor: string | null; imagenPath: string | null };
 
-async function avisosPorDeposito(supabase: Supa, depositoIds: string[]): Promise<Map<string, AvisoDeposito>> {
+async function avisosPorDeposito(
+  supabase: Supa,
+  depositoIds: string[],
+): Promise<{ avisos: Map<string, AvisoDeposito>; fallo: boolean }> {
   const avisos = new Map<string, AvisoDeposito>();
-  const lotes: string[][] = [];
-  for (let i = 0; i < depositoIds.length; i += IDS_POR_CONSULTA) {
-    lotes.push(depositoIds.slice(i, i + IDS_POR_CONSULTA));
-  }
+  let fallo = false;
+  const lotes = enTandas(depositoIds);
   const respuestas = await Promise.all(
     lotes.map((ids) =>
       supabase.from("depositos_informados").select("deposito_id, imagen_path, resuelto_por").in("deposito_id", ids),
@@ -330,13 +367,14 @@ async function avisosPorDeposito(supabase: Supa, depositoIds: string[]): Promise
   for (const { data, error } of respuestas) {
     if (error) {
       console.error("cargarMovimientosPlata: depositosInformados", error);
+      fallo = true;
       continue;
     }
     for (const a of data ?? []) {
       if (a.deposito_id) avisos.set(a.deposito_id, { resueltoPor: a.resuelto_por, imagenPath: a.imagen_path });
     }
   }
-  return avisos;
+  return { avisos, fallo };
 }
 
 /**
@@ -375,12 +413,15 @@ type VendedoresPromise = PromiseLike<{ data: { id: string; nombre: string }[] | 
  * en curso (ej. `listarVendedoresNombre`, `lib/data/catalogos.ts`) para no
  * repetirla — si no se pasa nada, se pide acá adentro como antes.
  */
-export async function cargarMovimientosPlata(
+export async function leerMovimientosPlata(
   supabase: Supa,
   filtro: FiltroMovimientos,
   vendedoresPromise?: VendedoresPromise,
-): Promise<FilaMovimiento[]> {
-  if (filtro.tipo === "manos" && filtro.personaIds?.length === 0) return [];
+): Promise<{ filas: FilaMovimiento[]; error: string | null }> {
+  if (filtro.tipo === "manos" && filtro.personaIds?.length === 0) return { filas: [], error: null };
+  // Cualquier lectura que falle deja la lista incompleta: firmar el link de un
+  // comprobante no cuenta.
+  let fallo = false;
 
   const leer = <T,>(pagina: (desde: number, hasta: number) => Pagina<T>) =>
     filtro.tipo === "manos"
@@ -481,7 +522,10 @@ export async function cargarMovimientosPlata(
     transferencias,
     depositos,
   })) {
-    if (res.error) console.error(`cargarMovimientosPlata: ${nombre}`, res.error);
+    if (res.error) {
+      console.error(`cargarMovimientosPlata: ${nombre}`, res.error);
+      fallo = true;
+    }
   }
 
   // Parte Ananja de cada rendición `via = 'encargado'` de esta tanda —
@@ -498,23 +542,26 @@ export async function cargarMovimientosPlata(
     depositos.data.map((d) => d.id),
   );
   const parteAnanjaPorId = new Map<string, number>();
-  if (idsEncargado.length > 0) {
-    const { data, error } = await supabase
-      .from("v_rendiciones_ananja")
-      .select("rendicion_id, monto_ananja_centavos")
-      .in("rendicion_id", idsEncargado);
+  const partes = await Promise.all(
+    enTandas(idsEncargado).map((ids) =>
+      supabase.from("v_rendiciones_ananja").select("rendicion_id, monto_ananja_centavos").in("rendicion_id", ids),
+    ),
+  );
+  for (const { data, error } of partes) {
     if (error) {
       console.error("cargarMovimientosPlata: rendicionesAnanja", error);
-    } else {
-      for (const r of data ?? []) {
-        if (r.rendicion_id && r.monto_ananja_centavos !== null) {
-          parteAnanjaPorId.set(r.rendicion_id, r.monto_ananja_centavos);
-        }
+      fallo = true;
+      continue;
+    }
+    for (const r of data ?? []) {
+      if (r.rendicion_id && r.monto_ananja_centavos !== null) {
+        parteAnanjaPorId.set(r.rendicion_id, r.monto_ananja_centavos);
       }
     }
   }
 
-  const avisos = await avisosPromise;
+  const { avisos, fallo: falloAvisos } = await avisosPromise;
+  fallo ||= falloAvisos;
 
   const nombrePorId = new Map((vendedores.data ?? []).map((v) => [v.id, v.nombre]));
   const nombreDe = (id: string | null) => (id ? (nombrePorId.get(id) ?? "—") : "—");
@@ -692,7 +739,19 @@ export async function cargarMovimientosPlata(
   const finales = filtro.tipo === "todo" ? ordenadas.slice(0, filtro.limite) : ordenadas;
   // Sin personas puntuales no hay comprobantes que mostrar (solo se usa
   // para calcular antigüedades): no se firma nada.
-  return todasLasManos ? finales : conComprobantes(supabase, finales, avisos);
+  return {
+    filas: todasLasManos ? finales : await conComprobantes(supabase, finales, avisos),
+    error: fallo ? "No se pudieron cargar todos los movimientos." : null,
+  };
+}
+
+/** Solo las filas de {@link leerMovimientosPlata}. */
+export async function cargarMovimientosPlata(
+  supabase: Supa,
+  filtro: FiltroMovimientos,
+  vendedoresPromise?: VendedoresPromise,
+): Promise<FilaMovimiento[]> {
+  return (await leerMovimientosPlata(supabase, filtro, vendedoresPromise)).filas;
 }
 
 /** De la lista "en manos de" de TODAS las personas, deja solo lo que pasa

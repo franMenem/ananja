@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { calcularEstadoDeuda, deudaSigueDebiendose, type EstadoDeuda } from "@/lib/dominio/deudas";
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database, Enums, Tables } from "@/lib/types";
 
 export type Deuda = Tables<"deudas">;
@@ -45,17 +46,27 @@ export async function listarDeudasConSaldo(
     { data: pagos, error: pagosError },
     { data: lotes, error: lotesError },
   ] = await Promise.all([
-    supabase
-      .from("v_saldo_deuda")
-      .select("*")
-      .order("fecha", { ascending: false })
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("pagos_deuda")
-      .select("*")
-      .order("fecha", { ascending: false })
-      .order("created_at", { ascending: false }),
-    supabase.from("deudas").select("id, lote_id").not("lote_id", "is", null),
+    leerTodasLasPaginas((desde, hasta) =>
+      supabase
+        .from("v_saldo_deuda")
+        .select("*")
+        .order("fecha", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("deuda_id")
+        .range(desde, hasta),
+    ),
+    leerTodasLasPaginas((desde, hasta) =>
+      supabase
+        .from("pagos_deuda")
+        .select("*")
+        .order("fecha", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(desde, hasta),
+    ),
+    leerTodasLasPaginas((desde, hasta) =>
+      supabase.from("deudas").select("id, lote_id").not("lote_id", "is", null).order("id").range(desde, hasta),
+    ),
   ]);
 
   if (saldosError || pagosError || lotesError) {
@@ -114,10 +125,14 @@ export type DeudaPendienteResumen = {
 export async function listarDeudasPendientes(
   supabase: SupabaseClient<Database>,
 ): Promise<{ data: DeudaPendienteResumen[]; error: string | null }> {
-  const { data, error } = await supabase
-    .from("v_saldo_deuda")
-    .select("deuda_id, descripcion, moneda, restante_centavos, saldada_en")
-    .order("fecha", { ascending: false });
+  const { data, error } = await leerTodasLasPaginas((desde, hasta) =>
+    supabase
+      .from("v_saldo_deuda")
+      .select("deuda_id, descripcion, moneda, restante_centavos, saldada_en")
+      .order("fecha", { ascending: false })
+      .order("deuda_id")
+      .range(desde, hasta),
+  );
 
   if (error) {
     console.error("listarDeudasPendientes", error);

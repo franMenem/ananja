@@ -4,10 +4,23 @@ import { notFound } from "next/navigation";
 import { FormPage } from "@/components/app/form-page";
 import { ListaMovimientos } from "@/components/caja/lista-movimientos";
 import { NumeroGrande } from "@/components/ui/numero-grande";
+import {
+  CELDA_NUMERO,
+  CELDA_PRIMERA,
+  CELDA_TOTAL,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  FILA_TOTAL,
+  TABLA_AJUSTADA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TOTAL,
+} from "@/components/ui/tabla";
 import { Tarjeta } from "@/components/ui/tarjeta";
+import { MONTO } from "@/components/plata/columnas-anchas";
 import { DesgloseLotes } from "@/components/plata/desglose-por-lote";
-import { cargarMovimientosPlata, obtenerPersonaEnManos } from "@/lib/data/plata";
-import { cargarLineasPorLote } from "@/lib/data/plata-por-lote";
+import { leerMovimientosPlata, leerPersonaEnManos } from "@/lib/data/plata";
+import { leerLineasPorLote } from "@/lib/data/plata-por-lote";
 import { diasEntre, fechaArgentinaDeTimestamp, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { ingresosEnManos, montoEnManos, ventasPropiasEnManos } from "@/lib/dominio/movimientos-plata";
@@ -37,10 +50,34 @@ export default async function EnManosPage({ params }: PageProps<"/plata/en-manos
   const { id } = await params;
   const supabase = await createClient();
 
-  const [persona, filas] = await Promise.all([
-    obtenerPersonaEnManos(supabase, id),
-    cargarMovimientosPlata(supabase, { tipo: "manos", personaIds: [id] }),
+  const [{ data: persona, error: errorPersona }, { filas, error: errorMovimientos }] = await Promise.all([
+    leerPersonaEnManos(supabase, id),
+    leerMovimientosPlata(supabase, { tipo: "manos", personaIds: [id] }),
   ]);
+
+  const items = filas.map((fila) => ({ fila, montoCentavos: montoEnManos(fila.mov, id) ?? 0 }));
+  const avisoMovimientos = errorMovimientos && (
+    <p role="alert" className="text-[14px] text-accent">
+      {errorMovimientos}
+    </p>
+  );
+
+  if (errorPersona) {
+    return (
+      <FormPage title="Plata en mano" backHref="/plata" backLabel="Volver a Plata" maxWidth={760} pb>
+        <p role="alert" className="text-[16px] text-accent">
+          {errorPersona}
+        </p>
+        <Tarjeta como="section" aria-labelledby="manos-movimientos" className="flex flex-col gap-3">
+          <h2 id="manos-movimientos" className="text-[20px] leading-tight font-semibold text-text">
+            Movimientos
+          </h2>
+          {avisoMovimientos}
+          <ListaMovimientos items={items} vacio="" />
+        </Tarjeta>
+      </FormPage>
+    );
+  }
 
   if (!persona?.tenedor_id || !persona.nombre) notFound();
 
@@ -59,14 +96,13 @@ export default async function EnManosPage({ params }: PageProps<"/plata/en-manos
   // El desglose por lote solo aplica a una coordinadora con plata por pasar.
   // Se pide recién acá (después de saber el rol y que el id existe) para no
   // leer ventas y rendiciones de quien no lo muestra ni ante un id inválido.
-  const desgloseLotes =
-    esCoordinador && total > 0 ? armarDesglose(await cargarLineasPorLote(supabase, id), total) : null;
-  const items = filas.map((fila) => ({ fila, montoCentavos: montoEnManos(fila.mov, id) ?? 0 }));
+  const lineas = esCoordinador && total > 0 ? await leerLineasPorLote(supabase, id) : null;
+  const desgloseLotes = lineas?.data ? armarDesglose(lineas.data, total) : null;
   const sumaLista = items.reduce((acc, i) => acc + i.montoCentavos, 0);
-  const desde = fechaPlataEnManoMasVieja(
-    ingresosEnManos(filas, id, fechaArgentinaDeTimestamp),
-    total,
-  );
+  // Con la lista incompleta, la antigüedad saldría mal.
+  const desde = errorMovimientos
+    ? null
+    : fechaPlataEnManoMasVieja(ingresosEnManos(filas, id, fechaArgentinaDeTimestamp), total);
 
   const transferencias = persona.transferencias_centavos ?? 0;
   const ajustes = persona.ajustes_centavos ?? 0;
@@ -74,9 +110,15 @@ export default async function EnManosPage({ params }: PageProps<"/plata/en-manos
   // revendedoras y, si es coordinadora, las botellas que vendió ella misma
   // (0073); se separan con las filas de la lista, que ya vienen marcadas.
   const ventasPropias = ventasPropiasEnManos(items);
+  // Sin los movimientos no se puede separar lo que vendió ella de los pagos
+  // que recibió: se muestra junto.
+  const sinSeparar = esCoordinador && Boolean(errorMovimientos);
   const desglose: { label: string; centavos: number }[] = [
-    { label: "Pagos de revendedoras que recibió", centavos: (persona.rendiciones_centavos ?? 0) - ventasPropias },
-    { label: "Botellas que vendió ella", centavos: ventasPropias },
+    {
+      label: sinSeparar ? "Pagos que recibió y botellas que vendió ella" : "Pagos de revendedoras que recibió",
+      centavos: (persona.rendiciones_centavos ?? 0) - (sinSeparar ? 0 : ventasPropias),
+    },
+    { label: "Botellas que vendió ella", centavos: sinSeparar ? 0 : ventasPropias },
     { label: "Ventas y cobros en efectivo", centavos: persona.ventas_cobros_centavos ?? 0 },
     { label: "Transferencias (neto)", centavos: transferencias },
     { label: "Correcciones de saldo (neto)", centavos: ajustes },
@@ -112,39 +154,60 @@ export default async function EnManosPage({ params }: PageProps<"/plata/en-manos
       </Tarjeta>
 
       {desglose.length > 0 && (
-        <Tarjeta className="flex flex-col">
-          {desglose.map((d) => (
-            <div
-              key={d.label}
-              className="flex min-h-11 items-center justify-between gap-3 border-b border-line py-2 text-[16px]"
-            >
-              <span className="min-w-0 text-text-muted">{d.label}</span>
-              <span className="shrink-0 text-text tabular-nums">
-                {d.centavos < 0 ? "− " : "+ "}
-                {formatCentavos(Math.abs(d.centavos))}
-              </span>
-            </div>
-          ))}
-          <div className="flex min-h-12 items-center justify-between gap-3 pt-2 text-[17px] font-semibold">
-            <span className="text-text">{etiquetaDesglose}</span>
-            <span className="tabular-nums text-text">{formatCentavos(total)}</span>
-          </div>
-        </Tarjeta>
+        <ContenedorTabla className="isolate" aria-label={`De dónde sale la plata de ${nombre}`}>
+          <table className={TABLA_AJUSTADA}>
+            <thead>
+              <tr className={FILA_ENCABEZADO}>
+                <th scope="col" className={TH_PRIMERA}>
+                  Concepto
+                </th>
+                <th scope="col" className={TH_NUMERO}>
+                  Monto
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {desglose.map((d) => (
+                <tr key={d.label}>
+                  <th scope="row" className={CELDA_PRIMERA}>
+                    <span className="wrap-anywhere">{d.label}</span>
+                  </th>
+                  <td className={`${CELDA_NUMERO} ${MONTO} whitespace-nowrap text-text`}>
+                    {d.centavos < 0 ? "− " : "+ "}
+                    {formatCentavos(Math.abs(d.centavos))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className={FILA_TOTAL}>
+                <th scope="row" className={TH_TOTAL}>
+                  {etiquetaDesglose}
+                </th>
+                <td className={`${CELDA_TOTAL} ${MONTO} whitespace-nowrap`}>{formatCentavos(total)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </ContenedorTabla>
       )}
 
-      {desgloseLotes && <DesgloseLotes desglose={desgloseLotes} />}
+      {(desgloseLotes || lineas?.error) && <DesgloseLotes desglose={desgloseLotes} />}
 
       <Tarjeta como="section" aria-labelledby="manos-movimientos" className="flex flex-col gap-3">
         <h2 id="manos-movimientos" className="text-[20px] leading-tight font-semibold text-text">
           Movimientos
         </h2>
-        {sumaLista !== total && (
+        {avisoMovimientos}
+        {!errorMovimientos && sumaLista !== total && (
           <p className="text-[14px] text-text">
             Ojo: los movimientos de abajo suman {formatCentavos(sumaLista)} y el total dice{" "}
             {formatCentavos(total)}. Puede faltar algún movimiento en la lista.
           </p>
         )}
-        <ListaMovimientos items={items} vacio={`${nombre} no tiene movimientos de plata en mano.`} />
+        <ListaMovimientos
+          items={items}
+          vacio={errorMovimientos ? "" : `${nombre} no tiene movimientos de plata en mano.`}
+        />
       </Tarjeta>
     </FormPage>
   );

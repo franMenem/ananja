@@ -18,13 +18,19 @@ export function CuentaHeader({
   cuentaTotal,
   saldoCuenta,
 }: {
-  cuentaTotal: number;
-  saldoCuenta: Record<MedioCuenta, number>;
+  /** `null` = no se pudo leer. */
+  cuentaTotal: number | null;
+  saldoCuenta: Record<MedioCuenta, number> | null;
 }) {
   return (
     <Tarjeta className="flex flex-col gap-3">
+      {cuentaTotal === null && (
+        <p role="alert" className="text-[14px] text-accent">
+          No se pudo cargar lo que hay en la cuenta.
+        </p>
+      )}
       <NumeroGrande etiqueta={`En la cuenta de ${NEGOCIO.nombre}`}>
-        <CifraHeroica centavos={cuentaTotal} />
+        {cuentaTotal === null ? "—" : <CifraHeroica centavos={cuentaTotal} />}
       </NumeroGrande>
       <div className="flex flex-wrap items-center gap-x-5 text-[16px] text-text-muted tabular-nums">
         <Link
@@ -32,7 +38,7 @@ export function CuentaHeader({
           href="/plata/cuenta/mercado_pago"
           className="inline-flex min-h-11 items-center underline decoration-border underline-offset-4 hover:text-text"
         >
-          Mercado Pago {formatCentavos(saldoCuenta.mercado_pago)}
+          Mercado Pago {saldoCuenta ? formatCentavos(saldoCuenta.mercado_pago) : "—"}
         </Link>
         <span aria-hidden="true">·</span>
         <Link
@@ -40,7 +46,7 @@ export function CuentaHeader({
           href="/plata/cuenta/banco"
           className="inline-flex min-h-11 items-center underline decoration-border underline-offset-4 hover:text-text"
         >
-          Banco {formatCentavos(saldoCuenta.banco)}
+          Banco {saldoCuenta ? formatCentavos(saldoCuenta.banco) : "—"}
         </Link>
       </div>
     </Tarjeta>

@@ -166,3 +166,17 @@ export async function cargarLineasPorLote(supabase: Supa, tenedorId: string): Pr
     lotes: lotesDb,
   });
 }
+
+/** Como {@link cargarLineasPorLote}, pero sin tirar: la pantalla avisa y el
+ * resto sigue. */
+export async function leerLineasPorLote(
+  supabase: Supa,
+  tenedorId: string,
+): Promise<{ data: LineaLote[] | null; error: string | null }> {
+  try {
+    return { data: await cargarLineasPorLote(supabase, tenedorId), error: null };
+  } catch (error) {
+    console.error("leerLineasPorLote", error);
+    return { data: null, error: "No se pudo calcular de qué pedido es." };
+  }
+}

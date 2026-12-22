@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { ListaMovimientos, type ItemMovimiento } from "@/components/caja/lista-movimientos";
-import { cargarMovimientosPlata, itemsGenerales } from "@/lib/data/plata";
+import { itemsGenerales, leerMovimientosPlata } from "@/lib/data/plata";
 import { createClient } from "@/lib/supabase/client";
 
 type FiltroMovimiento = "todo" | "entradas" | "salidas";
@@ -45,16 +45,20 @@ export function MovimientosPaginados({
   limiteInicial,
   paso,
   vacio,
+  errorInicial = null,
 }: {
   itemsIniciales: ItemMovimiento[];
   limiteInicial: number;
   paso: number;
   vacio: string;
+  /** La primera carga falló en parte: la lista puede estar incompleta. */
+  errorInicial?: string | null;
 }) {
   const [items, setItems] = useState(itemsIniciales);
   const [limite, setLimite] = useState(limiteInicial);
   const [cargando, setCargando] = useState(false);
-  const [agotado, setAgotado] = useState(itemsIniciales.length < limiteInicial);
+  const [agotado, setAgotado] = useState(!errorInicial && itemsIniciales.length < limiteInicial);
+  const [incompleto, setIncompleto] = useState(errorInicial);
   const [error, setError] = useState(false);
   // Tras un `router.refresh()` (eliminar depósito, crear/editar ajuste) el
   // servidor manda otra lista: si su contenido cambió, se vuelve a la primera
@@ -62,13 +66,14 @@ export function MovimientosPaginados({
   // podrían mostrar un movimiento eliminado). Si solo cambió la identidad de
   // la prop con el mismo contenido, no se toca nada y se conservan las páginas
   // cargadas. El filtro elegido se mantiene.
-  const firmaIniciales = JSON.stringify(itemsIniciales);
+  const firmaIniciales = JSON.stringify([itemsIniciales, errorInicial]);
   const [firmaVista, setFirmaVista] = useState(firmaIniciales);
   if (firmaVista !== firmaIniciales) {
     setFirmaVista(firmaIniciales);
     setItems(itemsIniciales);
     setLimite(limiteInicial);
-    setAgotado(itemsIniciales.length < limiteInicial);
+    setAgotado(!errorInicial && itemsIniciales.length < limiteInicial);
+    setIncompleto(errorInicial);
   }
   const [filtro, setFiltro] = useState<FiltroMovimiento>("todo");
   const visibles = useMemo(() => items.filter((i) => pasaFiltro(i, filtro)), [items, filtro]);
@@ -79,9 +84,18 @@ export function MovimientosPaginados({
     const nuevoLimite = limite + paso;
     const supabase = createClient();
     try {
-      const filas = await cargarMovimientosPlata(supabase, { tipo: "todo", limite: nuevoLimite });
+      const { filas, error: errorLectura } = await leerMovimientosPlata(supabase, {
+        tipo: "todo",
+        limite: nuevoLimite,
+      });
+      // Una lectura a medias no pisa lo ya cargado.
+      if (errorLectura) {
+        setError(true);
+        return;
+      }
       setItems(itemsGenerales(filas));
       setLimite(nuevoLimite);
+      setIncompleto(null);
       if (filas.length < nuevoLimite) setAgotado(true);
     } catch {
       setError(true);
@@ -91,7 +105,12 @@ export function MovimientosPaginados({
   }
 
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
+      {incompleto && (
+        <p role="alert" className="pb-2 text-[14px] text-accent">
+          {incompleto}
+        </p>
+      )}
       {items.length > 0 && (
         <div className="flex flex-wrap gap-2 pb-2" role="group" aria-label="Filtrar movimientos">
           {FILTROS.map((f) => (
@@ -112,7 +131,9 @@ export function MovimientosPaginados({
         items={visibles}
         vacio={
           items.length === 0
-            ? vacio
+            ? incompleto
+              ? ""
+              : vacio
             : `No hay ${filtro === "entradas" ? "entradas" : "salidas"} entre los movimientos cargados.`
         }
       />

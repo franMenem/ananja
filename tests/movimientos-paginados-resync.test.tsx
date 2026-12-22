@@ -18,7 +18,7 @@ vi.mock("@/components/caja/lista-movimientos", () => ({
 }));
 const cargar = vi.fn();
 vi.mock("@/lib/data/plata", () => ({
-  cargarMovimientosPlata: (...a: unknown[]) => cargar(...a),
+  leerMovimientosPlata: async (...a: unknown[]) => ({ filas: await cargar(...a), error: null }),
   itemsGenerales: (filas: unknown[]) => filas,
 }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));

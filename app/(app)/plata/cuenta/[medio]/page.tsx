@@ -7,7 +7,7 @@ import { BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { NumeroGrande } from "@/components/ui/numero-grande";
 import { Tarjeta } from "@/components/ui/tarjeta";
 import { esMedioPagoValido, MEDIO_PAGO_LABELS } from "@/lib/dominio/caja";
-import { cargarMovimientosPlata, obtenerCajaSaldoInicial, obtenerSaldoCuentaMedio } from "@/lib/data/plata";
+import { leerCajaSaldoInicial, leerMovimientosPlata, leerSaldoCuentaMedio } from "@/lib/data/plata";
 import { formatCentavos } from "@/lib/money";
 import { montoEnCuenta, type MedioCuenta } from "@/lib/dominio/movimientos-plata";
 import { NEGOCIO } from "@/lib/negocio";
@@ -41,13 +41,15 @@ export default async function CuentaMedioPage({ params }: PageProps<"/plata/cuen
   const label = MEDIO_PAGO_LABELS[medioCuenta];
   const supabase = await createClient();
 
-  const [saldoRow, caja, filas] = await Promise.all([
-    obtenerSaldoCuentaMedio(supabase, medioCuenta),
-    obtenerCajaSaldoInicial(supabase, medioCuenta),
-    cargarMovimientosPlata(supabase, { tipo: "cuenta", medio: medioCuenta, limite: LIMITE_POR_TIPO }),
+  const [saldo, caja, { filas, error: errorMovimientos }] = await Promise.all([
+    leerSaldoCuentaMedio(supabase, medioCuenta),
+    leerCajaSaldoInicial(supabase, medioCuenta),
+    leerMovimientosPlata(supabase, { tipo: "cuenta", medio: medioCuenta, limite: LIMITE_POR_TIPO }),
   ]);
 
-  const saldoCentavos = saldoRow?.saldo_centavos ?? 0;
+  // Una lectura que falla es `null` ("—"), nunca 0.
+  const saldoCentavos = saldo.error ? null : (saldo.data?.saldo_centavos ?? 0);
+  const inicialCentavos = caja.error ? null : (caja.data?.saldo_inicial_centavos ?? 0);
   const items = filas.map((fila) => ({
     fila,
     montoCentavos: montoEnCuenta(fila.mov, medioCuenta) ?? 0,
@@ -58,13 +60,22 @@ export default async function CuentaMedioPage({ params }: PageProps<"/plata/cuen
       <p className="text-[15px] text-text-muted">¿Qué entró y qué salió de {label}?</p>
 
       <Tarjeta className="flex flex-col gap-3">
+        {(saldo.error || caja.error) && (
+          <p role="alert" className="text-[14px] text-accent">
+            {saldo.error ?? caja.error}
+          </p>
+        )}
         <NumeroGrande etiqueta={`Saldo en ${label} · Cuenta de ${NEGOCIO.nombre}`}>
-          <span className={saldoCentavos < 0 ? "text-accent" : undefined}>{formatCentavos(saldoCentavos)}</span>
+          {saldoCentavos === null ? (
+            "—"
+          ) : (
+            <span className={saldoCentavos < 0 ? "text-accent" : undefined}>{formatCentavos(saldoCentavos)}</span>
+          )}
         </NumeroGrande>
         <p className="text-[14px] text-text-muted">
           Saldo inicial{" "}
           <span className="text-text tabular-nums">
-            {formatCentavos(caja?.saldo_inicial_centavos ?? 0)}
+            {inicialCentavos === null ? "—" : formatCentavos(inicialCentavos)}
           </span>
           . Lo que quedó en manos de alguien no aparece acá.
         </p>
@@ -75,7 +86,12 @@ export default async function CuentaMedioPage({ params }: PageProps<"/plata/cuen
         <h2 id="cuenta-movimientos" className="text-[20px] leading-tight font-semibold text-text">
           Movimientos
         </h2>
-        <ListaMovimientos items={items} vacio={`Todavía no hay movimientos en ${label}.`} />
+        {errorMovimientos && (
+          <p role="alert" className="text-[14px] text-accent">
+            {errorMovimientos}
+          </p>
+        )}
+        <ListaMovimientos items={items} vacio={errorMovimientos ? "" : `Todavía no hay movimientos en ${label}.`} />
       </Tarjeta>
     </FormPage>
   );
