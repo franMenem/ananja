@@ -465,6 +465,7 @@ export function RevisionPedido({
           Volver a editar
         </button>
         <BotonAccion
+          data-guardar
           cargando={saving}
           textoCargando="Guardando…"
           type="button"

@@ -145,6 +145,7 @@ export function RevisionEntrega({
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row">
           <BotonAccion
+            data-guardar
             cargando={saving || avisoBuscando}
             textoCargando="Guardando…"
             type="button"

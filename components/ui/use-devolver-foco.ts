@@ -3,10 +3,10 @@
 import { useEffect, useRef } from "react";
 
 /** El botón de guardar que está a la vista: el del formulario, o el de una
- * zona marcada con `data-guardar` (la revisión de una carga). */
+ * marcado (o dentro de una zona marcada) con `data-guardar` en las revisiones. */
 function botonDeGuardar(): HTMLElement | undefined {
   return Array.from(document.querySelectorAll<HTMLElement>(
-    "[data-guardar] button:not([disabled]), form button[type='submit']:not([disabled])",
+    "button[data-guardar]:not([disabled]), [data-guardar] button:not([disabled]), form button[type='submit']:not([disabled])",
   )).find(
     (boton) => !boton.closest("[hidden]"),
   );

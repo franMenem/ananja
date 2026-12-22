@@ -556,7 +556,7 @@ export function LoteForm({
                   <>No alcanza {insumoAlert.insumo} para este pedido. Si guardás igual, queda en negativo.</>
                 ) : (
                   <>
-                    Hay {formatCantidadConUnidad(insumoAlert.disponible, unidad)}{" "}
+                    Hay {formatCantidadConUnidad(Math.max(insumoAlert.disponible, 0), unidad)}{" "}
                     de {insumoAlert.insumo}. Este pedido necesita{" "}
                     {formatCantidadConUnidad(consumoInsumo, unidad)}. Si guardás
                     igual, queda en{" "}

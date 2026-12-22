@@ -123,6 +123,21 @@ describe("ComprobanteForm durante el envío", () => {
     expect(rpc.mock.calls[1][1]).toEqual({ ...rpc.mock.calls[0][1], p_permitir_negativo: true });
   });
 
+  it("si «Guardar igual» falla, el foco va al botón de guardar", async () => {
+    rpc
+      .mockResolvedValueOnce({
+        data: null,
+        error: { message: "STOCK_INSUFICIENTE", code: "P0001", details: JSON.stringify({ producto_id: "p1", disponible: 0 }) },
+      })
+      .mockResolvedValue({ data: null, error: { message: "OTRA", code: "XX000" } });
+    await guardar();
+    const igual = () =>
+      Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.startsWith("Guardar igual"))!;
+    igual().focus();
+    await act(async () => igual().click());
+    expect(document.activeElement).toBe(q('form button[type="submit"]'));
+  });
+
   it("con botellas en los pedidos y el reparto en 0, no guarda sin pedido", async () => {
     await tocar("Restar una unidad del pedido del 5/1 de Botella 500 ml");
     expect(el!.textContent).toContain("Asignaste 0 de 1");
