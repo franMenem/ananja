@@ -9,6 +9,10 @@ const refresh = vi.fn();
 type Resp = { data: unknown; error: { message: string; details?: string | null } | null };
 const rpc = vi.fn<(nombre: string, args: Record<string, unknown>) => Promise<Resp>>();
 
+type Lectura = { data: LoteConStockDeProducto[]; error: string | null };
+const leer = vi.fn<() => Promise<Lectura>>();
+
+vi.mock("@/lib/data/lotes", () => ({ leerLotesConStock: () => leer() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 vi.mock("next/link", () => ({
   useLinkStatus: () => ({ pending: false }),
@@ -54,18 +58,24 @@ const falla = (message: string, detail?: unknown): Resp => ({
 let root: Root | null = null;
 let el: HTMLDivElement | null = null;
 
-function pintar(lotes: LoteConStockDeProducto[]) {
-  act(() => root!.render(<MovimientoForm productos={PRODUCTOS} lotesConStock={lotes} motivoInicial="rotura" />));
+function pintar(lotes: LoteConStockDeProducto[], errorLotes = false) {
+  act(() =>
+    root!.render(
+      <MovimientoForm productos={PRODUCTOS} lotesConStock={lotes} errorLotes={errorLotes} motivoInicial="rotura" />,
+    ),
+  );
 }
-function montar(lotes = UN_LOTE) {
+function montar(lotes = UN_LOTE, errorLotes = false) {
   el = document.createElement("div");
   document.body.appendChild(el);
   root = createRoot(el);
-  pintar(lotes);
+  pintar(lotes, errorLotes);
 }
 beforeEach(() => {
   rpc.mockReset();
   rpc.mockResolvedValue(OK);
+  leer.mockReset();
+  leer.mockResolvedValue({ data: UN_LOTE, error: null });
   push.mockClear();
   refresh.mockClear();
 });
@@ -186,34 +196,6 @@ describe("Sacar botellas", () => {
     expect(boton("Guardar igual")).toBeUndefined();
   });
 
-  it("«Corregir cantidad» pide los datos de nuevo y el reparto se rehace al llegar, conservando lo cargado", async () => {
-    rpc.mockResolvedValueOnce(falla("STOCK_LOTE_INSUFICIENTE", { lote_id: "l1", disponible: 0 }));
-    montar(DOS_LOTES);
-    await sumar(1);
-    await guardar();
-    expect(refresh).not.toHaveBeenCalled();
-    await clic("Corregir cantidad");
-    expect(boton("Guardar igual")).toBeUndefined();
-    expect(refresh).toHaveBeenCalledTimes(1);
-
-    // Llegan los datos nuevos: del pedido viejo ya no queda nada.
-    pintar([lote("l1", "2020-01-05", 0), lote("l2", "2020-02-05", 8)]);
-    expect(el!.textContent).not.toContain("quedan 8 · ");
-    expect(el!.querySelector<HTMLInputElement>('input[aria-label="Cantidad"]')!.value).toBe("2");
-    expect((el!.querySelector("select") as HTMLSelectElement).value).toBe("rotura");
-    await guardar();
-    expect(mandado(1).p_filas).toEqual([{ lote_id: "l2", cantidad: 2 }]);
-  });
-
-  it("con varios pedidos, los datos nuevos se ven sin tocar nada", async () => {
-    rpc.mockResolvedValueOnce(falla("STOCK_LOTE_INSUFICIENTE", { lote_id: "l1", disponible: 0 }));
-    montar(DOS_LOTES);
-    await guardar();
-    await clic("Corregir cantidad");
-    pintar([lote("l1", "2020-01-05", 3), lote("l2", "2020-02-05", 8)]);
-    expect(el!.textContent).toContain("quedan 3");
-  });
-
   it("otro error se muestra como error, sin aviso", async () => {
     rpc.mockResolvedValueOnce(falla("ALGO_RARO"));
     montar();
@@ -287,14 +269,11 @@ describe("Sacar botellas: nada cambia mientras se envía", () => {
     expect(mandado(1)).toEqual({ ...mandado(0), p_permitir_negativo: true });
   });
 
-  it("si el reparto cambia igual (llegan datos nuevos), el aviso del intento viejo no se muestra", async () => {
+  it("si la página manda datos nuevos en mitad del envío, el aviso no se cierra solo", async () => {
     const soltar = await enVuelo();
     pintar([lote("l9", "2020-03-05", 8)]);
     await soltar(SIN_STOCK);
-    expect(boton("Guardar igual")).toBeUndefined();
-    expect(boton("Guardar egreso")!.disabled).toBe(false);
-    await guardar();
-    expect(mandado(1)).toMatchObject({ p_permitir_negativo: false, p_filas: [{ lote_id: "l9", cantidad: 1 }] });
+    expect(boton("Guardar igual")).toBeDefined();
   });
 
   it.each([
@@ -321,17 +300,114 @@ describe("Sacar botellas: nada cambia mientras se envía", () => {
     await act(async () => soltar(SIN_STOCK));
     expect(document.activeElement).toBe(campoNota());
   });
+});
 
-  it("sin conexión, «Corregir cantidad» solo cierra el aviso: no recarga ni pierde lo cargado", async () => {
-    rpc.mockResolvedValueOnce(SIN_STOCK);
-    montar();
-    await escribirNota("algo");
-    await guardar();
-    const sinRed = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    await clic("Corregir cantidad");
-    sinRed.mockRestore();
-    expect(refresh).not.toHaveBeenCalled();
+const ERROR_AL_ACTUALIZAR = "No se pudo actualizar cuántas quedan. Probá de nuevo o corregí la cantidad.";
+const NUEVOS = [lote("l1", "2020-01-05", 0), lote("l2", "2020-02-05", 8)];
+
+/** Aviso a la vista y «Corregir cantidad» con la lectura en vuelo. */
+async function corregir() {
+  let soltar: (l: Lectura) => void = () => {};
+  let romper: (e: Error) => void = () => {};
+  leer.mockImplementationOnce(() => new Promise((ok, mal) => ((soltar = ok), (romper = mal))));
+  rpc.mockResolvedValueOnce(SIN_STOCK);
+  montar(DOS_LOTES);
+  await sumar(1);
+  await escribirNota("algo");
+  await guardar();
+  await clic("Corregir cantidad");
+  return {
+    soltar: (l: Lectura) => act(async () => soltar(l)),
+    romper: () => act(async () => romper(new Error("sin red"))),
+  };
+}
+function nadaPerdido() {
+  expect(campoCantidad().value).toBe("2");
+  expect(campoNota().value).toBe("algo");
+  expect(motivo().value).toBe("rotura");
+  expect(campoCantidad().matches(":disabled")).toBe(false);
+  expect(boton("Guardar egreso")!.disabled).toBe(false);
+}
+
+describe("Sacar botellas: «Corregir cantidad»", () => {
+  it("cierra el aviso y, mientras lee, no deja tocar ni guardar", async () => {
+    await corregir();
     expect(boton("Guardar igual")).toBeUndefined();
-    expect(campoNota().value).toBe("algo");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(campoCantidad().matches(":disabled")).toBe(true);
+    expect(campoNota().matches(":disabled")).toBe(true);
+    expect(el!.textContent).toContain("Actualizando…");
+    expect(el!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+    await guardar();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("al llegar, el reparto se rehace, se conserva lo cargado y el aviso nuevo no se cierra solo", async () => {
+    const { soltar } = await corregir();
+    await soltar({ data: NUEVOS, error: null });
+    nadaPerdido();
+    expect(el!.textContent).toContain("Del pedido del 5/2 (quedan 8)");
+    rpc.mockResolvedValueOnce(SIN_STOCK);
+    await guardar();
+    expect(mandado(1).p_filas).toEqual([{ lote_id: "l2", cantidad: 2 }]);
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(boton("Guardar igual")).toBeDefined();
+  });
+
+  it.each(["error", "excepción"])("si la lectura falla (%s) no se pierde nada y nada queda trabado", async (como) => {
+    const { soltar, romper } = await corregir();
+    if (como === "error") await soltar({ data: [], error: "No se pudo cargar el stock del depósito." });
+    else await romper();
+    expect(aviso()).toContain(ERROR_AL_ACTUALIZAR);
+    nadaPerdido();
+    expect(el!.textContent).toContain("quedan 8");
+    await guardar();
+    expect(mandado(1).p_filas).toEqual([{ lote_id: "l1", cantidad: 2 }]);
+    expect(el!.textContent).not.toContain(ERROR_AL_ACTUALIZAR);
+  });
+
+  it("si la lectura no contesta nunca, a los 15 segundos se destraba", async () => {
+    vi.useFakeTimers();
+    try {
+      await corregir();
+      await act(async () => vi.advanceTimersByTimeAsync(15_000));
+      expect(aviso()).toContain(ERROR_AL_ACTUALIZAR);
+      nadaPerdido();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Sacar botellas: de qué pedido", () => {
+  const NO_SUMAN = "Revisá de qué pedido sale: las cantidades por pedido no suman el total.";
+  const bajarDelViejo = () =>
+    act(async () =>
+      el!.querySelector<HTMLButtonElement>('button[aria-label="Restar una unidad del pedido del 5/1"]')!.click(),
+    );
+
+  it("con botellas en algún pedido y el reparto en 0, no guarda sin pedido", async () => {
+    montar(DOS_LOTES);
+    await bajarDelViejo();
+    expect(el!.textContent).toContain("Asignaste 0 de 1");
+    await guardar();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(el!.textContent).toContain(NO_SUMAN);
+  });
+
+  it.each([
+    ["todos los pedidos en 0", [lote("l1", "2020-01-05", 0), lote("l2", "2020-02-05", 0)]],
+    ["sin pedidos", []],
+  ])("con %s va sin pedido y la base controla el total", async (_que, lotes) => {
+    montar(lotes);
+    await guardar();
+    expect(mandado().p_filas).toEqual([{ cantidad: 1 }]);
+  });
+
+  it("si no se pudo leer de qué pedido sale, avisa y deja guardar", async () => {
+    montar([], true);
+    expect(el!.textContent).toContain("No se pudo cargar de qué pedido sale. Recargá la página.");
+    await guardar();
+    expect(mandado().p_filas).toEqual([{ cantidad: 1 }]);
   });
 });

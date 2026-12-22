@@ -16,11 +16,16 @@ import { SeccionForm } from "@/components/ui/seccion-form";
 import { Segmentos } from "@/components/ui/segmentos";
 import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
 import { SetFormHeader } from "@/components/page-header-context";
+import { leerLotesConStock } from "@/lib/data/lotes";
 import { avisoStockEgreso } from "@/lib/dominio/egreso-manual";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { MOTIVOS_EGRESO_MANUAL } from "@/lib/dominio/movimientos-stock";
 import { lotesDeProducto, type LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
-import { fusionarFilasDuplicadas, hayDescuadre } from "@/lib/dominio/lotes-split";
+import {
+  fusionarFilasDuplicadas,
+  hayDescuadre,
+  lotesConStock as pedidosConBotellas,
+} from "@/lib/dominio/lotes-split";
 import { createClient } from "@/lib/supabase/client";
 import { useVendedorActual } from "@/lib/vendedor-actual";
 import type { Tables } from "@/lib/types";
@@ -48,6 +53,8 @@ type MovimientoFormProps = {
   productos: Producto[];
   /** Lotes con stock del producto elegido — ver `lib/lotes-disponibles.ts`. */
   lotesConStock: LoteConStockDeProducto[];
+  /** La página no pudo leer de qué pedido sale: se avisa, sin bloquear. */
+  errorLotes?: boolean;
   /** Motivo con el que arranca el selector. Sin atajo no hay nada elegido
    * (hay que elegir uno a propósito); el atajo `?motivo=degustacion` en
    * `/stock/nuevo` lo preselecciona. */
@@ -72,6 +79,10 @@ const TITULO = "Sacar botellas del depósito";
  * vinculado al usuario logueado.
  */
 
+const ERROR_AL_ACTUALIZAR = "No se pudo actualizar cuántas quedan. Probá de nuevo o corregí la cantidad.";
+/** Una lectura que no contesta no puede dejar el formulario trabado. */
+const ESPERA_LECTURA_MS = 15_000;
+
 const ERROR_AL_GUARDAR = "No se pudo guardar el movimiento. Probá de nuevo.";
 
 const ERRORES: Record<string, string> = {
@@ -81,6 +92,7 @@ const ERRORES: Record<string, string> = {
 export function MovimientoForm({
   productos,
   lotesConStock,
+  errorLotes = false,
   motivoInicial,
 }: MovimientoFormProps) {
   const router = useRouter();
@@ -99,16 +111,13 @@ export function MovimientoForm({
   // ComprobanteForm/EntregaForm.
   const [filasLote, setFilasLote] = useState<FilaLote[]>([]);
 
-  // Tras "Corregir cantidad" se piden los datos de nuevo. `SelectorLote`
-  // guarda su reparto, así que se vuelve a montar recién cuando llegan los
-  // `quedan` nuevos (`lotesConStock` pasa a ser otro).
-  const [lotesViejos, setLotesViejos] = useState<LoteConStockDeProducto[] | null>(null);
+  // Arrancan con lo que leyó la página y "Corregir cantidad" los vuelve a
+  // leer desde acá (un `router.refresh()` puede recargar y perder lo cargado).
+  // `version` vuelve a montar `SelectorLote`, que guarda su reparto.
+  const [lotes, setLotes] = useState(lotesConStock);
   const [version, setVersion] = useState(0);
-  if (lotesViejos !== null && lotesViejos !== lotesConStock) {
-    setLotesViejos(null);
-    setVersion(version + 1);
-    setFilasLote([]);
-  }
+  const [sinPedidos, setSinPedidos] = useState(errorLotes);
+  const [actualizando, setActualizando] = useState(false);
 
   function elegirProducto(id: string) {
     if (id === productoId) return;
@@ -116,12 +125,31 @@ export function MovimientoForm({
     setFilasLote([]);
   }
 
-  function corregirCantidad() {
+  async function corregirCantidad() {
     guardado.descartarAviso();
-    // Sin conexión, el refresco recarga la página y se pierde lo cargado.
-    if (!navigator.onLine) return;
-    setLotesViejos(lotesConStock);
-    router.refresh();
+    setActualizando(true);
+    let reloj: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { data, error } = await Promise.race([
+        leerLotesConStock(createClient()),
+        new Promise<never>((_, rechazar) => {
+          reloj = setTimeout(() => rechazar(new Error("sin respuesta")), ESPERA_LECTURA_MS);
+        }),
+      ]);
+      if (error) {
+        guardado.fallar(ERROR_AL_ACTUALIZAR);
+        return;
+      }
+      setLotes(data);
+      setSinPedidos(false);
+      setFilasLote([]);
+      setVersion((v) => v + 1);
+    } catch {
+      guardado.fallar(ERROR_AL_ACTUALIZAR);
+    } finally {
+      clearTimeout(reloj);
+      setActualizando(false);
+    }
   }
 
   /** Filas para la RPC `registrar_egreso_manual` — una por lote elegido
@@ -177,7 +205,7 @@ export function MovimientoForm({
         const aviso = avisoStockEgreso(insertError, {
           producto: productos.find((p) => p.id === intento.productoId)?.nombre ?? "el producto",
           cantidad: intento.filas.reduce((total, fila) => total + fila.cantidad, 0),
-          lotes: lotesConStock,
+          lotes,
         });
         if (aviso !== null) guardado.avisar({ mensaje: aviso, intento });
         else guardado.fallar(traducirErrorRpc(insertError.message, ERRORES, ERROR_AL_GUARDAR));
@@ -196,6 +224,7 @@ export function MovimientoForm({
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (actualizando) return;
     guardado.limpiarError();
 
     if (!productoId) {
@@ -210,7 +239,9 @@ export function MovimientoForm({
       guardado.fallar("La cantidad debe ser mayor a cero.");
       return;
     }
-    if (filasLote.length > 0 && hayDescuadre(filasLote, cantidad)) {
+    // Con botellas en algún pedido, un reparto vacío no sale "sin pedido".
+    const hayDeQuePedido = filasLote.length > 0 || pedidosConBotellas(lotesDeProducto(lotes, productoId)).length > 0;
+    if (hayDeQuePedido && hayDescuadre(filasLote, cantidad)) {
       guardado.fallar("Revisá de qué pedido sale: las cantidades por pedido no suman el total.");
       return;
     }
@@ -231,7 +262,7 @@ export function MovimientoForm({
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         {/* Mientras se envía no se puede cambiar nada de lo que se mandó. Repite
             la columna del formulario para no cambiar la disposición. */}
-        <fieldset disabled={guardado.ocupado} className="flex min-w-0 flex-col gap-5">
+        <fieldset disabled={guardado.ocupado || actualizando} className="flex min-w-0 flex-col gap-5">
           <SeccionForm titulo="¿Qué botellas salieron?">
             <Segmentos
               etiqueta="Tamaño"
@@ -249,9 +280,12 @@ export function MovimientoForm({
               <SelectorLote
                 key={`${productoId}:${version}`}
                 cantidad={cantidad}
-                lotes={lotesDeProducto(lotesConStock, productoId)}
+                lotes={lotesDeProducto(lotes, productoId)}
                 onChange={setFilasLote}
               />
+            )}
+            {sinPedidos && (
+              <Aviso role="alert">No se pudo cargar de qué pedido sale. Recargá la página.</Aviso>
             )}
           </SeccionForm>
 
@@ -312,7 +346,7 @@ export function MovimientoForm({
             <div className="mt-2 flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
-                onClick={corregirCantidad}
+                onClick={() => void corregirCantidad()}
                 disabled={guardado.ocupado}
                 className="min-h-12 flex-1 rounded-xl border border-primary bg-surface px-3 text-[16px] font-semibold text-primary disabled:opacity-45"
               >
@@ -336,7 +370,8 @@ export function MovimientoForm({
 
         <AccionesForm
           etiqueta="Guardar egreso"
-          cargando={guardado.ocupado}
+          cargando={guardado.ocupado || actualizando}
+          textoCargando={actualizando ? "Actualizando…" : undefined}
           disabled={avisoVisible !== null}
           cancelarHref="/stock"
           fija

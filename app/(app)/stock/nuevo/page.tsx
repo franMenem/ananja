@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { MovimientoForm } from "@/components/stock/movimiento-form";
 import { MOTIVOS_EGRESO_MANUAL, type MotivoEgresoManual } from "@/lib/dominio/movimientos-stock";
 import { listarProductos } from "@/lib/data/stock";
-import { obtenerLotesConStock } from "@/lib/data/lotes";
+import { leerLotesConStock } from "@/lib/data/lotes";
 import { createClient } from "@/lib/supabase/server";
 import type { Enums } from "@/lib/types";
 
@@ -36,16 +36,18 @@ export default async function StockNuevoPage({
     : undefined;
 
   const supabase = await createClient();
-  const [{ data: productos }, lotesConStock] = await Promise.all([
+  const [{ data: productos }, lotes] = await Promise.all([
     listarProductos(supabase, "asc"),
-    obtenerLotesConStock(supabase),
+    leerLotesConStock(supabase),
   ]);
 
   return (
     <div className="mx-auto w-full max-w-[720px]">
       <MovimientoForm
         productos={productos ?? []}
-        lotesConStock={lotesConStock}
+        lotesConStock={lotes.data}
+        // Si solo fallaron los costos, el selector igual se arma.
+        errorLotes={lotes.error !== null && lotes.data.length === 0}
         motivoInicial={motivoInicial}
       />
     </div>
