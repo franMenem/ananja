@@ -232,3 +232,106 @@ describe("Sacar botellas", () => {
     await act(async () => soltar(OK));
   });
 });
+
+const campoNota = () => el!.querySelector<HTMLInputElement>('input[placeholder="Ej. rotura"]')!;
+const campoCantidad = () => el!.querySelector<HTMLInputElement>('input[aria-label="Cantidad"]')!;
+const motivo = () => el!.querySelector<HTMLSelectElement>("select")!;
+async function escribirNota(valor: string) {
+  await act(async () => {
+    escribir.call(campoNota(), valor);
+    campoNota().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function elegirMotivo(valor: string) {
+  await act(async () => {
+    motivo().value = valor;
+    motivo().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+const SIN_STOCK = falla("STOCK_INSUFICIENTE", { producto: "Botella 500 ml", producto_id: "p1", disponible: 0 });
+
+/** Guarda y deja la llamada en vuelo. */
+async function enVuelo(lotes = UN_LOTE) {
+  let soltar: (r: Resp) => void = () => {};
+  rpc.mockImplementationOnce(() => new Promise((r) => (soltar = r)));
+  montar(lotes);
+  await guardar();
+  return (r: Resp) => act(async () => soltar(r));
+}
+
+describe("Sacar botellas: nada cambia mientras se envía", () => {
+  it("tamaño, cantidad, reparto, motivo, nota y «Cargarla como venta» quedan deshabilitados y vuelven", async () => {
+    const soltar = await enVuelo(DOS_LOTES);
+    const campos = () => [
+      boton("Botella 250 ml")!,
+      campoCantidad(),
+      el!.querySelector('button[aria-label="Sumar una unidad"]')!,
+      el!.querySelector('button[aria-label="Sumar una unidad del pedido del 5/2"]')!,
+      motivo(),
+      campoNota(),
+      boton("Cargarla como venta")!,
+    ];
+    expect(campos().map((c) => c.matches(":disabled"))).toEqual(Array(7).fill(true));
+    await soltar(SIN_STOCK);
+    expect(campos().map((c) => c.matches(":disabled"))).toEqual(Array(7).fill(false));
+  });
+
+  it("tocar otro tamaño o «+» en vuelo no cambia nada, y «Guardar igual» manda el mismo intento", async () => {
+    const soltar = await enVuelo();
+    await clic("Botella 250 ml");
+    await sumar(2);
+    await soltar(SIN_STOCK);
+    expect(campoCantidad().value).toBe("1");
+    expect(boton("Botella 500 ml")!.getAttribute("aria-pressed")).toBe("true");
+    await clic("Guardar igual");
+    expect(mandado(1)).toEqual({ ...mandado(0), p_permitir_negativo: true });
+  });
+
+  it("si el reparto cambia igual (llegan datos nuevos), el aviso del intento viejo no se muestra", async () => {
+    const soltar = await enVuelo();
+    pintar([lote("l9", "2020-03-05", 8)]);
+    await soltar(SIN_STOCK);
+    expect(boton("Guardar igual")).toBeUndefined();
+    expect(boton("Guardar egreso")!.disabled).toBe(false);
+    await guardar();
+    expect(mandado(1)).toMatchObject({ p_permitir_negativo: false, p_filas: [{ lote_id: "l9", cantidad: 1 }] });
+  });
+
+  it.each([
+    ["la nota", () => escribirNota("se cayó una caja"), { p_nota: "se cayó una caja" }],
+    ["el motivo", () => elegirMotivo("regalo"), { p_motivo: "regalo" }],
+  ])("cambiar %s con el aviso a la vista lo cierra: se guarda lo que se ve", async (_que, cambiar, esperado) => {
+    const soltar = await enVuelo();
+    await soltar(SIN_STOCK);
+    await cambiar();
+    expect(boton("Guardar igual")).toBeUndefined();
+    rpc.mockResolvedValueOnce(SIN_STOCK);
+    await guardar();
+    await clic("Guardar igual");
+    expect(mandado(2)).toMatchObject({ ...esperado, p_permitir_negativo: true });
+  });
+
+  it("si se envió con Enter desde un campo, el foco vuelve ahí", async () => {
+    let soltar: (r: Resp) => void = () => {};
+    rpc.mockImplementationOnce(() => new Promise((r) => (soltar = r)));
+    montar();
+    campoNota().focus();
+    await guardar();
+    campoNota().blur(); // lo que hace el navegador al deshabilitarlo
+    await act(async () => soltar(SIN_STOCK));
+    expect(document.activeElement).toBe(campoNota());
+  });
+
+  it("sin conexión, «Corregir cantidad» solo cierra el aviso: no recarga ni pierde lo cargado", async () => {
+    rpc.mockResolvedValueOnce(SIN_STOCK);
+    montar();
+    await escribirNota("algo");
+    await guardar();
+    const sinRed = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await clic("Corregir cantidad");
+    sinRed.mockRestore();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(boton("Guardar igual")).toBeUndefined();
+    expect(campoNota().value).toBe("algo");
+  });
+});
