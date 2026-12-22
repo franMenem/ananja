@@ -33,10 +33,12 @@ export async function PagosTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-[15px] text-text-muted">
-        {filas.length} {filas.length === 1 ? "pago" : "pagos"}
-        {pendientes > 0 ? ` · ${pendientes} por confirmar` : ""}
-      </p>
+      {!error && (
+        <p className="text-[15px] text-text-muted">
+          {filas.length} {filas.length === 1 ? "pago" : "pagos"}
+          {pendientes > 0 ? ` · ${pendientes} por confirmar` : ""}
+        </p>
+      )}
 
       {error ? (
         <p role="alert" className="text-[16px] text-accent">

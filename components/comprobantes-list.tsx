@@ -2,15 +2,30 @@
 
 import { BOTON_PRIMARIO } from "@/components/ui/boton";
 import { claseChip } from "@/components/ui/chip";
-import { Fila, ListaTarjeta } from "@/components/ui/fila";
 import { Pastilla } from "@/components/ui/pastilla";
 import { Tarjeta } from "@/components/ui/tarjeta";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 
+import { CeldaLink, DebeAngosto, PLATA, PRIMERA, FECHA, SOLO_ANCHO, SOLO_ANGOSTO, SUBLINEA } from "@/components/comprobantes/celda-link";
+import { FilaGrupo } from "@/components/comprobantes/fila-grupo";
 import { MiniaturaComprobante } from "@/components/comprobantes/miniatura-comprobante";
+import {
+  CELDA_PRIMERA_CON_LINK,
+  CELDA_TOTAL,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  FILA_TOTAL,
+  LINK_PRIMERA,
+  TABLA_AJUSTADA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TEXTO,
+  TH_TOTAL,
+} from "@/components/ui/tabla";
+import { agruparPorFecha, totalMontos } from "@/lib/dominio/ventas-tabla";
 import { etiquetaMedioPago, type MedioPago } from "@/lib/etiquetas/medio-pago";
-import { formatFechaCorta, hoyISO, rotuloGrupoFecha } from "@/lib/fechas";
+import { fechaDeTabla, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { NEGOCIO } from "@/lib/negocio";
 import { LinkBoton } from "@/components/ui/link-boton";
@@ -18,7 +33,8 @@ import { LinkBoton } from "@/components/ui/link-boton";
 export type ComprobanteRow = {
   id: string;
   montoCentavos: number;
-  debeCentavos: number;
+  /** `null`: no se pudo leer el saldo (no es lo mismo que "Cobrado"). */
+  debeCentavos: number | null;
   medioPago: MedioPago;
   fecha: string; // YYYY-MM-DD
   isPdf: boolean;
@@ -38,11 +54,14 @@ const FILTROS: { value: MedioPago | "todos"; label: string }[] = [
   { value: "efectivo", label: "Efectivo" },
 ];
 
+const COLUMNAS = 5;
+
 /** Estado de cobro de una venta: "Debe $X" (rojo) si queda algo por cobrar,
- * "Cobrado" (verde) si no. */
-function EstadoCobro({ row }: { row: ComprobanteRow }) {
-  return row.debeCentavos > 0 ? (
-    <Pastilla variante="debe">Debe {formatCentavos(row.debeCentavos)}</Pastilla>
+ * "Cobrado" (verde) si no, "—" si no se pudo leer. */
+function EstadoCobro({ debeCentavos }: { debeCentavos: number | null }) {
+  if (debeCentavos === null) return <span className="text-text-muted">—</span>;
+  return debeCentavos > 0 ? (
+    <Pastilla variante="debe">Debe {formatCentavos(debeCentavos)}</Pastilla>
   ) : (
     <Pastilla variante="ok">Cobrado</Pastilla>
   );
@@ -52,20 +71,15 @@ function tituloDe(row: ComprobanteRow): string {
   return row.clienteNombre ?? row.vendedorNombre ?? "Venta";
 }
 
-function Miniatura({
-  row,
-  size,
-}: {
-  row: ComprobanteRow;
-  size: "sm" | "md";
-}) {
+/** "2×500 ml · quién vendió" (quién solo si el título es el cliente). */
+function detalleDe(row: ComprobanteRow): string {
+  const vendedor = row.vendedorNombre && row.clienteNombre ? ` · ${row.vendedorNombre}` : "";
+  return `${row.cantidadesLabel}${vendedor}`;
+}
+
+function Miniatura({ row }: { row: ComprobanteRow }) {
   return (
-    <MiniaturaComprobante
-      tieneImagen={row.tieneImagen}
-      isPdf={row.isPdf}
-      signedUrl={row.signedUrl}
-      size={size}
-    />
+    <MiniaturaComprobante tieneImagen={row.tieneImagen} isPdf={row.isPdf} signedUrl={row.signedUrl} size="sm" />
   );
 }
 
@@ -77,17 +91,7 @@ export function ComprobantesList({ rows }: { rows: ComprobanteRow[] }) {
     () => (filtro === "todos" ? rows : rows.filter((r) => r.medioPago === filtro)),
     [rows, filtro],
   );
-
-  const grupos = useMemo(() => {
-    const map = new Map<string, ComprobanteRow[]>();
-    for (const row of filtered) {
-      const key = rotuloGrupoFecha(row.fecha, hoy);
-      const list = map.get(key) ?? [];
-      list.push(row);
-      map.set(key, list);
-    }
-    return [...map.entries()];
-  }, [filtered, hoy]);
+  const grupos = useMemo(() => agruparPorFecha(filtered, hoy), [filtered, hoy]);
 
   if (rows.length === 0) {
     return (
@@ -127,98 +131,106 @@ export function ComprobantesList({ rows }: { rows: ComprobanteRow[] }) {
         <p className="py-6 text-center text-[16px] text-text-muted">No hay ventas con ese medio de pago.</p>
       ) : (
         <>
-          {/* Lista agrupada — celular */}
-          <div className="flex flex-col gap-4 md:hidden">
-            {grupos.map(([grupo, items]) => (
-              <section key={grupo} className="flex flex-col gap-1.5">
-                <h2 className="px-1 text-[15px] font-semibold text-text-muted">{grupo}</h2>
-                <ListaTarjeta className="px-4">
-                  {items.map((row) => (
-                    <Link prefetch={false} key={row.id} href={`/comprobantes/${row.id}`} className="flex items-center gap-3 py-2">
-                      <Miniatura row={row} size="sm" />
-                      <Fila
-                        className="min-w-0 flex-1"
-                        titulo={<span className="break-words">{tituloDe(row)}</span>}
-                        detalle={
-                          <div className="flex flex-col gap-1">
-                            <span className="break-words">
-                              {row.cantidadesLabel}
-                              {row.vendedorNombre && row.clienteNombre ? ` · ${row.vendedorNombre}` : ""}
-                              {" · "}
-                              {row.fecha === hoy ? "hoy" : formatFechaCorta(row.fecha)}
-                            </span>
-                            {!row.tieneImagen && (
-                              <span>
-                                <Pastilla variante="aviso">Sin comprobante</Pastilla>
+          <ContenedorTabla aria-label="Ventas">
+            <table className={TABLA_AJUSTADA}>
+              <thead>
+                <tr className={FILA_ENCABEZADO}>
+                  <th scope="col" className={`${TH_PRIMERA} ${PRIMERA}`}>
+                    Fecha
+                  </th>
+                  <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
+                    Venta
+                  </th>
+                  <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
+                    Medio
+                  </th>
+                  <th scope="col" className={`${TH_NUMERO} ${PLATA}`}>
+                    Monto
+                  </th>
+                  <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
+                    Estado
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {grupos.map(([grupo, items]) => (
+                  <Fragment key={grupo}>
+                    <FilaGrupo rotulo={grupo} columnas={COLUMNAS} />
+                    {items.map((row) => {
+                      const href = `/comprobantes/${row.id}`;
+                      return (
+                        <tr key={row.id}>
+                          <th scope="row" className={`${CELDA_PRIMERA_CON_LINK} h-px`}>
+                            <Link
+                              prefetch={false}
+                              href={href}
+                              className={`${LINK_PRIMERA} h-full ${PRIMERA}`}
+                            >
+                              <span className="flex min-w-0 flex-col gap-1">
+                                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className={SOLO_ANGOSTO}>
+                                    <Miniatura row={row} />
+                                  </span>
+                                  <span className={FECHA}>{fechaDeTabla(row.fecha, hoy)}</span>
+                                </span>
+                                <span className={SUBLINEA}>
+                                  <span className="text-[16px] font-semibold text-text">{tituloDe(row)}</span>
+                                  <span>{detalleDe(row)}</span>
+                                  <span>{etiquetaMedioPago(row.medioPago)}</span>
+                                  {!row.tieneImagen && (
+                                    <span>
+                                      <Pastilla variante="aviso" className="!whitespace-normal !leading-tight">
+                                        Sin comprobante
+                                      </Pastilla>
+                                    </span>
+                                  )}
+                                </span>
                               </span>
-                            )}
-                          </div>
-                        }
-                        valor={
-                          <div className="flex flex-col items-end gap-1">
-                            <span>{formatCentavos(row.montoCentavos)}</span>
-                            <EstadoCobro row={row} />
-                          </div>
-                        }
-                      />
-                    </Link>
-                  ))}
-                </ListaTarjeta>
-              </section>
-            ))}
-
-            <LinkBoton prefetch={false} href="/comprobantes/nuevo" className={`${BOTON_PRIMARIO} flex`}>
-              + Cargar comprobante
-            </LinkBoton>
-          </div>
-
-          {/* Tabla — escritorio */}
-          <Tarjeta className="hidden md:block">
-            <div className="overflow-x-auto">
-              <div className="flex min-w-[760px] gap-3.5 border-b border-border pb-2.5 text-[14px] text-text-muted">
-                <span className="w-14 shrink-0" />
-                <span className="w-[82px] shrink-0">Fecha</span>
-                <span className="min-w-0 flex-1">Venta</span>
-                <span className="w-[110px] shrink-0">Medio</span>
-                <span className="w-[120px] shrink-0 text-right">Monto</span>
-                <span className="w-[150px] shrink-0">Estado</span>
-              </div>
-              <div className="flex min-w-[760px] flex-col divide-y divide-line">
-                {filtered.map((row) => (
-                  <Link
-                    prefetch={false}
-                    key={row.id}
-                    href={`/comprobantes/${row.id}`}
-                    className="flex min-h-14 items-center gap-3.5 py-2 hover:bg-background"
-                  >
-                    <span className="w-14 shrink-0">
-                      <Miniatura row={row} size="md" />
-                    </span>
-                    <span className="w-[82px] shrink-0 text-[14px] text-text-muted tabular-nums">
-                      {formatFechaCorta(row.fecha)}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[16px] font-semibold text-text" title={tituloDe(row)}>
-                        {tituloDe(row)}
-                      </span>
-                      <span className="truncate text-[14px] text-text-muted" title={row.cantidadesLabel}>
-                        {row.cantidadesLabel}
-                        {row.vendedorNombre && row.clienteNombre ? ` · ${row.vendedorNombre}` : ""}
-                      </span>
-                    </span>
-                    <span className="w-[110px] shrink-0 text-[15px] text-text">{etiquetaMedioPago(row.medioPago)}</span>
-                    <span className="w-[120px] shrink-0 text-right text-[16px] font-semibold whitespace-nowrap text-text tabular-nums">
-                      {formatCentavos(row.montoCentavos)}
-                    </span>
-                    <span className="flex w-[150px] shrink-0 flex-col items-start gap-1">
-                      <EstadoCobro row={row} />
-                      {!row.tieneImagen && <Pastilla variante="aviso">Sin comprobante</Pastilla>}
-                    </span>
-                  </Link>
+                            </Link>
+                          </th>
+                          <CeldaLink href={href} tdClassName={SOLO_ANCHO} className="gap-3 py-2">
+                            <Miniatura row={row} />
+                            <span className="flex min-w-[8rem] flex-1 flex-col">
+                              <span className="font-semibold text-text [overflow-wrap:anywhere]">{tituloDe(row)}</span>
+                              <span className="text-[14px] text-text-muted">{detalleDe(row)}</span>
+                            </span>
+                          </CeldaLink>
+                          <CeldaLink href={href} tdClassName={SOLO_ANCHO} className="text-[15px] text-text">
+                            {etiquetaMedioPago(row.medioPago)}
+                          </CeldaLink>
+                          <CeldaLink href={href} numero className={`${PLATA} font-semibold whitespace-nowrap text-text`}>
+                            <span>
+                              <span className="block">{formatCentavos(row.montoCentavos)}</span>
+                              <DebeAngosto centavos={row.debeCentavos} alDia="Cobrado" />
+                            </span>
+                          </CeldaLink>
+                          <CeldaLink href={href} tdClassName={SOLO_ANCHO} className="flex-col !items-start justify-center gap-1 pr-4 lg:pr-5">
+                            <EstadoCobro debeCentavos={row.debeCentavos} />
+                            {!row.tieneImagen && <Pastilla variante="aviso">Sin comprobante</Pastilla>}
+                          </CeldaLink>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
                 ))}
-              </div>
-            </div>
-          </Tarjeta>
+              </tbody>
+              <tfoot>
+                <tr className={FILA_TOTAL}>
+                  <th scope="row" className={`${TH_TOTAL} ${PRIMERA}`}>
+                    Total
+                  </th>
+                  <td className={SOLO_ANCHO} />
+                  <td className={SOLO_ANCHO} />
+                  <td className={`${CELDA_TOTAL} ${PLATA} whitespace-nowrap`}>{formatCentavos(totalMontos(filtered))}</td>
+                  <td className={SOLO_ANCHO} />
+                </tr>
+              </tfoot>
+            </table>
+          </ContenedorTabla>
+
+          <LinkBoton prefetch={false} href="/comprobantes/nuevo" className={`${BOTON_PRIMARIO} flex md:hidden`}>
+            + Cargar venta
+          </LinkBoton>
         </>
       )}
     </div>

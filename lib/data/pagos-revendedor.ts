@@ -10,6 +10,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ESTADO_PAGO_PENDIENTE, type PagoRevendedorFuente } from "@/lib/dominio/pagos-revendedor";
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database } from "@/lib/types";
 
 type Supa = SupabaseClient<Database>;
@@ -31,11 +32,15 @@ const COLUMNAS_PAGO_LISTA =
 export async function listarPagosRevendedor(
   supabase: Supa,
 ): Promise<{ data: PagoRevendedorFuente[]; error: string | null }> {
-  const { data, error } = await supabase
-    .from("pagos_revendedor")
-    .select(COLUMNAS_PAGO_LISTA)
-    .order("fecha", { ascending: false })
-    .order("created_at", { ascending: false });
+  const { data, error } = await leerTodasLasPaginas((desde, hasta) =>
+    supabase
+      .from("pagos_revendedor")
+      .select(COLUMNAS_PAGO_LISTA)
+      .order("fecha", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(desde, hasta),
+  );
 
   if (error) {
     console.error("listarPagosRevendedor", error);
@@ -44,7 +49,7 @@ export async function listarPagosRevendedor(
   // Un `select` armado con una constante concatenada deja de inferirse
   // columna a columna — el cast queda encerrado acá (mismo criterio que
   // `lib/data/comprobantes.ts`).
-  return { data: (data ?? []) as unknown as PagoRevendedorFuente[], error: null };
+  return { data: data as unknown as PagoRevendedorFuente[], error: null };
 }
 
 /**

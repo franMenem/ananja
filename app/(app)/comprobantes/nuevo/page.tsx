@@ -7,7 +7,7 @@ export default function NuevoComprobantePage() {
       title="Registrar una venta"
       pregunta="¿Qué vendiste y cómo te pagaron?"
       backHref="/comprobantes"
-      backLabel="Volver a comprobantes"
+      backLabel="Volver a ventas"
     >
       <ComprobanteForm mode="crear" />
     </FormPage>

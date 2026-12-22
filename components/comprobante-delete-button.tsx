@@ -110,11 +110,11 @@ export function ComprobanteDeleteButton({
       <BottomSheet
         open={confirmacion.abierta}
         onClose={confirmacion.cancelar}
-        ariaLabel="Eliminar comprobante"
+        ariaLabel="Eliminar venta"
         variant="accent"
       >
         <span className="text-[13px] font-medium text-accent">
-          Eliminar comprobante
+          Eliminar venta
         </span>
 
         <p className="font-display mt-3 text-2xl text-text tabular-nums">

@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { listarProductos as listarProductosCatalogo } from "@/lib/data/catalogos";
 import { obtenerLotesConStock } from "@/lib/data/lotes";
 import type { LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database, Tables } from "@/lib/types";
 
 type Supa = SupabaseClient<Database>;
@@ -35,20 +36,24 @@ const COLUMNAS_COMPROBANTE_LISTA =
 export async function listarComprobantes(
   supabase: Supa,
 ): Promise<{ data: ComprobanteListRow[]; error: string | null }> {
-  const { data, error } = await supabase
-    .from("comprobantes")
-    .select(COLUMNAS_COMPROBANTE_LISTA)
-    .order("fecha", { ascending: false })
-    .order("created_at", { ascending: false });
+  const { data, error } = await leerTodasLasPaginas((desde, hasta) =>
+    supabase
+      .from("comprobantes")
+      .select(COLUMNAS_COMPROBANTE_LISTA)
+      .order("fecha", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(desde, hasta),
+  );
 
   if (error) {
     console.error("listarComprobantes", error);
-    return { data: [], error: "No se pudo cargar la lista de comprobantes." };
+    return { data: [], error: "No se pudo cargar la lista de ventas." };
   }
   // El embed anidado no tipa bien contra el jsonb que devuelve PostgREST —
   // el cast queda encerrado acá, no en la página (mismo criterio que
   // lib/data/gastos.ts).
-  return { data: (data ?? []) as unknown as ComprobanteListRow[], error: null };
+  return { data: data as unknown as ComprobanteListRow[], error: null };
 }
 
 export type SaldoComprobanteRow = {
@@ -61,15 +66,19 @@ export type SaldoComprobanteRow = {
 export async function listarSaldosComprobantes(
   supabase: Supa,
 ): Promise<{ data: SaldoComprobanteRow[]; error: string | null }> {
-  const { data, error } = await supabase
-    .from("v_saldo_comprobante")
-    .select("comprobante_id, deuda_centavos");
+  const { data, error } = await leerTodasLasPaginas<SaldoComprobanteRow>((desde, hasta) =>
+    supabase
+      .from("v_saldo_comprobante")
+      .select("comprobante_id, deuda_centavos")
+      .order("comprobante_id")
+      .range(desde, hasta),
+  );
 
   if (error) {
     console.error("listarSaldosComprobantes", error);
-    return { data: [], error: "No se pudo cargar el saldo de los comprobantes." };
+    return { data: [], error: "No se pudo cargar el saldo de las ventas." };
   }
-  return { data: data ?? [], error: null };
+  return { data, error: null };
 }
 
 // --- /comprobantes/[id] (detalle) -------------------------------------
@@ -90,20 +99,27 @@ export type ComprobanteDetalleRow = Pick<
 const COLUMNAS_COMPROBANTE_DETALLE =
   "id, monto_centavos, cobrado_centavos, medio_pago, imagen_path, fecha, nota, vendedores(nombre), clientes(id, nombre), comprobante_items(cantidad, productos(nombre, presentacion_ml), lotes_produccion(fecha))";
 
+/** "Ese id no es un uuid" (link mal copiado): no es una falla de lectura,
+ * la venta no existe. */
+const UUID_INVALIDO = "22P02";
+
 /** Un comprobante por id, con su detalle completo — usado por
- * `/comprobantes/[id]`. `null` si no existe o si la consulta falla. */
-export async function obtenerComprobante(
+ * `/comprobantes/[id]`. `data: null` sin `error` = no existe; con `error` no
+ * se sabe. */
+export async function leerComprobante(
   supabase: Supa,
   id: string,
-): Promise<ComprobanteDetalleRow | null> {
+): Promise<{ data: ComprobanteDetalleRow | null; error: string | null }> {
   const { data, error } = await supabase
     .from("comprobantes")
     .select(COLUMNAS_COMPROBANTE_DETALLE)
     .eq("id", id)
     .maybeSingle();
-  if (error) console.error("obtenerComprobante", error);
-  if (error || !data) return null;
-  return data as unknown as ComprobanteDetalleRow;
+  if (error && error.code !== UUID_INVALIDO) {
+    console.error("leerComprobante", error);
+    return { data: null, error: "No se pudo cargar la venta." };
+  }
+  return { data: (data ?? null) as unknown as ComprobanteDetalleRow | null, error: null };
 }
 
 export type SaldoComprobanteDetalle = {
@@ -112,19 +128,22 @@ export type SaldoComprobanteDetalle = {
 };
 
 /** Cobrado total / deuda de UN comprobante puntual — usado por
- * `/comprobantes/[id]`. `null` si no hay fila o la consulta falla (la
- * página ya trata ambos casos igual: usa `monto_centavos`/`0` de default). */
-export async function obtenerSaldoComprobante(
+ * `/comprobantes/[id]`. `data: null` sin `error` = no hay fila (la página usa
+ * `monto_centavos`/`0`); con `error` no se sabe y no se inventa. */
+export async function leerSaldoComprobante(
   supabase: Supa,
   id: string,
-): Promise<SaldoComprobanteDetalle | null> {
+): Promise<{ data: SaldoComprobanteDetalle | null; error: string | null }> {
   const { data, error } = await supabase
     .from("v_saldo_comprobante")
     .select("cobrado_total_centavos, deuda_centavos")
     .eq("comprobante_id", id)
     .maybeSingle();
-  if (error) console.error("obtenerSaldoComprobante", error);
-  return data ?? null;
+  if (error && error.code !== UUID_INVALIDO) {
+    console.error("leerSaldoComprobante", error);
+    return { data: null, error: "No se pudo cargar el saldo de esta venta." };
+  }
+  return { data: data ?? null, error: null };
 }
 
 export type CobroRow = Pick<
@@ -138,18 +157,22 @@ export async function listarCobrosDeComprobante(
   supabase: Supa,
   comprobanteId: string,
 ): Promise<{ data: CobroRow[]; error: string | null }> {
-  const { data, error } = await supabase
-    .from("cobros")
-    .select("id, monto_centavos, medio_pago, fecha, nota")
-    .eq("comprobante_id", comprobanteId)
-    .order("fecha", { ascending: false })
-    .order("created_at", { ascending: false });
+  const { data, error } = await leerTodasLasPaginas<CobroRow>((desde, hasta) =>
+    supabase
+      .from("cobros")
+      .select("id, monto_centavos, medio_pago, fecha, nota")
+      .eq("comprobante_id", comprobanteId)
+      .order("fecha", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(desde, hasta),
+  );
 
   if (error) {
     console.error("listarCobrosDeComprobante", error);
-    return { data: [], error: "No se pudo cargar los cobros de este comprobante." };
+    return { data: [], error: "No se pudieron cargar los cobros de esta venta." };
   }
-  return { data: data ?? [], error: null };
+  return { data, error: null };
 }
 
 // --- /comprobantes/[id]/editar ------------------------------------------

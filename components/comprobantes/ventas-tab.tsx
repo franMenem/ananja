@@ -1,3 +1,5 @@
+import { BOTON_PRIMARIO } from "@/components/ui/boton";
+import { LinkBoton } from "@/components/ui/link-boton";
 import { NumeroGrande } from "@/components/ui/numero-grande";
 import { Tarjeta } from "@/components/ui/tarjeta";
 import {
@@ -30,14 +32,14 @@ const MES_LARGO = new Intl.DateTimeFormat("es-AR", {
 export async function VentasTab() {
   const supabase = await createClient();
 
-  const [{ data: comprobantes }, { data: saldos }] = await Promise.all([
+  const [{ data: comprobantes, error }, { data: saldos, error: errorSaldos }] = await Promise.all([
     listarComprobantes(supabase),
     listarSaldosComprobantes(supabase),
   ]);
 
-  const rows = comprobantes ?? [];
+  const rows = comprobantes;
   const deudaPorComprobante = new Map<string, number>(
-    (saldos ?? []).map((s) => [s.comprobante_id ?? "", s.deuda_centavos ?? 0]),
+    saldos.map((s) => [s.comprobante_id ?? "", s.deuda_centavos ?? 0]),
   );
   // `imagen_path` puede venir null (foto opcional en ventas a crédito) —
   // se excluye de las signed URLs y esas filas quedan con el ícono de
@@ -50,7 +52,7 @@ export async function VentasTab() {
   const listRows: ComprobanteRow[] = rows.map((comprobante) => ({
     id: comprobante.id,
     montoCentavos: comprobante.monto_centavos,
-    debeCentavos: deudaPorComprobante.get(comprobante.id) ?? 0,
+    debeCentavos: errorSaldos ? null : (deudaPorComprobante.get(comprobante.id) ?? 0),
     medioPago: comprobante.medio_pago,
     fecha: comprobante.fecha,
     isPdf: comprobante.imagen_path !== null && esPathPdf(comprobante.imagen_path),
@@ -83,6 +85,9 @@ export async function VentasTab() {
   const medioMasUsado = etiquetaMedioPago(medioMasUsadoValor);
   const nombreMes = MES_LARGO.format(hoy);
 
+  // Si no se pudieron leer las ventas, ninguna cifra del mes se sabe.
+  const dato = (valor: string | number) => (error ? "—" : valor);
+
   return (
     <div className="flex flex-col gap-5">
       {/* Número héroe: cobrado en el mes. En escritorio, al lado, el resto
@@ -90,31 +95,51 @@ export async function VentasTab() {
       <Tarjeta className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end md:justify-between md:gap-x-10">
         <div className="flex min-w-0 flex-col gap-1">
           <NumeroGrande etiqueta={`Cobrado en ${nombreMes.toLowerCase()}`}>
-            {formatCentavos(totalMesCentavos)}
+            {dato(formatCentavos(totalMesCentavos))}
           </NumeroGrande>
-          <span className="text-[14px] text-text-muted">
-            {cantidadMes} {cantidadMes === 1 ? "registro" : "registros"} este mes
-          </span>
+          {!error && (
+            <span className="text-[14px] text-text-muted">
+              {cantidadMes} {cantidadMes === 1 ? "registro" : "registros"} este mes
+            </span>
+          )}
         </div>
         <dl className="hidden flex-wrap gap-x-8 gap-y-2 md:flex">
           <div className="flex min-w-[70px] flex-col">
             <dt className="text-[14px] whitespace-nowrap text-text-muted">{capitalizar(NEGOCIO.envase.plural)}</dt>
-            <dd className="text-[18px] font-semibold text-text tabular-nums">{unidadesMes}</dd>
+            <dd className="text-[18px] font-semibold text-text tabular-nums">{dato(unidadesMes)}</dd>
           </div>
           <div className="flex min-w-[110px] flex-col">
             <dt className="text-[14px] whitespace-nowrap text-text-muted">Ticket promedio</dt>
             <dd className="text-[18px] font-semibold text-text tabular-nums">
-              {formatCentavos(ticketPromedioCentavos)}
+              {dato(formatCentavos(ticketPromedioCentavos))}
             </dd>
           </div>
           <div className="flex min-w-[120px] flex-col">
             <dt className="text-[14px] whitespace-nowrap text-text-muted">Medio más usado</dt>
-            <dd className="text-[18px] font-semibold text-text">{medioMasUsado}</dd>
+            <dd className="text-[18px] font-semibold text-text">{dato(medioMasUsado)}</dd>
           </div>
         </dl>
       </Tarjeta>
 
-      <ComprobantesList rows={listRows} />
+      {error ? (
+        <>
+          <p role="alert" className="text-[16px] text-accent">
+            {error}
+          </p>
+          <LinkBoton prefetch={false} href="/comprobantes/nuevo" className={`${BOTON_PRIMARIO} flex md:hidden`}>
+            + Cargar venta
+          </LinkBoton>
+        </>
+      ) : (
+        <>
+          {errorSaldos && (
+            <p role="alert" className="text-[16px] text-accent">
+              {errorSaldos}
+            </p>
+          )}
+          <ComprobantesList rows={listRows} />
+        </>
+      )}
     </div>
   );
 }

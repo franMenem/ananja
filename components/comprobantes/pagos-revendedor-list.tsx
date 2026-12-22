@@ -1,12 +1,13 @@
 "use client";
 
 import { claseChip } from "@/components/ui/chip";
-import { Fila, ListaTarjeta } from "@/components/ui/fila";
 import { Pastilla } from "@/components/ui/pastilla";
 import { Tarjeta } from "@/components/ui/tarjeta";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 
+import { CeldaLink, PLATA, PRIMERA, FECHA, SOLO_ANCHO, SUBLINEA } from "@/components/comprobantes/celda-link";
+import { FilaGrupo } from "@/components/comprobantes/fila-grupo";
 import { MiniaturaComprobante } from "@/components/comprobantes/miniatura-comprobante";
 import {
   ESTADO_PAGO_VARIANTE,
@@ -16,9 +17,23 @@ import {
   type FiltroEstadoPago,
   type PagoRevendedorFila,
 } from "@/lib/dominio/pagos-revendedor";
+import { agruparPorFecha, totalPagos } from "@/lib/dominio/ventas-tabla";
 import { etiquetaMedioPago } from "@/lib/etiquetas/medio-pago";
-import { formatDiaMesAbrev, hoyISO, rotuloGrupoFecha } from "@/lib/fechas";
+import { fechaDeTabla, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
+import {
+  CELDA_PRIMERA_CON_LINK,
+  CELDA_TOTAL,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  FILA_TOTAL,
+  LINK_PRIMERA,
+  TABLA_AJUSTADA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TEXTO,
+  TH_TOTAL,
+} from "@/components/ui/tabla";
 
 /** Fila + lo que arma el servidor con el path de la foto (URL firmada). */
 export type PagoRevendedorItem = PagoRevendedorFila & {
@@ -38,16 +53,8 @@ export function PagosRevendedorList({ rows }: { rows: PagoRevendedorItem[] }) {
 
   const filtradas = useMemo(() => filtrarPagosPorEstado(rows, filtro), [rows, filtro]);
 
-  const grupos = useMemo(() => {
-    const map = new Map<string, PagoRevendedorItem[]>();
-    for (const row of filtradas) {
-      const key = rotuloGrupoFecha(row.fecha, hoy);
-      const list = map.get(key) ?? [];
-      list.push(row);
-      map.set(key, list);
-    }
-    return [...map.entries()];
-  }, [filtradas, hoy]);
+  const grupos = useMemo(() => agruparPorFecha(filtradas, hoy), [filtradas, hoy]);
+  const total = totalPagos(filtradas, filtro);
 
   if (rows.length === 0) {
     return (
@@ -84,64 +91,128 @@ export function PagosRevendedorList({ rows }: { rows: PagoRevendedorItem[] }) {
           {filtro === "todos" ? "No hay pagos." : MENSAJE_FILTRO_VACIO[filtro]}
         </p>
       ) : (
-        <div className="flex flex-col gap-4">
-          {grupos.map(([grupo, items]) => (
-            <section key={grupo} className="flex flex-col gap-1.5">
-              <h2 className="px-1 text-[15px] font-semibold text-text-muted">{grupo}</h2>
-              <ListaTarjeta className="px-4">
-                {items.map((row) => (
-                  <FilaPago key={row.id} row={row} />
-                ))}
-              </ListaTarjeta>
-            </section>
-          ))}
-        </div>
+        <ContenedorTabla aria-label="Pagos informados">
+          <table className={TABLA_AJUSTADA}>
+            <thead>
+              <tr className={FILA_ENCABEZADO}>
+                <th scope="col" className={`${TH_PRIMERA} ${PRIMERA}`}>
+                  Fecha
+                </th>
+                <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
+                  Quién y a quién
+                </th>
+                <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
+                  Medio
+                </th>
+                <th scope="col" className={`${TH_NUMERO} ${PLATA}`}>
+                  Monto
+                </th>
+                <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
+                  Estado
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {grupos.map(([grupo, items]) => (
+                <Fragment key={grupo}>
+                  <FilaGrupo rotulo={grupo} columnas={5} />
+                  {items.map((row) => (
+                    <FilaPago key={row.id} row={row} hoy={hoy} />
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className={FILA_TOTAL}>
+                <th scope="row" className={`${TH_TOTAL} ${PRIMERA}`}>
+                  {total.etiqueta}
+                </th>
+                <td className={SOLO_ANCHO} />
+                <td className={SOLO_ANCHO} />
+                <td className={`${CELDA_TOTAL} ${PLATA} whitespace-nowrap`}>{formatCentavos(total.centavos)}</td>
+                <td className={SOLO_ANCHO} />
+              </tr>
+            </tfoot>
+          </table>
+        </ContenedorTabla>
       )}
     </div>
   );
 }
 
-function FilaPago({ row }: { row: PagoRevendedorItem }) {
+/** Quién y a quién, motivo y nota: la columna en ancho, la sublínea en angosto. */
+function QuienPago({ row }: { row: PagoRevendedorItem }) {
   return (
-    <Link prefetch={false} href={`/tareas/pagos/${row.id}`} className="flex items-center gap-3 py-2 hover:bg-background">
-      <span className="hidden min-[380px]:block">
-        <MiniaturaComprobante
-          tieneImagen={row.imagenPath !== null}
-          isPdf={row.isPdf}
-          signedUrl={row.signedUrl}
-          size="sm"
-        />
+    <>
+      <span className="relative text-[16px] font-semibold text-text [overflow-wrap:anywhere]">
+        {row.quienPago} <span aria-hidden="true">→</span>
+        <span className="sr-only"> a </span> {row.destino}
       </span>
-      <Fila
-        className="min-w-0 flex-1"
-        titulo={
-          <span className="break-words">
-            {row.quienPago} <span aria-hidden="true">→</span>
-            <span className="sr-only"> a </span> {row.destino}
-          </span>
-        }
-        detalle={
-          <div className="flex flex-col gap-1">
-            <span className="break-words">
-              {etiquetaMedioPago(row.medioPago)} · {formatDiaMesAbrev(row.fecha)}
+      {row.estado === "rechazado" && row.motivoRechazo && (
+        <span className="text-[14px] break-words text-text-muted">Motivo: {row.motivoRechazo}</span>
+      )}
+      {row.nota && <span className="line-clamp-2 text-[14px] break-words text-text-muted italic">“{row.nota}”</span>}
+    </>
+  );
+}
+
+function Miniatura({ row }: { row: PagoRevendedorItem }) {
+  return (
+    <MiniaturaComprobante
+      tieneImagen={row.imagenPath !== null}
+      isPdf={row.isPdf}
+      signedUrl={row.signedUrl}
+      size="sm"
+    />
+  );
+}
+
+function Estado({ row, className = "" }: { row: PagoRevendedorItem; className?: string }) {
+  return (
+    <Pastilla variante={ESTADO_PAGO_VARIANTE[row.estado]} className={className}>
+      {textoEstadoPago(row)}
+    </Pastilla>
+  );
+}
+
+function FilaPago({ row, hoy }: { row: PagoRevendedorItem; hoy: string }) {
+  const href = `/tareas/pagos/${row.id}`;
+  return (
+    <tr>
+      <th scope="row" className={`${CELDA_PRIMERA_CON_LINK} h-px @max-md:max-w-none`}>
+        <Link prefetch={false} href={href} className={`${LINK_PRIMERA} h-full ${PRIMERA}`}>
+          <span className="flex min-w-0 flex-col gap-1">
+            <span className={FECHA}>{fechaDeTabla(row.fecha, hoy)}</span>
+            <span className={SUBLINEA}>
+              <QuienPago row={row} />
+              <span>{etiquetaMedioPago(row.medioPago)}</span>
+              <span>
+                <Estado row={row} className="!whitespace-normal !leading-tight" />
+              </span>
+              <span className="hidden min-[380px]:block">
+                <Miniatura row={row} />
+              </span>
             </span>
-            {row.estado === "rechazado" && row.motivoRechazo && (
-              <span className="break-words">Motivo: {row.motivoRechazo}</span>
-            )}
-            {row.nota && <span className="line-clamp-2 break-words italic">“{row.nota}”</span>}
-          </div>
-        }
-        valor={
-          <div className="flex flex-col items-end gap-1">
-            <span>{formatCentavos(row.montoCentavos)}</span>
-            <Pastilla
-              variante={ESTADO_PAGO_VARIANTE[row.estado]}
-            >
-              {textoEstadoPago(row)}
-            </Pastilla>
-          </div>
-        }
-      />
-    </Link>
+          </span>
+        </Link>
+      </th>
+      <CeldaLink href={href} tdClassName={SOLO_ANCHO} className="py-2">
+        <span className="flex min-w-[9rem] flex-col gap-1">
+          <QuienPago row={row} />
+          <span>
+            <Miniatura row={row} />
+          </span>
+        </span>
+      </CeldaLink>
+      <CeldaLink href={href} tdClassName={SOLO_ANCHO} className="text-[15px] text-text">
+        {etiquetaMedioPago(row.medioPago)}
+      </CeldaLink>
+      <CeldaLink href={href} numero className={`${PLATA} font-semibold whitespace-nowrap text-text`}>
+        {formatCentavos(row.montoCentavos)}
+      </CeldaLink>
+      <CeldaLink href={href} tdClassName={SOLO_ANCHO} className="pr-4 lg:pr-5">
+        <Estado row={row} />
+      </CeldaLink>
+    </tr>
   );
 }

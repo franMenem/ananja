@@ -23,7 +23,7 @@ export default async function EditarComprobantePage({
       pregunta="¿Qué hay que corregir de esta venta?"
       pb
       backHref={`/comprobantes/${comprobante.id}`}
-      backLabel="Volver al comprobante"
+      backLabel="Volver a la venta"
     >
       <ComprobanteForm
         mode="editar"

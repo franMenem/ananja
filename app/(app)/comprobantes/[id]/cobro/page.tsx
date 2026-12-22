@@ -24,7 +24,7 @@ export default async function CobroComprobantePage({
       title="Registrar cobro"
       pregunta="¿Cuánto te pagaron y cómo?"
       backHref={`/comprobantes/${id}`}
-      backLabel="Volver al comprobante"
+      backLabel="Volver a la venta"
     >
       <CobroForm
         comprobanteId={id}

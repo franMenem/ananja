@@ -375,7 +375,7 @@ export function interpretarErrorComprobante<P extends { id: string; nombre: stri
   }
 
   if (message === "COMPROBANTE_NO_ENCONTRADO") {
-    return { tipo: "error", mensaje: "Este comprobante ya no existe." };
+    return { tipo: "error", mensaje: "Esta venta ya no existe." };
   }
 
   if (message === "VENDEDOR_NO_REGISTRADO") {

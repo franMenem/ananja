@@ -8,14 +8,29 @@ import { IconReceipt } from "@/components/icons";
 import { Pastilla } from "@/components/ui/pastilla";
 import { VolverLink } from "@/components/volver-link";
 import {
+  CELDA_NUMERO,
+  CELDA_PRIMERA,
+  CELDA_TEXTO,
+  CELDA_TOTAL,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  FILA_TOTAL,
+  TABLA_AJUSTADA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TEXTO,
+  TH_TOTAL,
+} from "@/components/ui/tabla";
+import {
+  leerComprobante,
+  leerSaldoComprobante,
   listarCobrosDeComprobante,
-  obtenerComprobante,
-  obtenerSaldoComprobante,
 } from "@/lib/data/comprobantes";
+import { filasDeCobros, totalMontos } from "@/lib/dominio/ventas-tabla";
 import { etiquetaMedioPago } from "@/lib/etiquetas/medio-pago";
-import { formatFecha, formatFechaSinAnio } from "@/lib/fechas";
+import { fechaDeTabla, formatFecha, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
-import { formatPresentacion } from "@/lib/negocio";
+import { NEGOCIO, capitalizar, formatPresentacion } from "@/lib/negocio";
 import { getSignedUrl } from "@/lib/storage";
 import { createClient } from "@/lib/supabase/server";
 import { LinkBoton } from "@/components/ui/link-boton";
@@ -32,16 +47,37 @@ export default async function ComprobanteDetailPage({
   const { id } = await params;
   const supabase = await createClient();
 
-  const [comprobante, saldo, { data: cobros }] = await Promise.all([
-    obtenerComprobante(supabase, id),
-    obtenerSaldoComprobante(supabase, id),
+  const [
+    { data: comprobante, error: errorVenta },
+    { data: saldo, error: errorSaldo },
+    { data: cobros, error: errorCobros },
+  ] = await Promise.all([
+    leerComprobante(supabase, id),
+    leerSaldoComprobante(supabase, id),
     listarCobrosDeComprobante(supabase, id),
   ]);
 
+  if (errorVenta) {
+    return (
+      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6 pb-8">
+        <VolverLink href="/comprobantes" label="ventas" />
+        <p role="alert" className="text-[16px] text-accent">
+          {errorVenta}
+        </p>
+      </div>
+    );
+  }
   if (!comprobante) notFound();
 
-  const cobradoTotalCentavos = saldo?.cobrado_total_centavos ?? comprobante.monto_centavos;
-  const deudaCentavos = saldo?.deuda_centavos ?? 0;
+  // Sin fila de saldo (y sin error) la venta está cobrada entera; si la
+  // lectura falló no se sabe: ni cifras ni acciones que dependan de ellas.
+  const cobradoTotalCentavos = errorSaldo ? null : (saldo?.cobrado_total_centavos ?? comprobante.monto_centavos);
+  const deudaCentavos = errorSaldo ? null : (saldo?.deuda_centavos ?? 0);
+  const debe = deudaCentavos !== null && deudaCentavos > 0;
+  const saldoCompleto = !errorSaldo && !errorCobros;
+
+  const hoy = hoyISO();
+  const filasCobro = filasDeCobros([comprobante], cobros);
 
   // La foto es opcional (ej. ventas a crédito), así que `imagen_path`
   // puede venir null. Sin foto no hay nada que firmar ni PDF que detectar.
@@ -61,7 +97,7 @@ export default async function ComprobanteDetailPage({
   return (
     <div className="mx-auto w-full max-w-[760px]">
       <div className="flex flex-col gap-6 pb-8">
-        <VolverLink href="/comprobantes" label="comprobantes" />
+        <VolverLink href="/comprobantes" label="ventas" />
 
         <div className="flex flex-col gap-1">
           <span className="text-[14px] text-text-muted">
@@ -73,9 +109,7 @@ export default async function ComprobanteDetailPage({
             <span className="font-display text-[clamp(28px,9vw,40px)] leading-none text-text tabular-nums">
               {formatCentavos(comprobante.monto_centavos)}
             </span>
-            {deudaCentavos > 0 && (
-              <Pastilla variante="debe">Debe {formatCentavos(deudaCentavos)}</Pastilla>
-            )}
+            {debe && <Pastilla variante="debe">Debe {formatCentavos(deudaCentavos)}</Pastilla>}
           </div>
         </div>
 
@@ -108,32 +142,58 @@ export default async function ComprobanteDetailPage({
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5 text-[16px] text-text">
-          <p>
-            {items
-              .map((item) => {
-                // Un mismo producto puede aparecer en más de una fila
-                // cuando cada una sale de un lote distinto
-                // (comprobante_items.lote_id, ver
-                // supabase/migrations/0028_costos_por_lote.sql) — se
-                // itemiza cada fila con su propio lote en vez de agruparlas,
-                // así queda claro de dónde salió cada una.
-                const base = `${item.cantidad}×${formatPresentacion(item.productos?.presentacion_ml)}`;
-                const lote = item.lotes_produccion?.fecha
-                  ? ` (pedido ${formatFechaSinAnio(item.lotes_produccion.fecha)})`
-                  : "";
-                return `${base}${lote}`;
-              })
-              .join(" + ")}
-          </p>
+        <ContenedorTabla aria-label="Qué se vendió">
+          <table className={TABLA_AJUSTADA}>
+            <thead>
+              <tr className={FILA_ENCABEZADO}>
+                <th scope="col" className={TH_PRIMERA}>
+                  Tamaño
+                </th>
+                <th scope="col" className={TH_TEXTO}>
+                  Pedido
+                </th>
+                <th scope="col" className={TH_NUMERO}>
+                  {capitalizar(NEGOCIO.envase.plural)}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* Un mismo producto puede aparecer en más de una fila cuando
+                  cada una sale de un pedido distinto
+                  (comprobante_items.lote_id, 0028_costos_por_lote.sql): se
+                  itemiza cada una con su pedido. */}
+              {items.map((item, i) => (
+                <tr key={i}>
+                  <th scope="row" className={CELDA_PRIMERA}>
+                    {formatPresentacion(item.productos?.presentacion_ml)}
+                  </th>
+                  <td className={CELDA_TEXTO}>
+                    {item.lotes_produccion?.fecha ? fechaDeTabla(item.lotes_produccion.fecha, hoy) : "—"}
+                  </td>
+                  <td className={CELDA_NUMERO}>{item.cantidad}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className={FILA_TOTAL}>
+                <th scope="row" className={TH_TOTAL}>
+                  Total
+                </th>
+                <td />
+                <td className={CELDA_TOTAL}>{items.reduce((suma, item) => suma + item.cantidad, 0)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </ContenedorTabla>
 
+        <div className="flex flex-col gap-1.5 text-[16px] text-text">
           {comprobante.clientes && (
             <p className="text-text-muted">
               Cliente:{" "}
               <Link
                 prefetch={false}
                 href={`/clientes/${comprobante.clientes.id}`}
-                className="font-medium text-primary"
+                className="py-3 font-medium text-primary"
               >
                 {comprobante.clientes.nombre}
               </Link>
@@ -146,31 +206,29 @@ export default async function ComprobanteDetailPage({
         </div>
 
         <div className="flex flex-col gap-3 border-t border-border pt-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
             <span className="text-[13px] text-text-muted">
               Cobrado / Debe
             </span>
             <span className="text-[16px] font-medium tabular-nums text-text">
-              {formatCentavos(cobradoTotalCentavos)}
-              {deudaCentavos > 0 && (
-                <span className="ml-2 text-accent">
-                  Debe {formatCentavos(deudaCentavos)}
-                </span>
-              )}
+              {cobradoTotalCentavos === null ? "—" : formatCentavos(cobradoTotalCentavos)}
+              {debe && <span className="ml-2 text-accent">Debe {formatCentavos(deudaCentavos)}</span>}
             </span>
           </div>
 
+          {(errorSaldo ?? errorCobros) && (
+            <p role="alert" className="text-[16px] text-accent">
+              {errorSaldo ?? errorCobros}
+            </p>
+          )}
+
           <CobrosList
-            cobros={(cobros ?? []).map((cobro) => ({
-              id: cobro.id,
-              montoCentavos: cobro.monto_centavos,
-              medioPago: cobro.medio_pago,
-              fecha: cobro.fecha,
-              nota: cobro.nota,
-            }))}
+            cobros={filasCobro}
+            totalCentavos={errorCobros ? null : totalMontos(filasCobro)}
+            hoy={hoy}
           />
 
-          {deudaCentavos > 0 && (
+          {saldoCompleto && debe && (
             <Link
               prefetch={false}
               href={`/comprobantes/${id}/cobro`}
@@ -189,19 +247,21 @@ export default async function ComprobanteDetailPage({
           >
             Editar
           </LinkBoton>
-          <ComprobanteDeleteButton
-            comprobanteId={id}
-            cobradoAlMomentoCentavos={comprobante.cobrado_centavos}
-            medioPago={comprobante.medio_pago}
-            cobros={(cobros ?? []).map((cobro) => ({
-              montoCentavos: cobro.monto_centavos,
-              medioPago: cobro.medio_pago,
-            }))}
-            items={items.map((item) => ({
-              cantidad: item.cantidad,
-              presentacionMl: item.productos?.presentacion_ml ?? null,
-            }))}
-          />
+          {saldoCompleto && (
+            <ComprobanteDeleteButton
+              comprobanteId={id}
+              cobradoAlMomentoCentavos={comprobante.cobrado_centavos}
+              medioPago={comprobante.medio_pago}
+              cobros={cobros.map((cobro) => ({
+                montoCentavos: cobro.monto_centavos,
+                medioPago: cobro.medio_pago,
+              }))}
+              items={items.map((item) => ({
+                cantidad: item.cantidad,
+                presentacionMl: item.productos?.presentacion_ml ?? null,
+              }))}
+            />
+          )}
         </div>
       </div>
     </div>

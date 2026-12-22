@@ -18,7 +18,7 @@ type MedioPago = Enums<"medio_pago">;
 const ERRORES: Record<string, string> = {
   MONTO_INVALIDO: "Ingresá un monto válido.",
   COBRO_EXCEDE_DEUDA: "El cobro supera lo que debe.",
-  COMPROBANTE_NO_ENCONTRADO: "Este comprobante ya no existe.",
+  COMPROBANTE_NO_ENCONTRADO: "Esta venta ya no existe.",
   NO_AUTORIZADO: "No tenés permiso para esto.",
 };
 

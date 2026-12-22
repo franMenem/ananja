@@ -45,7 +45,7 @@ export function CobroDeleteButton({ cobroId, montoCentavos }: CobroDeleteButtonP
       <button
         type="button"
         onClick={confirmacion.abrir}
-        className="relative text-[13px] text-text-muted before:absolute before:inset-x-[-8px] before:inset-y-[-14px] before:content-[''] hover:text-accent"
+        className="min-h-11 min-w-11 text-[13px] text-text-muted hover:text-accent"
       >
         Eliminar
       </button>
