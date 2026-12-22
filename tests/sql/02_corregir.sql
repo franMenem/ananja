@@ -176,6 +176,25 @@ select t.ok((select fecha from entregas_revendedor) = t.hoy() - 15, 'fecha nueva
 select t.ok((select count(*) from (select * from ventas_revendedor except select * from v0) x) = 0, 'las ventas no se mueven');
 rollback;
 
+-- ── Fechas anteriores a 2020 ─────────────────────────────────────────────
+begin;
+select t.lote('L1', 10, 20, 0);
+create temp table e as select t.entrega('rev', jsonb_build_array(t.r('b250','L1',5))) as id;
+create temp table c as select jsonb_build_array(t.r('b250','L1',5, t.item(id,'b250','L1'))) as items from e;
+select t.error(t.q_corregir(id, items, date '2019-12-31'), 'FECHA_INVALIDA') from e, c;
+select t.error(t.q_corregir(id, items, date '0202-05-01'), 'FECHA_INVALIDA') from e, c;
+select t.error(t.q_corregir(id, items, '-infinity'::date), 'FECHA_INVALIDA') from e, c;
+select t.corregir(id, items, date '2020-01-01') from e, c;
+select t.ok((select fecha from entregas_revendedor) = date '2020-01-01', 'el primer día aceptado');
+-- Una entrega que ya tenía una fecha anterior: se corrige si no se la cambia.
+update entregas_revendedor set fecha = date '2019-05-05';
+create temp table c2 as select jsonb_build_array(t.r('b250','L1',6, t.item(id,'b250','L1'))) as items from e;
+select t.error(t.q_corregir(id, items, date '2019-05-06'), 'FECHA_INVALIDA') from e, c2;
+select t.corregir(id, items) from e, c2;
+select t.ok((select fecha = date '2019-05-05' from entregas_revendedor) and t.en_poder('rev','b250') = 6,
+  'corregida sin tocar la fecha vieja');
+rollback;
+
 -- ── Devolución, reintentos y cambios de otro admin ───────────────────────
 begin;
 select t.lote('L1', 10, 20, 0);

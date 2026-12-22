@@ -139,6 +139,14 @@ describe("revisarCorreccion", () => {
     // Adelantarla se permite, aunque siga después de la venta.
     expect(revisar([item()], [], { fecha: "2026-09-20", primeraVenta: "2026-09-10" }).errorFecha).toBeNull();
   });
+  it("antes de 2020 no, salvo que la fecha no cambie", () => {
+    for (const fecha of ["2019-12-31", "0202-05-01", "20226-10-01"]) {
+      expect(revisar([item()], [], { fecha }).errorFecha).toBe("Revisá la fecha.");
+    }
+    expect(revisar([item()], [], { fecha: "2020-01-01" }).errorFecha).toBeNull();
+    const vieja = revisar([item()], [{ cantidad: 7 }], { fecha: "2019-05-05", fechaOriginal: "2019-05-05" });
+    expect(vieja).toMatchObject({ errorFecha: null, puedeGuardar: true });
+  });
   it("arma el pedido con lo que queda y lo que vio", () => {
     const items = [item(), item({ id: "b", loteId: null })];
     const renglones = renglonesIniciales(items);

@@ -402,7 +402,9 @@ begin
   perform pg_advisory_xact_lock(hashtext('ananja:deposito'));
 
   -- ── Validaciones de forma ──────────────────────────────────────────────
-  if p_fecha is null then
+  -- Antes de 2020 (incluye '-infinity') es un error de tipeo. Una entrega que
+  -- ya tuviera una fecha así se puede corregir mientras la fecha no cambie.
+  if p_fecha is null or (p_fecha < date '2020-01-01' and p_fecha is distinct from v_e.fecha) then
     raise exception 'FECHA_INVALIDA';
   end if;
   if p_fecha > (now() at time zone 'America/Argentina/Buenos_Aires')::date then

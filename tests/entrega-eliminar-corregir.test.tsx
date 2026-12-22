@@ -122,6 +122,14 @@ describe("CorregirEntregaForm", () => {
     expect(router.push).toHaveBeenCalledWith("/revendedores/r");
   });
 
+  it("el campo de fecha no traba una entrega que ya era anterior a 2020", () => {
+    const fecha = () => caja.querySelector<HTMLInputElement>('input[type="date"]')!;
+    pintar();
+    expect(fecha().min).toBe("2020-01-01");
+    pintar({ fechaOriginal: "2019-05-05" });
+    expect(fecha().min).toBe("");
+  });
+
   it("si la entrega cambió lo dice, ofrece volver a abrirla y los datos quedan", async () => {
     rpc.mockResolvedValue({ error: { message: "ENTREGA_CAMBIO" } });
     pintar();

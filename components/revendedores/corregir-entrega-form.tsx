@@ -14,6 +14,7 @@ import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import {
   armarPedidoCorreccion,
   cambiaPedido,
+  FECHA_MINIMA_ENTREGA,
   renglonesIniciales,
   resumenDeposito,
   revisarCorreccion,
@@ -106,7 +107,14 @@ export function CorregirEntregaForm({
       className="flex flex-col gap-5"
     >
       <Campo id="fecha" etiqueta="Fecha" error={revision.errorFecha}>
-        <Entrada type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} />
+        <Entrada
+          type="date"
+          value={fecha}
+          // Sin `min` si la entrega ya es anterior: el navegador no dejaría guardar.
+          min={fechaOriginal >= FECHA_MINIMA_ENTREGA ? FECHA_MINIMA_ENTREGA : undefined}
+          max={hoy}
+          onChange={(e) => setFecha(e.target.value)}
+        />
       </Campo>
 
       {renglones.map((r, indice) => {

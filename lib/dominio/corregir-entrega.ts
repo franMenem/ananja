@@ -310,6 +310,9 @@ export interface RevisionCorreccion {
   puedeGuardar: boolean;
 }
 
+/** La primera fecha que la base acepta al cambiarla (0096). */
+export const FECHA_MINIMA_ENTREGA = "2020-01-01";
+
 export function revisarCorreccion(args: {
   items: readonly ItemACorregir[];
   renglones: readonly RenglonCorreccion[];
@@ -360,6 +363,8 @@ export function revisarCorreccion(args: {
   const cambioFecha = fecha !== fechaOriginal;
   let errorFecha: string | null = null;
   if (!fecha) errorFecha = "Poné la fecha.";
+  // Con la fecha sin cambiar no se valida: una entrega vieja se puede corregir.
+  else if (cambioFecha && (fecha.length !== 10 || fecha < FECHA_MINIMA_ENTREGA)) errorFecha = FIJOS.FECHA_INVALIDA;
   else if (cambioFecha && fecha > hoy) errorFecha = "La fecha no puede ser posterior a hoy.";
   // La base solo lo mira al pasarla para más adelante.
   else if (fecha > fechaOriginal && primeraVenta !== null && fecha > primeraVenta)
