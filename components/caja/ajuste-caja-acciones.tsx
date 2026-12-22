@@ -142,14 +142,14 @@ export function AjusteCajaAcciones({
         <button
           type="button"
           onClick={abrirEditar}
-          className="inline-flex min-h-11 items-center text-[14px] text-text-muted hover:text-primary"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center text-[14px] text-text-muted hover:text-primary"
         >
           Editar
         </button>
         <button
           type="button"
           onClick={abrirEliminar}
-          className="inline-flex min-h-11 items-center text-[14px] text-text-muted hover:text-accent"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center text-[14px] text-text-muted hover:text-accent"
         >
           Eliminar
         </button>

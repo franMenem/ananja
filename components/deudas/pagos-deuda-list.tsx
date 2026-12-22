@@ -34,7 +34,7 @@ export function PagosDeudaList({ pagos, moneda }: PagosDeudaListProps) {
       {pagos.map((pago) => (
         <li
           key={pago.id}
-          className="flex items-center justify-between gap-3 border-b border-border py-2.5"
+          className="flex items-center justify-between gap-3 border-b border-border py-1"
         >
           <div className="flex flex-col">
             <span className="text-[16px] text-text">

@@ -50,7 +50,7 @@ export function PagoDeudaDeleteButton({
       <button
         type="button"
         onClick={confirmacion.abrir}
-        className="relative text-[13px] text-text-muted before:absolute before:inset-x-[-8px] before:inset-y-[-14px] before:content-[''] hover:text-accent"
+        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center text-[14px] text-text-muted hover:text-accent"
       >
         Eliminar
       </button>
