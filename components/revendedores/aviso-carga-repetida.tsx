@@ -23,7 +23,8 @@ import { createClient } from "@/lib/supabase/client";
  * Si hay algo parecido queda `aviso.parecidas` para mostrar
  * `<AvisoCargaRepetida>`. "Guardar igual" = `aviso.guardarIgual()` y volver a
  * correr el MISMO guardado: esa búsqueda ya no pregunta; si mientras tanto se
- * editó el formulario, la firma cambia y se vuelve a buscar.
+ * editó el formulario, la firma cambia y se vuelve a buscar. Si el guardado
+ * falla, `aviso.olvidar()`: no se sabe si quedó, así que se vuelve a buscar.
  */
 export function useCargasParecidas(vendedorId: string) {
   const [parecidas, setParecidas] = useState<CargaParecida[] | null>(null);
@@ -38,7 +39,13 @@ export function useCargasParecidas(vendedorId: string) {
     if (!hayQueBuscarParecidas(busqueda, firmaAceptada.current)) return true;
 
     setBuscando(true);
-    const lista = await buscarCargasParecidas(createClient(), { vendedorId, busqueda, clave });
+    let lista: CargaParecida[] = [];
+    try {
+      lista = await buscarCargasParecidas(createClient(), { vendedorId, busqueda, clave });
+    } catch {
+      // El aviso es una ayuda: si no se pudo buscar, se guarda igual (y el
+      // formulario no queda trabado "buscando").
+    }
     setBuscando(false);
     if (lista.length === 0) return true;
 
@@ -56,7 +63,11 @@ export function useCargasParecidas(vendedorId: string) {
     setParecidas(null);
   }
 
-  return { parecidas, buscando, puedeGuardar, guardarIgual, revisar };
+  function olvidar() {
+    firmaAceptada.current = null;
+  }
+
+  return { parecidas, buscando, puedeGuardar, guardarIgual, revisar, olvidar };
 }
 
 export function AvisoCargaRepetida({

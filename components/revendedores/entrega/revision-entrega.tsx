@@ -2,6 +2,9 @@ import { BotonAccion } from "@/components/boton-accion";
 import { MontoInput } from "@/components/monto-input";
 import { AvisoCargaRepetida } from "@/components/revendedores/aviso-carga-repetida";
 import type { FilaRevision } from "@/components/revendedores/entrega/tipos";
+import type { LugarCorte } from "@/lib/dominio/corte";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
 import type { LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
 import { formatFecha } from "@/lib/fechas";
 import { formatCentavos, parseMontoInput } from "@/lib/money";
@@ -23,6 +26,7 @@ export function RevisionEntrega({
   totalCentavos,
   error,
   saving,
+  bloqueado,
   avisoParecidas,
   avisoBuscando,
   onAvisoGuardarIgual,
@@ -37,8 +41,10 @@ export function RevisionEntrega({
   loteDe: (productoId: string, loteId: string | null) => LoteConStockDeProducto | undefined;
   onActualizarFila: (clave: string, campo: "costo" | "sugerido", valor: string) => void;
   totalCentavos: number;
-  error: string | null;
+  error: { mensaje: string; lugar?: LugarCorte } | null;
   saving: boolean;
+  /** Los campos no se pueden tocar (se envía o se espera un aviso). */
+  bloqueado: boolean;
   avisoParecidas: CargaParecida[] | null;
   avisoBuscando: boolean;
   onAvisoGuardarIgual: () => void;
@@ -53,83 +59,81 @@ export function RevisionEntrega({
         Revisá cuánto le cobrás por cada {envase(1)} que venda y a cuánto le sugerimos venderla.
       </p>
 
-      <div className="flex flex-col">
-        {filas.map((fila) => {
-          const lote = loteDe(fila.productoId, fila.loteId);
-          const costo = parseMontoInput(fila.costo);
-          const sugerido = parseMontoInput(fila.sugerido);
-          return (
-            <div key={fila.clave} className="flex flex-col gap-3 border-b border-border py-4">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 break-words text-[16px] font-medium text-text">
-                  {nombrePorProducto.get(fila.productoId) ?? "?"}
+      <CamposBloqueables bloqueado={bloqueado}>
+        <div className="flex flex-col">
+          {filas.map((fila) => {
+            const lote = loteDe(fila.productoId, fila.loteId);
+            const costo = parseMontoInput(fila.costo);
+            const sugerido = parseMontoInput(fila.sugerido);
+            return (
+              <div key={fila.clave} className="flex flex-col gap-3 border-b border-border py-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 break-words text-[16px] font-medium text-text">
+                    {nombrePorProducto.get(fila.productoId) ?? "?"}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-text">
+                    {fila.cantidad} {envase(fila.cantidad)}
+                  </span>
+                </div>
+                <span className="text-[14px] text-text-muted">
+                  {lote ? `Pedido del ${formatFecha(lote.fecha)}` : "Sin pedido elegido"}
                 </span>
-                <span className="shrink-0 tabular-nums text-text">
-                  {fila.cantidad} {envase(fila.cantidad)}
-                </span>
-              </div>
-              <span className="text-[14px] text-text-muted">
-                {lote ? `Pedido del ${formatFecha(lote.fecha)}` : "Sin pedido elegido"}
-              </span>
 
-              <div className="flex items-baseline justify-between gap-3 text-[16px]">
-                <span className="text-text-muted">Costo {NEGOCIO.nombre} (pedido)</span>
-                <span className="shrink-0 tabular-nums text-text">
-                  {fila.costoLote !== null ? formatCentavos(fila.costoLote) : "Sin costo cargado"}
-                </span>
-              </div>
+                <div className="flex items-baseline justify-between gap-3 text-[16px]">
+                  <span className="text-text-muted">Costo {NEGOCIO.nombre} (pedido)</span>
+                  <span className="shrink-0 tabular-nums text-text">
+                    {fila.costoLote !== null ? formatCentavos(fila.costoLote) : "Sin costo cargado"}
+                  </span>
+                </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <MontoInput
-                  id={`costo-${fila.clave}`}
-                  label="Le cobrás a la revendedora"
-                  value={fila.costo}
-                  onChange={(value) => onActualizarFila(fila.clave, "costo", value)}
-                  required
-                  placeholder="$ 0,00"
-                  simbolo={null}
-                  cajaClassName="mt-1.5 flex items-center border border-border bg-surface px-3 focus-within:border-primary"
-                  inputClassName="min-h-12 w-full min-w-0 bg-transparent text-base text-text tabular-nums focus:outline-none"
-                />
-                <MontoInput
-                  id={`sugerido-${fila.clave}`}
-                  label="Precio de venta sugerido"
-                  value={fila.sugerido}
-                  onChange={(value) => onActualizarFila(fila.clave, "sugerido", value)}
-                  placeholder="$ 0,00"
-                  simbolo={null}
-                  cajaClassName="mt-1.5 flex items-center border border-border bg-surface px-3 focus-within:border-primary"
-                  inputClassName="min-h-12 w-full min-w-0 bg-transparent text-base text-text tabular-nums focus:outline-none"
-                />
-              </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <MontoInput
+                    id={`costo-${fila.clave}`}
+                    label="Le cobrás a la revendedora"
+                    value={fila.costo}
+                    onChange={(value) => onActualizarFila(fila.clave, "costo", value)}
+                    required
+                    placeholder="$ 0,00"
+                    simbolo={null}
+                    cajaClassName="mt-1.5 flex items-center border border-border bg-surface px-3 focus-within:border-primary"
+                    inputClassName="min-h-12 w-full min-w-0 bg-transparent text-base text-text tabular-nums focus:outline-none"
+                  />
+                  <MontoInput
+                    id={`sugerido-${fila.clave}`}
+                    label="Precio de venta sugerido"
+                    value={fila.sugerido}
+                    onChange={(value) => onActualizarFila(fila.clave, "sugerido", value)}
+                    placeholder="$ 0,00"
+                    simbolo={null}
+                    cajaClassName="mt-1.5 flex items-center border border-border bg-surface px-3 focus-within:border-primary"
+                    inputClassName="min-h-12 w-full min-w-0 bg-transparent text-base text-text tabular-nums focus:outline-none"
+                  />
+                </div>
 
-              {fila.sinCostosDelLote && (
-                <p className="text-[14px] text-accent">
-                  {lote
-                    ? "Este pedido todavía no tiene costos cargados: completá a mano cuánto le cobrás."
-                    : "Sin pedido no hay costo para precargar: completá a mano cuánto le cobrás."}
-                </p>
-              )}
-              {costo !== null && sugerido !== null && sugerido < costo && (
-                <p className="text-[14px] text-accent">
-                  Ojo: el precio sugerido es menor a lo que le cobrás.
-                </p>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                {fila.sinCostosDelLote && (
+                  <p className="text-[14px] text-accent">
+                    {lote
+                      ? "Este pedido todavía no tiene costos cargados: completá a mano cuánto le cobrás."
+                      : "Sin pedido no hay costo para precargar: completá a mano cuánto le cobrás."}
+                  </p>
+                )}
+                {costo !== null && sugerido !== null && sugerido < costo && (
+                  <p className="text-[14px] text-accent">
+                    Ojo: el precio sugerido es menor a lo que le cobrás.
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </CamposBloqueables>
 
       <p className="text-[16px] text-text">
         Si vende todo, le va a deber{" "}
         <span className="font-medium tabular-nums">{formatCentavos(totalCentavos)}</span>.
       </p>
 
-      {error && (
-        <p role="alert" className="text-[16px] text-accent">
-          {error}
-        </p>
-      )}
+      <ErrorDeGuardado error={error} />
 
       {avisoParecidas ? (
         <AvisoCargaRepetida

@@ -138,6 +138,7 @@ export function EntregaForm({
         onCambiarNota={f.setNota}
         error={f.error}
         saving={f.saving}
+        bloqueado={f.bloqueado}
         onSubmit={f.handleContinuar}
         cancelarHref={volverHref ?? `/revendedores/${vendedorId}`}
       />
@@ -153,12 +154,10 @@ export function EntregaForm({
           totalCentavos={f.totalRevision}
           error={f.error}
           saving={f.saving}
+          bloqueado={f.bloqueado}
           avisoParecidas={f.aviso.parecidas}
           avisoBuscando={f.aviso.buscando}
-          onAvisoGuardarIgual={() => {
-            f.aviso.guardarIgual();
-            void f.confirmarEntrega(f.itemsPendientes);
-          }}
+          onAvisoGuardarIgual={f.guardarAunqueParezca}
           onAvisoRevisar={() => {
             f.aviso.revisar();
             f.setRevision(null);
@@ -174,7 +173,7 @@ export function EntregaForm({
       <AlertaStockEntrega
         alerta={f.alerta}
         saving={f.saving}
-        onGuardarIgual={() => void f.guardar(f.itemsPendientes, true)}
+        onGuardarIgual={() => void f.guardarIgual()}
         onCerrar={() => {
           f.descartarAviso();
           f.setRevision(null);

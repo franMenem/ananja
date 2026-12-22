@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
-type Resp = { error: { message: string; details?: string } | null };
+type Resp = { error: { message: string; details?: string; code?: string } | null };
 const rpc = vi.fn<(nombre: string, args: Record<string, unknown>) => Promise<Resp>>(async () => ({ error: null }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => {} }) }));
@@ -20,6 +20,7 @@ vi.mock("@/components/revendedores/aviso-carga-repetida", () => ({
     puedeGuardar: async () => true,
     guardarIgual: () => {},
     revisar: () => {},
+    olvidar: () => {},
   }),
 }));
 
@@ -47,7 +48,7 @@ async function montar(tipo: "entrega" | "devolucion" = "devolucion") {
   });
 }
 const STOCK: Resp = {
-  error: { message: "STOCK_REVENDEDOR_INSUFICIENTE", details: JSON.stringify({ producto: "Aceite 500", disponible: 1 }) },
+  error: { message: "STOCK_REVENDEDOR_INSUFICIENTE", code: "P0001", details: JSON.stringify({ producto: "Aceite 500", disponible: 1 }) },
 };
 const permisos = () => rpc.mock.calls.map((c) => c[1].p_permitir_negativo);
 
@@ -68,12 +69,12 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
     await montar();
     await act(async () => actual!.setCantidad("p1", 2));
     await act(async () => actual!.handleContinuar());
-    expect(actual!.alerta).toEqual({ producto: "Aceite 500", disponible: 1 });
+    expect(actual!.alerta!.mensaje).toBe("Aceite 500: quedan 1 disponibles.");
     expect(actual!.saving).toBe(false);
     expect(actual!.error).toBeNull();
 
     await act(async () => {
-      await actual!.guardar(actual!.itemsPendientes, true);
+      await actual!.guardarIgual();
     });
     expect(permisos()).toEqual([false, true]);
     expect(rpc.mock.calls[1][1].p_items).toEqual([{ producto_id: "p1", cantidad: 2 }]);
@@ -90,7 +91,11 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
     await act(async () => actual!.setCantidad("p1", 2));
     await act(async () => actual!.handleContinuar());
     expect(actual!.saving).toBe(false);
-    expect(actual!.error).toContain("No se pudo conectar");
+    expect(actual!.error).toEqual(
+      expect.objectContaining({
+        mensaje: "Se cortó la conexión y no sabemos si quedó guardado. Fijate en la ficha antes de repetir.",
+      }),
+    );
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -104,7 +109,7 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
     await act(async () => actual!.handleContinuar());
     let p!: Promise<void>;
     await act(async () => {
-      p = actual!.guardar(actual!.itemsPendientes, true);
+      p = actual!.guardarIgual();
     });
     expect(actual!.saving).toBe(true);
     expect(actual!.alerta).toBeNull();
@@ -131,12 +136,12 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
 
   it("STOCK_LOTE_INSUFICIENTE resuelve el nombre por producto_id", async () => {
     rpc.mockImplementationOnce(async () => ({
-      error: { message: "STOCK_LOTE_INSUFICIENTE", details: JSON.stringify({ producto_id: "p1", disponible: 4 }) },
+      error: { message: "STOCK_LOTE_INSUFICIENTE", code: "P0001", details: JSON.stringify({ producto_id: "p1", disponible: 4 }) },
     }));
     await montar();
     await act(async () => actual!.setCantidad("p1", 5));
     await act(async () => actual!.handleContinuar());
-    expect(actual!.alerta).toEqual({ producto: "Aceite 500", disponible: 4 });
+    expect(actual!.alerta!.mensaje).toBe("No alcanzan las botellas de Aceite 500 en ese pedido.");
   });
 
   it("doble toque en Guardar igual: una sola llamada de más", async () => {
@@ -145,19 +150,19 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
     await act(async () => actual!.setCantidad("p1", 2));
     await act(async () => actual!.handleContinuar());
     await act(async () => {
-      void actual!.guardar(actual!.itemsPendientes, true);
-      void actual!.guardar(actual!.itemsPendientes, true);
+      void actual!.guardarIgual();
+      void actual!.guardarIgual();
     });
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("error común: lo muestra, libera el botón y se puede reintentar", async () => {
-    rpc.mockImplementationOnce(async () => ({ error: { message: "NO_AUTORIZADO" } }));
+    rpc.mockImplementationOnce(async () => ({ error: { message: "NO_AUTORIZADO", code: "P0001" } }));
     await montar();
     await act(async () => actual!.setCantidad("p1", 2));
     await act(async () => actual!.handleContinuar());
-    expect(actual!.error).toBe("No tenés permiso para esto.");
+    expect(actual!.error).toMatchObject({ mensaje: "No tenés permiso para esto." });
     expect(actual!.alerta).toBeNull();
     expect(actual!.saving).toBe(false);
     await act(async () => actual!.handleContinuar());
@@ -168,7 +173,7 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
   it("sin cantidades: error de validación, sin llamar a la RPC", async () => {
     await montar();
     await act(async () => actual!.handleContinuar());
-    expect(actual!.error).toBe("Cargá al menos una cantidad.");
+    expect(actual!.error).toMatchObject({ mensaje: "Cargá al menos una cantidad." });
     expect(rpc).not.toHaveBeenCalled();
     expect(actual!.saving).toBe(false);
   });
@@ -182,11 +187,12 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
     await act(async () => actual!.actualizarFila(actual!.revision![0].clave, "costo", "100"));
     await act(async () => actual!.handleConfirmarRevision());
     expect(actual!.alerta).not.toBeNull();
+    await act(async () => actual!.setNota("otra nota"));
+    await act(async () => actual!.setFecha("2020-01-01"));
     await act(async () => {
-      await actual!.guardar(actual!.itemsPendientes, true);
+      await actual!.guardarIgual();
     });
-    expect(permisos()).toEqual([false, true]);
-    expect(rpc.mock.calls[1][1].p_items).toEqual(rpc.mock.calls[0][1].p_items);
+    expect(rpc.mock.calls[1][1]).toEqual({ ...rpc.mock.calls[0][1], p_permitir_negativo: true });
     expect(push).toHaveBeenCalledWith("/revendedores/v1");
   });
 });

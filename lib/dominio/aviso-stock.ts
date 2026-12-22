@@ -52,7 +52,7 @@ export function avisoStock(
 
   if (esDeUnPedido) {
     const cantidad = delProducto
-      .filter((i) => i.lote_id === detalle.lote_id)
+      .filter((i) => typeof detalle.lote_id === "string" && i.lote_id === detalle.lote_id)
       .reduce((total, i) => total + i.cantidad, 0);
     const quedan = disponible === null ? null : Math.max(disponible, 0);
     if (quedan === null || cantidad <= quedan) {

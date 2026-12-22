@@ -45,7 +45,6 @@ export function useEntregaCarga({
       }),
     ),
   );
-  const [permitirNegativo, setPermitirNegativo] = useState(false);
 
   function actualizarFila(productoId: string, cambio: Partial<FilaEntregaEstado>) {
     setFilas((prev) => ({ ...prev, [productoId]: { ...prev[productoId], ...cambio } }));
@@ -90,7 +89,6 @@ export function useEntregaCarga({
   const input: EntregaCarga | null = activa
     ? {
         fecha,
-        permitirNegativo,
         filas: productos.map((p) => {
           const f = filas[p.id];
           const sugeridoVacio = f.sugerido.trim() === "";
@@ -112,8 +110,6 @@ export function useEntregaCarga({
     toggle: () => setActiva((v) => !v),
     fecha,
     filas,
-    permitirNegativo,
-    setPermitirNegativo,
     actualizarFila,
     cambiarLote,
     cambiarFecha,
