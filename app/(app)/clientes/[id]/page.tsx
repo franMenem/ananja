@@ -144,11 +144,6 @@ export default async function ClienteDetailPage({
           )}
         </Tarjeta>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Dato etiqueta="Vendido">{plata(vendidoCentavos)}</Dato>
-          <Dato etiqueta="Cobrado">{plata(cobradoCentavos)}</Dato>
-        </div>
-
         <div className="flex flex-col gap-2">
           {!puedeCobrar ? null : ventasPendientes.length === 1 ? (
             <LinkBoton prefetch={false} href={`/comprobantes/${ventasPendientes[0].id}/cobro`} className={`${BOTON_PRIMARIO} flex px-4`}>
@@ -169,6 +164,11 @@ export default async function ClienteDetailPage({
             </LinkBoton>
             <ClienteBajaButton clienteId={id} nombre={cliente.nombre} activo={cliente.activo} />
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Dato etiqueta="Vendido">{plata(vendidoCentavos)}</Dato>
+          <Dato etiqueta="Cobrado">{plata(cobradoCentavos)}</Dato>
         </div>
 
         <section aria-labelledby="cliente-compras" className="flex min-w-0 flex-col gap-3">

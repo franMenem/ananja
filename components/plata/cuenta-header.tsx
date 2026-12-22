@@ -38,15 +38,19 @@ export function CuentaHeader({
           href="/plata/cuenta/mercado_pago"
           className="inline-flex min-h-11 items-center underline decoration-border underline-offset-4 hover:text-text"
         >
-          Mercado Pago {saldoCuenta ? formatCentavos(saldoCuenta.mercado_pago) : "—"}
+          <span>
+            Mercado Pago{" "}
+            <span className="whitespace-nowrap">{saldoCuenta ? formatCentavos(saldoCuenta.mercado_pago) : "—"}</span>
+          </span>
         </Link>
-        <span aria-hidden="true">·</span>
         <Link
           prefetch={false}
           href="/plata/cuenta/banco"
           className="inline-flex min-h-11 items-center underline decoration-border underline-offset-4 hover:text-text"
         >
-          Banco {saldoCuenta ? formatCentavos(saldoCuenta.banco) : "—"}
+          <span>
+            Banco <span className="whitespace-nowrap">{saldoCuenta ? formatCentavos(saldoCuenta.banco) : "—"}</span>
+          </span>
         </Link>
       </div>
     </Tarjeta>
