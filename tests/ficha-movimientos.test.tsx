@@ -197,3 +197,51 @@ describe("LoQuePasoFicha", () => {
     expect(caja.querySelector("tfoot")!.textContent).toContain("—");
   });
 });
+
+describe("LoQuePasoFicha: corregir y eliminar entregas", () => {
+  const de = (over: Record<string, unknown>, item: Record<string, unknown> = {}): ItemLineaDeTiempo => ({
+    clase: "movimiento",
+    movimiento: {
+      ...(entrega.clase === "movimiento" ? entrega.movimiento : {}),
+      items: [{ productoId: "p", cantidad: 6, loteId: "L1", loteFecha: null, costoCentavos: null, costoLoteCentavos: null, id: "i1", vendidas: 0, vendidasEnFeria: 0, ...item }],
+      ...over,
+    } as MovimientoEntrega,
+  });
+  const corregir = () => caja.querySelector('a[href="/revendedores/r/entregas/e1/corregir"]');
+
+  it("entrega manual sin ventas: Corregir y Eliminar", () => {
+    pintar({ items: [de({})] });
+    expect(corregir()).not.toBeNull();
+    expect(boton("Eliminar")).toBeDefined();
+  });
+  it("con ventas: solo Corregir, y dice cuántas", () => {
+    pintar({ items: [de({}, { vendidas: 2 })] });
+    expect(corregir()).not.toBeNull();
+    expect(boton("Eliminar")).toBeUndefined();
+    expect(caja.textContent).toContain("Ya se vendieron 2: para eliminarla, borrá primero esas ventas.");
+  });
+  it("vendida en el cierre de una feria", () => {
+    pintar({ items: [de({}, { vendidas: 2, vendidasEnFeria: 1 })] });
+    expect(caja.textContent).toContain("Parte se vendió en el cierre de una feria");
+  });
+  it("devolución manual: solo Eliminar", () => {
+    pintar({ items: [de({ tipo: "devolucion" })] });
+    expect(corregir()).toBeNull();
+    expect(boton("Eliminar")).toBeDefined();
+  });
+  it("automática: nada, y dice por qué", () => {
+    pintar({ items: [de({ automatica: true })] });
+    expect(corregir()).toBeNull();
+    expect(boton("Eliminar")).toBeUndefined();
+    expect(caja.textContent).toContain("Se anotó sola con una venta.");
+  });
+  it.each([
+    ["sin ventas leídas", { items: [de({}, { vendidas: undefined })] }],
+    ["sin los productos leídos", { items: [de({})], itemsIlegibles: true }],
+  ])("%s no ofrece nada", (_n, props) => {
+    pintar(props);
+    expect(corregir()).toBeNull();
+    expect(boton("Eliminar")).toBeUndefined();
+    expect(caja.textContent).toContain("No se pudo comprobar si se puede cambiar.");
+  });
+});

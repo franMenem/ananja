@@ -29,6 +29,11 @@ export interface ItemMovimientoEntrega {
   /** `lotes_produccion.fecha` de `loteId` ("yyyy-mm-dd"), para rotularlo
    * "Lote del D/M" — `null` si no hay lote o no se pudo leer su fecha. */
   loteFecha: string | null;
+  /** Id del ítem, y sus botellas ya vendidas (en total y en el cierre de una
+   * feria). Sin `vendidas` = no se sabe. */
+  id?: string;
+  vendidas?: number;
+  vendidasEnFeria?: number;
 }
 
 export interface MovimientoEntrega {
@@ -82,6 +87,7 @@ export interface EntregaParaMovimiento {
 }
 
 export interface EntregaItemParaMovimiento {
+  id?: string;
   entrega_id: string;
   producto_id: string;
   cantidad: number;
@@ -97,6 +103,8 @@ export function entregasComoMovimientos(
   entregas: EntregaParaMovimiento[],
   items: EntregaItemParaMovimiento[],
   fechaPorLote: ReadonlyMap<string, string> = new Map(),
+  /** `ventasPorItem(...)`; `null` si no se pudieron leer las ventas. */
+  vendido: ReadonlyMap<string, { vendidas: number; enFeria: number }> | null = null,
 ): MovimientoEntrega[] {
   const itemsPorEntrega = new Map<string, ItemMovimientoEntrega[]>();
   for (const item of items) {
@@ -108,6 +116,12 @@ export function entregasComoMovimientos(
       costoLoteCentavos: item.costo_lote_unitario_centavos,
       loteId: item.lote_id,
       loteFecha: item.lote_id ? (fechaPorLote.get(item.lote_id) ?? null) : null,
+      ...(item.id !== undefined && { id: item.id }),
+      ...(item.id !== undefined &&
+        vendido !== null && {
+          vendidas: vendido.get(item.id)?.vendidas ?? 0,
+          vendidasEnFeria: vendido.get(item.id)?.enFeria ?? 0,
+        }),
     });
     itemsPorEntrega.set(item.entrega_id, lista);
   }

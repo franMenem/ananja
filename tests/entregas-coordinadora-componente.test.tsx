@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { EntregasCoordinadora } from "@/components/revendedores/ficha/entregas-coordinadora";
 import {
@@ -7,6 +7,8 @@ import {
   armarEntregasCoordinadora,
   type EntregaCruda,
 } from "@/lib/dominio/entregas-coordinador";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }));
 
 function entregasDe(n: number) {
   const entregas: EntregaCruda[] = Array.from({ length: n }, (_, i) => ({
@@ -104,5 +106,47 @@ describe("EntregasCoordinadora", () => {
     expect(html).toContain("Devolvió Revendedora 1");
     expect(html).toContain("−1");
     expect(html).toContain("4 botellas");
+  });
+});
+
+describe("EntregasCoordinadora: corregir y eliminar", () => {
+  const html = (datos: Partial<EntregaCruda>, conItems = true) =>
+    renderToStaticMarkup(
+      <EntregasCoordinadora
+        anioActual="2026"
+        entregas={armarEntregasCoordinadora({
+          coordinadorId: "coord-a",
+          entregas: [
+            { id: "e1", vendedor_id: "rev-1", admin_id: "coord-a", tipo: "entrega", fecha: "2026-09-01", created_at: "2026-09-01T10:00:00Z", ...datos },
+          ],
+          items: conItems ? [{ entrega_id: "e1", producto_id: "p1", cantidad: 2, lote_id: null }] : [],
+          nombrePorVendedor: new Map([["rev-1", "Revendedora 1"]]),
+          nombrePorProducto: new Map([["p1", "Botella 500 ml"]]),
+          fechaPorLote: new Map(),
+        })}
+      />,
+    );
+
+  it("una entrega manual ofrece las dos", () => {
+    const salida = html({});
+    expect(salida).toContain('href="/revendedores/rev-1/entregas/e1/corregir"');
+    expect(salida).toContain(">Eliminar</button>");
+  });
+  it("una devolución manual solo se elimina", () => {
+    const salida = html({ tipo: "devolucion" });
+    expect(salida).not.toContain("/corregir");
+    expect(salida).toContain(">Eliminar</button>");
+  });
+  it("una automática no ofrece nada y dice por qué", () => {
+    const salida = html({ automatica: true });
+    expect(salida).not.toContain("/corregir");
+    expect(salida).not.toContain(">Eliminar</button>");
+    expect(salida).toContain("Se anotó sola con una venta.");
+  });
+  it("sin los ítems no ofrece nada", () => {
+    const salida = html({}, false);
+    expect(salida).not.toContain("/corregir");
+    expect(salida).not.toContain(">Eliminar</button>");
+    expect(salida).toContain("No se pudo comprobar si se puede cambiar.");
   });
 });

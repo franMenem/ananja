@@ -15,6 +15,7 @@ import {
   cargarEntregasDeVendedores,
   listarEncargadosPosibles,
   listarEntregaItemsDeVendedor,
+  listarEntregasBorradasDeVendedor,
   listarEntregasDeVendedor,
   listarFechasDeLotes,
   listarProductos,
@@ -27,6 +28,8 @@ import {
   leerVendedorPorId,
 } from "@/lib/data/revendedores";
 import { leerLotesConStock } from "@/lib/data/lotes";
+import { ventasPorItem } from "@/lib/dominio/corregir-entrega";
+import { armarEntregasBorradas } from "@/lib/dominio/entregas-borradas";
 import { armarEntregasCoordinadora } from "@/lib/dominio/entregas-coordinador";
 import { agruparVentasPropias } from "@/lib/dominio/venta-coordinador";
 import {
@@ -216,6 +219,7 @@ export default async function RevendedorDetallePage({
       vigente,
       botellas,
       datosBotellas,
+      entregasBorradas,
     ] = await Promise.all([
       listarProductos(supabase),
       listarPreciosRevendedor(supabase, id),
@@ -245,6 +249,8 @@ export default async function RevendedorDetallePage({
         console.error("leerDatosBotellas", error);
         return null;
       }),
+      // Entregas eliminadas o corregidas (0096).
+      listarEntregasBorradasDeVendedor(supabase, id),
     ]);
     // Fecha de los lotes de esas entregas, para rotular "Pedido 15 oct" en
     // "Lo que pasó" (depende de los ítems, así que va después). También los
@@ -273,6 +279,7 @@ export default async function RevendedorDetallePage({
       vigente,
       botellas,
       datosBotellas,
+      entregasBorradas,
     };
   };
 
@@ -367,6 +374,7 @@ export default async function RevendedorDetallePage({
     vigente,
     botellas,
     datosBotellas,
+    entregasBorradas,
   } = pistaCoordinador
     ? await cargarTandaRevendedora()
     : (tandaAdelantada as Awaited<ReturnType<typeof cargarTandaRevendedora>>);
@@ -417,7 +425,12 @@ export default async function RevendedorDetallePage({
   // un solo hilo. Va COMPLETO: `LoQuePasoFicha` esconde lo que pasa de
   // `LINEAS_VISIBLES`, así "Cargar precios" encuentra una venta vieja.
   const movimientos = fusionarMovimientos(
-    entregasComoMovimientos(entregas.data, entregaItems.data, fechaPorLote),
+    entregasComoMovimientos(
+      entregas.data,
+      entregaItems.data,
+      fechaPorLote,
+      ventas.error ? null : ventasPorItem(ventas.data),
+    ),
     ventasComoMovimientos(ventas.data, new Map(entregaItems.data.map((i) => [i.id, i.lote_id]))),
     Number.POSITIVE_INFINITY,
   );
@@ -425,7 +438,12 @@ export default async function RevendedorDetallePage({
   // Ventas borradas (0045 § 1). La borró un admin o ella misma; los nombres
   // se piden aparte (la tabla no tiene FKs, a propósito).
   const ventasBorradas = borradas.error ? null : agruparVentasBorradas(borradas.data);
-  const idsBorradores = [...new Set((ventasBorradas ?? []).flatMap((v) => (v.borradaPor ? [v.borradaPor] : [])))];
+  const idsBorradores = [
+    ...new Set([
+      ...(ventasBorradas ?? []).flatMap((v) => (v.borradaPor ? [v.borradaPor] : [])),
+      ...entregasBorradas.data.flatMap((e) => (e.borrada_por ? [e.borrada_por] : [])),
+    ]),
+  ];
   const { data: borradores } = await listarVendedoresPorIds(supabase, idsBorradores);
   const nombreBorrador = new Map((borradores ?? []).map((b) => [b.id, b.nombre]));
 
@@ -515,6 +533,7 @@ export default async function RevendedorDetallePage({
 
       <LoQuePasoFicha
         vendedorId={id}
+        nombre={revendedor.nombre}
         gruposConRendicion={rendiciones.data.flatMap((r) => (r.venta_grupo_id ? [r.venta_grupo_id] : []))}
         items={armarLineaDeTiempo(movimientos, movimientosPago)}
         productos={catalogo}
@@ -572,6 +591,15 @@ export default async function RevendedorDetallePage({
               }))
         }
         ventasBorradas={ventasBorradas}
+        entregasBorradas={
+          entregasBorradas.error
+            ? null
+            : armarEntregasBorradas(entregasBorradas.data, {
+                nombrePorProducto: new Map(productos.data.map((p) => [p.id, p.nombre])),
+                nombrePorVendedor: nombreBorrador,
+                hoy: hoyISO(),
+              })
+        }
         nombrePorProducto={new Map(catalogo.map((p) => [p.id, p.nombre]))}
         nombreBorrador={nombreBorrador}
       />

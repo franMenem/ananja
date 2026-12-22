@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { Fragment, useState } from "react";
 
+import { EliminarEntregaAccion } from "@/components/revendedores/eliminar-entrega-accion";
 import { LoteLink } from "@/components/revendedores/ficha/lote-link";
+import { LinkBoton } from "@/components/ui/link-boton";
 import {
   BLOQUE_FIJO_VISIBLE,
   CELDA_NUMERO,
@@ -19,6 +21,7 @@ import {
   TH_TEXTO,
   TH_TOTAL,
 } from "@/components/ui/tabla";
+import { NOTA_AUTOMATICA, NOTA_SIN_COMPROBAR, textoBotellas } from "@/lib/dominio/corregir-entrega";
 import {
   ENTREGAS_COORDINADORA_VISIBLES,
   type EntregasCoordinadora as Entregas,
@@ -196,7 +199,35 @@ function Entrega({
                 </p>
               ))}
               {fila.automatica && <p>{etiquetaEntregaAutomatica(fila.tipo, true)}</p>}
+              {fila.automatica && <p>{NOTA_AUTOMATICA}</p>}
+              {!fila.automatica && fila.items.length === 0 && <p>{NOTA_SIN_COMPROBAR}</p>}
               {fila.cargadaPor !== null && <p>la cargó {fila.cargadaPor}</p>}
+              {/* Sin las ventas de todo el equipo: si tiene, el rechazo lo da la base. */}
+              {!fila.automatica && fila.items.length > 0 && (
+                <div className="flex flex-wrap items-center gap-4">
+                  {!esDevolucion && (
+                    <LinkBoton
+                      href={`/revendedores/${fila.revendedoraId}/entregas/${fila.id}/corregir`}
+                      prefetch={false}
+                      className={`${LINK} min-w-11`}
+                    >
+                      Corregir
+                    </LinkBoton>
+                  )}
+                  <EliminarEntregaAccion
+                    entregaId={fila.id}
+                    tipo={fila.tipo}
+                    botellas={textoBotellas(
+                      fila.items.map((it) => ({
+                        cantidad: it.cantidad,
+                        nombre: it.productoNombre === "?" ? null : it.productoNombre,
+                      })),
+                    )}
+                    fecha={fila.fecha}
+                    nombre={fila.revendedoraNombre}
+                  />
+                </div>
+              )}
               <Link prefetch={false} href={`/revendedores/${fila.revendedoraId}`} className={`${LINK} self-start`}>
                 Ver ficha de {fila.revendedoraNombre}
               </Link>

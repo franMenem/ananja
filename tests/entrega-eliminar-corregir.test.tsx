@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { CorregirEntregaForm, type CorregirEntregaFormProps } from "@/components/revendedores/corregir-entrega-form";
+import { EliminarEntregaAccion } from "@/components/revendedores/eliminar-entrega-accion";
+import { AjustesFicha } from "@/components/revendedores/ficha/ajustes";
+import { fraseMovimientoStock } from "@/components/stock/movimientos/lista-eliminados";
+
+const router = { refresh: vi.fn(), push: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/link", () => ({
+  useLinkStatus: () => ({ pending: false }),
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+const rpc = vi.fn();
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+
+let caja: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  rpc.mockReset();
+  router.refresh.mockReset();
+  router.push.mockReset();
+  caja = document.createElement("div");
+  document.body.append(caja);
+  root = createRoot(caja);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  caja.remove();
+});
+
+const boton = (texto: string) =>
+  [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith(texto)) as HTMLButtonElement;
+const tocar = (texto: string) => act(async () => boton(texto).click());
+
+describe("EliminarEntregaAccion", () => {
+  const pintar = () =>
+    act(() =>
+      root.render(
+        <EliminarEntregaAccion entregaId="e" tipo="entrega" botellas="3 × Botella 500 ml" fecha="2026-01-05" nombre="Ella" />,
+      ),
+    );
+
+  it("confirma, no dispara dos veces y al salir bien refresca", async () => {
+    let resolver!: (v: unknown) => void;
+    rpc.mockReturnValue(new Promise((r) => (resolver = r)));
+    pintar();
+    await tocar("Eliminar");
+    expect(document.body.textContent).toContain("3 × Botella 500 ml del 5 ene");
+    await act(async () => {
+      boton("Sí, eliminar").click();
+      boton("Sí, eliminar").click();
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("eliminar_entrega_revendedor", { p_entrega_id: "e" });
+    await act(async () => resolver({ error: null }));
+    expect(router.refresh).toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("el rechazo queda dentro de la hoja", async () => {
+    rpc.mockResolvedValue({ error: { message: "FERIA_CERRADA" } });
+    pintar();
+    await tocar("Eliminar");
+    await tocar("Sí, eliminar");
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("La feria está cerrada. Reabrila primero.");
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("CorregirEntregaForm", () => {
+  const base: CorregirEntregaFormProps = {
+    entregaId: "e",
+    fechaOriginal: "2026-10-01",
+    hoy: "2026-10-20",
+    fichaHref: "/revendedores/r",
+    primeraVenta: null,
+    productos: [{ id: "p", nombre: "Botella 500 ml" }],
+    lotes: [
+      { loteId: "L1", productoId: "p", fecha: "2026-09-01", quedan: 5, costoAnanjaCentavos: 10000 },
+      { loteId: "L2", productoId: "p", fecha: "2026-09-05", quedan: 9, costoAnanjaCentavos: 20000 },
+    ],
+    items: [{ id: "a", productoId: "p", loteId: "L1", cantidad: 6, costoCentavos: 10000, vendidas: 0 }],
+  };
+  const pintar = (over: Partial<CorregirEntregaFormProps> = {}) =>
+    act(() => root.render(<CorregirEntregaForm {...base} {...over} />));
+  const selects = () => [...caja.querySelectorAll("select")];
+  const elegir = (select: HTMLSelectElement, valor: string) =>
+    act(() => {
+      select.value = valor;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  it("con ventas bloquea tamaño y pedido, no deja quitar ni bajar de lo vendido", () => {
+    pintar({ items: [{ ...base.items[0], cantidad: 2, vendidas: 2 }] });
+    expect(selects().every((s) => s.disabled)).toBe(true);
+    expect(caja.textContent).toContain("Ya vendió 2 de este renglón.");
+    expect(boton("Quitar renglón")).toBeUndefined();
+    expect(boton("−").disabled).toBe(true);
+    expect(boton("Guardar cambios").disabled).toBe(true);
+  });
+
+  it("al cambiar de pedido muestra el precio nuevo y el resumen, y guarda", async () => {
+    rpc.mockResolvedValue({ error: null });
+    pintar();
+    elegir(selects()[1], "L2");
+    expect(caja.textContent).toContain("Le vas a cobrar $ 200");
+    expect(caja.textContent).toContain("Vuelven al depósito 6");
+    expect(caja.textContent).toContain("Salen del depósito 6");
+    await tocar("Guardar cambios");
+    await tocar("Sí, guardar");
+    expect(rpc).toHaveBeenCalledWith("corregir_entrega_revendedor", expect.objectContaining({ p_entrega_id: "e" }));
+    expect(router.push).toHaveBeenCalledWith("/revendedores/r");
+  });
+
+  it("si la entrega cambió lo dice, ofrece volver a abrirla y los datos quedan", async () => {
+    rpc.mockResolvedValue({ error: { message: "ENTREGA_CAMBIO" } });
+    pintar();
+    elegir(selects()[1], "L2");
+    await tocar("Guardar cambios");
+    await tocar("Sí, guardar");
+    expect(document.body.textContent).toContain("La entrega cambió mientras la editabas.");
+    expect(boton("Volver a abrirla")).toBeDefined();
+    expect(selects()[1].value).toBe("L2");
+  });
+});
+
+describe("plegable de la ficha", () => {
+  const html = (entregasBorradas: React.ComponentProps<typeof AjustesFicha>["entregasBorradas"]) =>
+    renderToStaticMarkup(
+      <AjustesFicha vendedorId="v" nombre="Ella" rol="admin" revende={false} tomaDirecto={false} ventasGanancia={[]} entregasBorradas={entregasBorradas} />,
+    );
+  it("solo si hay, y avisa si no se pudo leer", () => {
+    expect(html([])).not.toContain("Entregas eliminadas");
+    expect(html([{ id: "f", titulo: "1 oct · Entrega", detalle: "Eliminada" }])).toContain("Entregas eliminadas o corregidas (1)");
+    expect(html(null)).toContain("No se pudieron cargar.");
+  });
+});
+
+describe("eliminados de stock que eran de una entrega", () => {
+  const frase = (tipo: string, existe: boolean | null) =>
+    fraseMovimientoStock({ tipo, motivo: "venta", producto: "Botella", entrega: { existe } });
+  it("dice qué era, sin afirmar lo que no sabe", () => {
+    expect(frase("egreso", false)).toBe("Entrega eliminada · Botella");
+    expect(frase("ingreso", false)).toBe("Devolución eliminada · Botella");
+    expect(frase("egreso", true)).toBe("Quitado de una entrega · Botella");
+    expect(frase("egreso", null)).toBe("De una entrega · Botella");
+  });
+});

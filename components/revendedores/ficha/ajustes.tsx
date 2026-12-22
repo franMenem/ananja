@@ -6,6 +6,7 @@ import { GananciaRevendedor } from "@/components/revendedores/ganancia-revendedo
 import { TomaDirectoRevendedor } from "@/components/revendedores/toma-directo-revendedor";
 import { Aviso } from "@/components/ui/aviso";
 import { BOTON_SECUNDARIO } from "@/components/ui/boton";
+import type { EntregaBorradaVista } from "@/lib/dominio/entregas-borradas";
 import type { VentaGanancia } from "@/lib/dominio/ganancia-revendedor";
 import type { VentaBorrada } from "@/lib/dominio/ventas-revendedor";
 import { formatDiaMesHora, formatFecha } from "@/lib/fechas";
@@ -44,6 +45,8 @@ export type AjustesFichaProps = {
   ventasBorradas?: VentaBorrada[] | null;
   nombrePorProducto?: Map<string, string>;
   nombreBorrador?: Map<string, string>;
+  /** Entregas eliminadas o corregidas; `null` = no se pudieron leer. */
+  entregasBorradas?: EntregaBorradaVista[] | null;
 };
 
 /**
@@ -65,6 +68,7 @@ export function AjustesFicha({
   ventasBorradas = [],
   nombrePorProducto = new Map(),
   nombreBorrador = new Map(),
+  entregasBorradas = [],
 }: AjustesFichaProps) {
   // Solo quien puede revender tiene botellas en su poder (un coordinador no
   // vende; un admin solo si tiene su espacio de revendedora).
@@ -160,6 +164,25 @@ export function AjustesFicha({
                         <span className="shrink-0 text-right tabular-nums text-text-muted">
                           {v.precioVentaCentavos !== null ? `${formatCentavos(v.precioVentaCentavos)} c/u` : "Sin precio"}
                         </span>
+                      </div>
+                    ))}
+                  </div>
+                </Plegado>
+              )}
+
+              {entregasBorradas === null && (
+                <Plegado titulo="Entregas eliminadas o corregidas (—)">
+                  <Aviso role="alert">No se pudieron cargar.</Aviso>
+                </Plegado>
+              )}
+
+              {entregasBorradas !== null && entregasBorradas.length > 0 && (
+                <Plegado titulo={`Entregas eliminadas o corregidas (${entregasBorradas.length})`}>
+                  <div className="flex flex-col divide-y divide-line">
+                    {entregasBorradas.map((e) => (
+                      <div key={e.id} className="flex flex-col py-3 break-words text-text-muted">
+                        <span className="text-[16px]">{e.titulo}</span>
+                        <span className="text-[14px]">{e.detalle}</span>
                       </div>
                     ))}
                   </div>

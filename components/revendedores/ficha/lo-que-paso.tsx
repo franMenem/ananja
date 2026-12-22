@@ -8,6 +8,7 @@ import { EliminarMovimientoAccion } from "@/components/caja/eliminar-movimiento-
 import { LineaDestinoPago } from "@/components/pagos/linea-destino-pago";
 import { EliminarVentaButton } from "@/components/mi/eliminar-venta-button";
 import { CargarPrecioVenta } from "@/components/revendedores/cargar-precio-venta";
+import { EliminarEntregaAccion } from "@/components/revendedores/eliminar-entrega-accion";
 import { LoteLink } from "@/components/revendedores/ficha/lote-link";
 import { Aviso } from "@/components/ui/aviso";
 import { LinkBoton } from "@/components/ui/link-boton";
@@ -28,6 +29,7 @@ import {
   TH_TOTAL,
 } from "@/components/ui/tabla";
 import { MEDIO_PAGO_LABELS } from "@/lib/dominio/caja";
+import { accionesDeEntrega, textoBotellas } from "@/lib/dominio/corregir-entrega";
 import type { OpcionEliminarRendicion } from "@/lib/dominio/eliminar-movimientos";
 import type { MovimientoEntrega, MovimientoVenta } from "@/lib/dominio/movimientos-revendedor";
 import { ESTADO_PAGO_LABELS, type MovimientoPago } from "@/lib/dominio/pagos-revendedor";
@@ -135,6 +137,8 @@ const conSigno = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 export type LoQuePasoProps = {
   /** Id de la revendedora de la ficha (para el link a editar una venta). */
   vendedorId: string;
+  /** Su nombre, para la confirmación de eliminar una devolución. */
+  nombre?: string;
   /** `grupo_id` de ventas que tienen una rendición ligada: la RPC no las deja editar. */
   gruposConRendicion: string[];
   items: ItemLineaDeTiempo[];
@@ -170,6 +174,7 @@ export type LoQuePasoProps = {
  */
 export function LoQuePasoFicha({
   vendedorId,
+  nombre = "ella",
   gruposConRendicion,
   items,
   productos,
@@ -253,6 +258,15 @@ export function LoQuePasoFicha({
     for (const item of m.items) {
       porProducto.set(item.productoId, (porProducto.get(item.productoId) ?? 0) + signo * item.cantidad);
     }
+    // Sin los productos o sin las ventas no se ofrece cambiar nada.
+    const puede = accionesDeEntrega({
+      tipo: m.tipo,
+      automatica: m.automatica,
+      items:
+        itemsIlegibles || m.items.some((i) => i.vendidas === undefined)
+          ? null
+          : m.items.map((i) => ({ vendidas: i.vendidas!, enFeria: i.vendidasEnFeria ?? 0 })),
+    });
     return {
       clave: `entrega-${m.id}`,
       fecha: m.fecha,
@@ -261,10 +275,38 @@ export function LoQuePasoFicha({
       porProducto: itemsIlegibles ? null : porProducto,
       total: itemsIlegibles ? null : signo * m.items.reduce((acc, i) => acc + i.cantidad, 0),
       plata: null,
-      acciones: null,
+      acciones:
+        puede.corregir || puede.eliminar ? (
+          <>
+            {puede.corregir && (
+              <LinkBoton
+                href={`/revendedores/${vendedorId}/entregas/${m.id}/corregir`}
+                prefetch={false}
+                className={`${LINK} min-w-11 justify-center`}
+              >
+                Corregir
+              </LinkBoton>
+            )}
+            {puede.eliminar && (
+              <EliminarEntregaAccion
+                entregaId={m.id}
+                tipo={m.tipo}
+                botellas={textoBotellas(
+                  m.items.map((i) => ({
+                    cantidad: i.cantidad,
+                    nombre: productos.find((p) => p.id === i.productoId)?.nombre ?? null,
+                  })),
+                )}
+                fecha={m.fecha}
+                nombre={nombre}
+              />
+            )}
+          </>
+        ) : null,
       detalle: (
         <>
           {m.automatica && <p>{etiquetaEntregaAutomatica(m.tipo, true)}</p>}
+          {puede.nota && <p className="max-w-[40rem]">{puede.nota}</p>}
           {itemsIlegibles && <p>No se pudieron cargar los productos.</p>}
           {!itemsIlegibles &&
             m.items.map((item, i) => (
