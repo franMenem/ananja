@@ -124,6 +124,7 @@ const MAPA: [string, string, boolean][] = [
   ["/revendedores/invitar", "revendedores", false],
   ["/revendedores/[id]/carga", "revendedores", false],
   ["/revendedores/[id]/devolucion", "revendedores", false],
+  ["/revendedores/[id]/entregas/[entregaId]/corregir", "revendedores", false],
   ["/revendedores/[id]/ventas/[ventaId]/editar", "revendedores", false],
   ["/ferias", "ferias", true],
   ["/ferias/[id]", "ferias", true],

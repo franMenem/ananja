@@ -670,3 +670,75 @@ export async function cargarVentaParaEdicionDeAdmin(
   const filas = filasRes.data && filasRes.data.length > 0 ? filasRes.data : [venta];
   return { venta, filas, conRendicion: (rendicionRes.count ?? 0) > 0 };
 }
+
+export type EntregaACorregir = {
+  entrega: EntregaRevendedorRow;
+  items: Pick<
+    Tables<"entrega_items">,
+    "id" | "producto_id" | "lote_id" | "cantidad" | "costo_ananja_unitario_centavos"
+  >[];
+  /** Ventas atadas a esos ítems. */
+  ventas: Pick<Tables<"ventas_revendedor">, "entrega_item_id" | "cantidad" | "fecha" | "feria_id">[];
+};
+
+/** Una entrega con sus ítems y las ventas atadas, para
+ * `/revendedores/[id]/entregas/[entregaId]/corregir`. `data: null` sin error
+ * = no existe. Si falla cualquiera de las lecturas, error (sin datos a medias). */
+export async function leerEntregaACorregir(
+  supabase: Supa,
+  entregaId: string,
+): Promise<{ data: EntregaACorregir | null; error: string | null }> {
+  const fallo = (e: unknown) => {
+    console.error("leerEntregaACorregir", e);
+    return { data: null, error: "No se pudo cargar la entrega." };
+  };
+  const [entrega, items] = await Promise.all([
+    supabase.from("entregas_revendedor").select("*").eq("id", entregaId).maybeSingle(),
+    supabase
+      .from("entrega_items")
+      .select("id, producto_id, lote_id, cantidad, costo_ananja_unitario_centavos")
+      .eq("entrega_id", entregaId)
+      .order("id"),
+  ]);
+  if (entrega.error || items.error) return fallo(entrega.error ?? items.error);
+  if (!entrega.data) return { data: null, error: null };
+
+  const ids = (items.data ?? []).map((i) => i.id);
+  const ventas =
+    ids.length === 0
+      ? { data: [], error: null }
+      : await leerTodasLasPaginas((desde, hasta) =>
+          supabase
+            .from("ventas_revendedor")
+            .select("entrega_item_id, cantidad, fecha, feria_id")
+            .in("entrega_item_id", ids)
+            .order("id")
+            .range(desde, hasta),
+        );
+  if (ventas.error) return fallo(ventas.error);
+
+  return { data: { entrega: entrega.data, items: items.data ?? [], ventas: ventas.data }, error: null };
+}
+
+export type EntregaBorradaRow = Pick<
+  Tables<"entregas_borradas">,
+  "id" | "accion" | "tipo" | "fecha" | "fecha_despues" | "items" | "items_despues" | "borrada_por" | "borrada_at"
+>;
+
+/** Entregas y devoluciones eliminadas o corregidas de una persona (0096). */
+export async function listarEntregasBorradasDeVendedor(
+  supabase: Supa,
+  vendedorId: string,
+): Promise<{ data: EntregaBorradaRow[]; error: string | null }> {
+  const { data, error } = await supabase
+    .from("entregas_borradas")
+    .select("id, accion, tipo, fecha, fecha_despues, items, items_despues, borrada_por, borrada_at")
+    .eq("vendedor_id", vendedorId)
+    .order("borrada_at", { ascending: false })
+    .limit(200);
+  if (error) {
+    console.error("listarEntregasBorradasDeVendedor", error);
+    return { data: [], error: "No se pudieron cargar." };
+  }
+  return { data: data ?? [], error: null };
+}

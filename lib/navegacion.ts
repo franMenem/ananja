@@ -177,6 +177,7 @@ const RUTAS_SIN_PESTANAS: readonly string[] = [
   "/revendedores/invitar",
   "/revendedores/*/carga",
   "/revendedores/*/devolucion",
+  "/revendedores/*/entregas/*/corregir",
   "/revendedores/*/ventas/*/editar",
   "/ferias/nueva",
   "/ferias/*/editar",

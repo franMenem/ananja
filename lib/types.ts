@@ -990,6 +990,60 @@ export type Database = {
           },
         ]
       }
+      entregas_borradas: {
+        Row: {
+          accion: string
+          admin_id: string
+          borrada_at: string
+          borrada_por: string | null
+          created_at: string
+          entrega_id: string
+          fecha: string
+          fecha_despues: string | null
+          feria_id: string | null
+          id: string
+          items: Json
+          items_despues: Json | null
+          nota: string | null
+          tipo: string
+          vendedor_id: string
+        }
+        Insert: {
+          accion: string
+          admin_id: string
+          borrada_at?: string
+          borrada_por?: string | null
+          created_at: string
+          entrega_id: string
+          fecha: string
+          fecha_despues?: string | null
+          feria_id?: string | null
+          id?: string
+          items: Json
+          items_despues?: Json | null
+          nota?: string | null
+          tipo: string
+          vendedor_id: string
+        }
+        Update: {
+          accion?: string
+          admin_id?: string
+          borrada_at?: string
+          borrada_por?: string | null
+          created_at?: string
+          entrega_id?: string
+          fecha?: string
+          fecha_despues?: string | null
+          feria_id?: string | null
+          id?: string
+          items?: Json
+          items_despues?: Json | null
+          nota?: string | null
+          tipo?: string
+          vendedor_id?: string
+        }
+        Relationships: []
+      }
       entregas_revendedor: {
         Row: {
           admin_id: string
@@ -5184,6 +5238,15 @@ export type Database = {
         Returns: Json
       }
       confirmar_pago_revendedor: { Args: { p_pago_id: string }; Returns: Json }
+      corregir_entrega_revendedor: {
+        Args: {
+          p_antes: Json
+          p_entrega_id: string
+          p_fecha: string
+          p_items: Json
+        }
+        Returns: Json
+      }
       crear_ajuste_caja: {
         Args: {
           p_fecha?: string
@@ -5379,6 +5442,10 @@ export type Database = {
       }
       eliminar_transferencia_caja: {
         Args: { p_transferencia_id: string }
+        Returns: Json
+      }
+      eliminar_entrega_revendedor: {
+        Args: { p_entrega_id: string }
         Returns: Json
       }
       eliminar_venta_revendedor: { Args: { p_venta_id: string }; Returns: Json }
