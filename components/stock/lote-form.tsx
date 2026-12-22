@@ -105,7 +105,7 @@ type Intento = {
 type InsumoAlert = {
   insumo: string;
   insumoId: string;
-  disponible: number;
+  disponible: number | null;
   intento: Intento;
 };
 
@@ -321,7 +321,7 @@ export function LoteForm({
           guardado.avisar({
             insumo: detail.insumo ?? "un insumo",
             insumoId: detail.insumo_id ?? "",
-            disponible: detail.disponible ?? 0,
+            disponible: typeof detail.disponible === "number" ? detail.disponible : null,
             intento,
           });
           return;
@@ -543,27 +543,29 @@ export function LoteForm({
         bloqueada={saving}
       >
         {insumoAlert && (() => {
-          const consumoInsumo =
-            consumo.find((c) => c.insumo_id === insumoAlert.insumoId)
-              ?.cantidad ?? 0;
-          const unidad =
-            insumos.find((i) => i.id === insumoAlert.insumoId)?.unidad ??
-            "unidad";
-          const resultante = insumoAlert.disponible - consumoInsumo;
+          const consumoInsumo = consumo.find((c) => c.insumo_id === insumoAlert.insumoId)?.cantidad;
+          const unidad = insumos.find((i) => i.id === insumoAlert.insumoId)?.unidad;
           return (
             <>
               <span className="text-[14px] font-medium text-accent">
                 Insumo insuficiente
               </span>
               <p className="mt-3 font-display text-[20px] leading-[1.3] text-text">
-                Hay {formatCantidadConUnidad(insumoAlert.disponible, unidad)}{" "}
-                de {insumoAlert.insumo}. Este pedido necesita{" "}
-                {formatCantidadConUnidad(consumoInsumo, unidad)}. Si guardás
-                igual, queda en{" "}
-                <span className={resultante < 0 ? "text-accent" : undefined}>
-                  {formatCantidadConUnidad(resultante, unidad)}
-                </span>
-                .
+                {insumoAlert.disponible === null || !consumoInsumo || !unidad ? (
+                  // Sin los números no se inventan: solo qué insumo falta.
+                  <>No alcanza {insumoAlert.insumo} para este pedido. Si guardás igual, queda en negativo.</>
+                ) : (
+                  <>
+                    Hay {formatCantidadConUnidad(insumoAlert.disponible, unidad)}{" "}
+                    de {insumoAlert.insumo}. Este pedido necesita{" "}
+                    {formatCantidadConUnidad(consumoInsumo, unidad)}. Si guardás
+                    igual, queda en{" "}
+                    <span className={insumoAlert.disponible < consumoInsumo ? "text-accent" : undefined}>
+                      {formatCantidadConUnidad(insumoAlert.disponible - consumoInsumo, unidad)}
+                    </span>
+                    .
+                  </>
+                )}
               </p>
               <div className="mt-5 flex gap-2">
                 <button

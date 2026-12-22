@@ -40,57 +40,79 @@ const boton = (texto: string) =>
   Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.includes(texto))!;
 const clic = (texto: string) => act(async () => boton(texto).click());
 
+async function montar() {
+  window.scrollTo = () => {};
+  el = document.createElement("div");
+  document.body.appendChild(el);
+  root = createRoot(el);
+  await act(async () =>
+    root!.render(
+      <CargaForm
+        vendedorId="v1"
+        vendedorNombre="Persona Inventada"
+        seccionInicial="entrega"
+        conSeccion
+        encargadoNombre={null}
+        deudaCentavos={0}
+        pagosPendientes={[]}
+        productos={[{ id: "p1", nombre: "Botella 500 ml" }]}
+        lotes={[
+          {
+            loteId: "l1",
+            productoId: "p1",
+            fecha: "2020-01-05",
+            quedan: 8,
+            costoUnitarioCentavos: 100,
+            precioMinoristaSugeridoCentavos: 300,
+            costoAnanjaCentavos: 200,
+          },
+        ]}
+        items={[]}
+        ventas={[]}
+        preciosManuales={{}}
+        fechaLotePorId={{ l1: "2020-01-05" }}
+        hoy="2020-03-01"
+      />,
+    ),
+  );
+  await act(async () => el!.querySelector<HTMLButtonElement>('button[aria-label^="Sumar una"]')!.click());
+  await clic("Revisar antes de guardar");
+  await clic("Confirmar y guardar");
+}
+
+const FALTA_STOCK = {
+  error: {
+    message: "entrega:STOCK_INSUFICIENTE",
+    code: "P0001",
+    details: JSON.stringify({ detalle: JSON.stringify({ producto_id: "p1", disponible: 0 }) }),
+  },
+};
+
 describe("carga: después de una falla se guarda sin permiso", () => {
   it("aviso → Guardar igual → corte → Confirmar y guardar", async () => {
-    window.scrollTo = () => {};
     registrar
-      .mockResolvedValueOnce({
-        error: {
-          message: "entrega:STOCK_INSUFICIENTE",
-          code: "P0001",
-          details: JSON.stringify({ detalle: JSON.stringify({ producto_id: "p1", disponible: 0 }) }),
-        },
-      })
+      .mockReset()
+      .mockResolvedValueOnce(FALTA_STOCK)
       .mockRejectedValueOnce(new Error("sin red"))
       .mockResolvedValue({ error: null });
-    el = document.createElement("div");
-    document.body.appendChild(el);
-    root = createRoot(el);
-    await act(async () =>
-      root!.render(
-        <CargaForm
-          vendedorId="v1"
-          vendedorNombre="Persona Inventada"
-          seccionInicial="entrega"
-          conSeccion
-          encargadoNombre={null}
-          deudaCentavos={0}
-          pagosPendientes={[]}
-          productos={[{ id: "p1", nombre: "Botella 500 ml" }]}
-          lotes={[
-            {
-              loteId: "l1",
-              productoId: "p1",
-              fecha: "2020-01-05",
-              quedan: 8,
-              costoUnitarioCentavos: 100,
-              precioMinoristaSugeridoCentavos: 300,
-              costoAnanjaCentavos: 200,
-            },
-          ]}
-          items={[]}
-          ventas={[]}
-          preciosManuales={{}}
-          fechaLotePorId={{ l1: "2020-01-05" }}
-          hoy="2020-03-01"
-        />,
-      ),
-    );
-    await act(async () => el!.querySelector<HTMLButtonElement>('button[aria-label^="Sumar una"]')!.click());
-    await clic("Revisar antes de guardar");
-    await clic("Confirmar y guardar");
+    await montar();
     await clic("Guardar igual");
     await clic("Confirmar y guardar");
     expect(registrar.mock.calls.map((c) => c[1].pedido.p_entrega.permitir_negativo)).toEqual([false, true, false]);
+  });
+
+  it("'Guardar igual' que falla: el error sale una vez y el foco vuelve a confirmar", async () => {
+    registrar
+      .mockReset()
+      .mockResolvedValueOnce(FALTA_STOCK)
+      .mockResolvedValue({ error: { message: "algo_nuevo", code: "XX000" } });
+    await montar();
+    boton("Guardar igual").focus();
+    await clic("Guardar igual");
+    const alertas = [...document.querySelectorAll('[role="alert"]')].filter((a) =>
+      a.textContent?.includes("No se pudo guardar. Probá de nuevo."),
+    );
+    expect(alertas).toHaveLength(1);
+    expect(document.activeElement).toBe(boton("Confirmar y guardar"));
   });
 });

@@ -87,7 +87,7 @@ export function DepositarForm({
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
   // Aviso "saldo insuficiente" → "Guardar igual" (ver `use-guardado-con-aviso.ts`).
-  const guardado = useGuardadoConAviso<{ disponibleCentavos: number; intento: Intento }>();
+  const guardado = useGuardadoConAviso<{ disponibleCentavos: number | null; intento: Intento }>();
   const saving = guardado.ocupado;
   const error = guardado.error;
   const recordarFoco = useDevolverFoco(saving);
@@ -115,12 +115,12 @@ export function DepositarForm({
 
       if (rpcError) {
         if (rpcError.message === "SALDO_INSUFICIENTE") {
-          let disponibleCentavos = 0;
+          let disponibleCentavos: number | null = null;
           try {
             const detalle = JSON.parse(rpcError.details ?? "{}") as { disponible?: number };
-            disponibleCentavos = detalle.disponible ?? 0;
+            if (typeof detalle.disponible === "number") disponibleCentavos = detalle.disponible;
           } catch {
-            disponibleCentavos = 0;
+            // sin detalle parseable, el aviso sale sin números
           }
           guardado.avisar({ disponibleCentavos, intento });
           return;
@@ -252,9 +252,9 @@ export function DepositarForm({
         bloqueada={saving}
       >
         <h2 className="font-display text-[24px] text-text">
-          Tiene{" "}
-          {saldoInsuficiente ? formatCentavos(saldoInsuficiente.disponibleCentavos) : "$ 0,00"}
-          {" "}en mano
+          {typeof saldoInsuficiente?.disponibleCentavos === "number"
+            ? `Tiene ${formatCentavos(saldoInsuficiente.disponibleCentavos)} en mano`
+            : "No le alcanza lo que tiene en mano"}
         </h2>
         <p className="mt-2 text-[16px] text-text-muted">Si guardás igual, queda negativo.</p>
         <div className="mt-5 flex gap-2">

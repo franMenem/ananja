@@ -165,7 +165,7 @@ export function Revision({
       <Resumen resumen={resumen} pendienteCentavos={pendienteCentavos} />
 
       {error && (
-        <div role="alert" className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2">
           <MensajeError>{error}</MensajeError>
           {yaGuardada && (
             <Link
@@ -187,7 +187,7 @@ export function Revision({
           onRevisar={onAvisoRevisar}
         />
       ) : (
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div data-guardar className="flex flex-col gap-2 sm:flex-row">
           <BotonAccion
             cargando={saving || avisoBuscando}
             textoCargando="Guardando…"

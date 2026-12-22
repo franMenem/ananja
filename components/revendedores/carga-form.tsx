@@ -17,6 +17,7 @@ import { useEntregaCarga } from "@/components/revendedores/carga/use-entrega";
 import { useGuardadoCarga } from "@/components/revendedores/carga/use-guardado";
 import { usePagoCarga } from "@/components/revendedores/carga/use-pago";
 import { useVentasCarga } from "@/components/revendedores/carga/use-ventas";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { useCargasParecidas } from "@/components/revendedores/aviso-carga-repetida";
 import { busquedaDeCarga } from "@/lib/dominio/cargas-parecidas";
 import {
@@ -151,10 +152,13 @@ export function CargaForm({
   const aviso = useCargasParecidas(vendedorId);
   const guardado = useGuardadoCarga({ vendedorId, clave, input, problemas, textos, alFallar: aviso.olvidar });
 
+  const recordarFoco = useDevolverFoco(guardado.saving || aviso.buscando);
+
   /** "Confirmar y guardar": antes avisa si ya hay algo muy parecido cargado
    * para esta revendedora (0045). Con la clave, un reintento de esta misma
    * carga no se avisa contra sí mismo. */
   async function confirmar() {
+    recordarFoco();
     guardado.limpiarError();
     if (!(await aviso.puedeGuardar(busquedaDeCarga(input), clave))) return;
     await guardado.guardar();
@@ -343,7 +347,10 @@ export function CargaForm({
       <AlertaStock
         alertaStock={guardado.alertaStock}
         saving={guardado.saving}
-        onGuardarIgual={() => void guardado.guardarIgual()}
+        onGuardarIgual={() => {
+          recordarFoco();
+          void guardado.guardarIgual();
+        }}
         onCerrar={guardado.cerrarAlertaStock}
       />
     </>
