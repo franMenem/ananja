@@ -200,7 +200,7 @@ const COMBOS: Combo[] = [
     pb: true,
   },
   {
-    nombre: "sin mx-auto (\"none\")/gap-5/pb-8/leading-none (stock/lotes, stock/movimientos)",
+    nombre: "sin mx-auto (\"none\")/gap-5/pb-8/leading-none (stock/lotes)",
     title: "Pedidos",
     backHref: "/stock",
     backLabel: "Volver a stock",

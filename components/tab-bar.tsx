@@ -6,16 +6,16 @@ import { usePathname } from "next/navigation";
 import { useCargar } from "@/components/cargar/cargar-provider";
 import { IconMas } from "@/components/icons";
 import { useTareasPendientes } from "@/components/tareas-badge";
-import { SECTORES, destinoDeSector, resolverNavegacion, type Sector } from "@/lib/navegacion";
+import { SECTORES, ariaActual, destinoDeSector, resolverNavegacion, type Sector } from "@/lib/navegacion";
 
 /**
- * Tab bar móvil (`< lg`) — cinco posiciones: Hoy · Botellas · [+] ·
+ * Tab bar móvil (`< lg`) — cinco posiciones: Inicio · Botellas · [+] ·
  * Personas · Plata. Los cuatro tabs son los sectores de
  * `lib/navegacion.ts` (cada uno lleva a su primera sección,
  * `destinoDeSector`, y queda activo mientras la ruta caiga en el sector);
  * el del medio es el botón "+" que abre la hoja "¿Qué pasó?"
  * (`components/cargar/`). El número de tareas pendientes se muestra sobre
- * el tab Hoy.
+ * el tab Inicio.
  */
 export function TabBar() {
   const pathname = usePathname();
@@ -31,7 +31,7 @@ export function TabBar() {
       <li key={sector.id} className="flex-1">
         <Link
           href={destinoDeSector(sector)}
-          aria-current={active ? "page" : undefined}
+          aria-current={active ? ariaActual(pathname, destinoDeSector(sector)) : undefined}
           className={`relative flex min-h-14 flex-col items-center justify-center gap-[5px] px-1 pt-2 pb-2 text-[13px] ${
             active ? "font-medium text-primary" : "text-text-muted"
           }`}

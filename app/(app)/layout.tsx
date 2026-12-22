@@ -4,7 +4,7 @@ import { AppRail } from "@/components/app-rail";
 import { InstalarAppBanner } from "@/components/instalar-app-banner";
 import { PageHeaderProvider } from "@/components/page-header-context";
 import { PushReenlazar } from "@/components/push-reenlazar";
-import { SectorChips } from "@/components/sector-chips";
+import { SectorTabs } from "@/components/sector-tabs";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { TabBar } from "@/components/tab-bar";
 import { TareasBadgeProvider } from "@/components/tareas-badge";
@@ -23,10 +23,12 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <PushReenlazar />
 
         <AppHeader />
-        <SectorChips />
         <AppRail />
 
         <div className="flex min-h-full min-w-0 flex-1 flex-col">
+          {/* Dentro de la columna: en escritorio no quedan sobre el rail. */}
+          <SectorTabs />
+
           {/*
             Ancho completo en escritorio: la app usa todo el ancho de la
             pantalla en vez de topear a 1120px centrado (a 1920px sobraban

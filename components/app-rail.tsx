@@ -12,7 +12,7 @@ import { IconLogout, IconMas, IconRailToggle } from "@/components/icons";
 import { useTareasPendientes } from "@/components/tareas-badge";
 import { VerComoRevendedor } from "@/components/ver-como-revendedor";
 import { NEGOCIO } from "@/lib/negocio";
-import { SECTORES, destinoDeSector, resolverNavegacion } from "@/lib/navegacion";
+import { SECTORES, ariaActual, destinoDeSector, resolverNavegacion } from "@/lib/navegacion";
 import {
   guardarSidebarColapsado,
   leerSidebarColapsado,
@@ -39,11 +39,11 @@ function itemClassName(active: boolean, colapsado: boolean): string {
  * móviles en pantallas grandes.
  *
  * Arriba, debajo de la marca, el botón "+ Cargar" (abre la hoja "¿Qué
- * pasó?", `components/cargar/`); después los cuatro sectores de
- * `lib/navegacion.ts` (única fuente de verdad compartida con
- * `tab-bar.tsx`/`app-header.tsx`), cada uno con su encabezado y sus
- * secciones. El encabezado es solo texto, sin link: acá ya se listan todas
- * las secciones. El número de tareas pendientes va sobre "Para hacer".
+ * pasó?", `components/cargar/`); después un link por cada uno de los cuatro
+ * sectores de `lib/navegacion.ts` (única fuente de verdad compartida con
+ * `tab-bar.tsx`/`app-header.tsx`). Las secciones de cada sector son las
+ * pestañas de arriba de la pantalla (`sector-tabs.tsx`). El número de
+ * tareas pendientes va sobre "Inicio".
  *
  * La lista de ítems scrollea sola (`overflow-y-auto` + `min-h-0`) si no
  * entran verticalmente; el header (marca) y el footer ("ver como
@@ -135,59 +135,51 @@ export function AppRail() {
       </div>
 
       <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-2">
-        {SECTORES.map((sector) => (
-          <li key={sector.id} className="mt-4 first:mt-2">
-            {!colapsado && (
-              <span className="block px-6 pb-1 text-[13px] font-medium text-text-muted">
-                {sector.label}
-              </span>
-            )}
-            <ul>
-              {sector.secciones.map((seccion) => {
-                const active = ubicacion?.seccion.id === seccion.id;
-                const conBadge = seccion.id === "para-hacer" && cantidadTareas > 0;
-                return (
-                  <li key={seccion.id}>
-                    <Link
-                      href={seccion.href}
-                      prefetch={seccion.href === destinoDeSector(sector) ? undefined : false}
-                      aria-current={active ? "page" : undefined}
-                      aria-label={
-                        colapsado
-                          ? conBadge
-                            ? `${seccion.label} (${cantidadTareas})`
-                            : seccion.label
-                          : undefined
-                      }
-                      title={colapsado ? seccion.label : undefined}
-                      className={itemClassName(active, colapsado)}
+        {SECTORES.map((sector) => {
+          const href = destinoDeSector(sector);
+          const active = ubicacion?.sector.id === sector.id;
+          const conBadge = sector.id === "hoy" && cantidadTareas > 0;
+          return (
+            <li key={sector.id}>
+              <Link
+                href={href}
+                aria-current={active ? ariaActual(pathname, href) : undefined}
+                aria-label={
+                  colapsado
+                    ? conBadge
+                      ? `${sector.label} (${cantidadTareas} para hacer)`
+                      : sector.label
+                    : undefined
+                }
+                title={colapsado ? sector.label : undefined}
+                className={itemClassName(active, colapsado)}
+              >
+                <span className="relative flex h-[19px] w-[19px] shrink-0 items-center justify-center">
+                  <sector.Icon className="h-[19px] w-[19px]" />
+                  {/* Colapsado: número superpuesto al ícono (el contexto
+                      es igual de angosto que la tab bar). */}
+                  {colapsado && conBadge && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1.5 -right-2 rounded-full bg-accent px-[5px] py-px text-[13px] leading-tight text-white"
                     >
-                      <span className="relative flex h-[19px] w-[19px] shrink-0 items-center justify-center">
-                        <seccion.Icon className="h-[19px] w-[19px]" />
-                        {/* Colapsado: número superpuesto al ícono (el
-                            contexto es igual de angosto que la tab bar). */}
-                        {colapsado && conBadge && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute -top-1.5 -right-2 rounded-full bg-accent px-[5px] py-px text-[13px] leading-tight text-white"
-                          >
-                            {cantidadTareas}
-                          </span>
-                        )}
-                      </span>
-                      {!colapsado && <span>{seccion.label}</span>}
-                      {!colapsado && conBadge && (
-                        <span className="ml-auto rounded-full bg-accent px-[7px] py-px text-[13px] text-white">
-                          {cantidadTareas}
-                        </span>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </li>
-        ))}
+                      {cantidadTareas}
+                    </span>
+                  )}
+                </span>
+                {!colapsado && <span>{sector.label}</span>}
+                {!colapsado && conBadge && (
+                  <span
+                    aria-label={`${cantidadTareas} para hacer`}
+                    className="ml-auto rounded-full bg-accent px-[7px] py-px text-[13px] text-white"
+                  >
+                    {cantidadTareas}
+                  </span>
+                )}
+              </Link>
+            </li>
+          );
+        })}
       </ul>
 
       <div className="border-t border-border pt-2">

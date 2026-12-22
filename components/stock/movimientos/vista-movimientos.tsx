@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-import { FormPage } from "@/components/app/form-page";
 import { ChipFiltroMovimientos } from "@/components/stock/movimientos/chip-filtro-movimientos";
 import { CuadreStock, nombreDePresentacion } from "@/components/stock/movimientos/cuadre-stock";
 import { ListaMovimientosStockEliminados } from "@/components/stock/movimientos/lista-eliminados";
@@ -8,6 +7,7 @@ import { SelectorPeriodo } from "@/components/stock/movimientos/selector-periodo
 import { TablaMovimientosStock } from "@/components/stock/movimientos/tabla-movimientos-stock";
 import { PieMovimientos } from "@/components/stock/movimientos/ver-mas-movimientos";
 import { BOTON_SECUNDARIO } from "@/components/ui/boton";
+import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
 import type { HistorialStock, QuienDeMovimientos, EntregaParaMovimientos } from "@/lib/data/movimientos-stock";
 import type { MovimientoStockBorrado } from "@/lib/data/stock";
 import {
@@ -51,22 +51,16 @@ export async function VistaMovimientosStock({
     entregas: ReadonlyMap<string, EntregaParaMovimientos>,
   ) => Promise<QuienDeMovimientos>;
 }) {
-  const envoltura = {
-    title: "Movimientos",
-    backHref: "/stock",
-    backLabel: "Volver a botellas",
-    pregunta: "¿Por qué tengo las botellas que tengo?",
-    maxWidth: "none" as const,
-    pb: true,
-  };
+  const encabezado = <EncabezadoPantalla titulo="Movimientos" pregunta="¿Por qué tengo las botellas que tengo?" />;
 
   if (historial.error || !historial.data) {
     return (
-      <FormPage {...envoltura}>
+      <div className="flex flex-col gap-5 pb-8">
+        {encabezado}
         <p role="alert" className="text-[16px] text-accent">
           No se pudo cargar el historial.
         </p>
-      </FormPage>
+      </div>
     );
   }
 
@@ -111,7 +105,8 @@ export async function VistaMovimientosStock({
       : "No hubo movimientos en este período.";
 
   return (
-    <FormPage {...envoltura}>
+    <div className="flex flex-col gap-5 pb-8">
+      {encabezado}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <SelectorPeriodo filtro={filtro} rango={rango} />
         <Link prefetch={false} href="/stock/nuevo?tipo=egreso" className={`${BOTON_SECUNDARIO} inline-flex px-5`}>
@@ -168,6 +163,6 @@ export async function VistaMovimientosStock({
       </div>
 
       <ListaMovimientosStockEliminados borrados={eliminados} />
-    </FormPage>
+    </div>
   );
 }

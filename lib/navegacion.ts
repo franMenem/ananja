@@ -2,18 +2,9 @@ import type { ComponentType } from "react";
 
 import {
   IconBilletera,
-  IconCashBox,
-  IconExpense,
-  IconGanancia,
   IconHome,
-  IconInsumos,
-  IconLotes,
-  IconMaterial,
   IconPersonas,
-  IconReceipt,
-  IconRevendedores,
   IconStock,
-  IconTareas,
 } from "@/components/icons";
 
 /**
@@ -21,11 +12,12 @@ import {
  * escritorio (`components/app-rail.tsx`), la tab bar móvil
  * (`components/tab-bar.tsx`), el nombre de pantalla del header móvil
  * (`components/app-header.tsx`) y los chips de secciones hermanas
- * (`components/sector-chips.tsx`).
+ * (`components/sector-tabs.tsx`).
  *
- * Rediseño 2026-10 (fase 2): cuatro lugares — Hoy, Botellas, Personas y
- * Plata. Cambia solo cómo se agrupan y cómo se llega: ninguna ruta se
- * movió ni se borró. Cargar algo nuevo se hace con el botón "+"
+ * Cuatro lugares — Inicio, Botellas, Personas y Plata — y adentro de cada
+ * uno sus secciones, que se muestran como pestañas arriba de la pantalla
+ * (salvo en los formularios, ver `rutaSinPestanas`). Cambia solo cómo se
+ * agrupan y cómo se llega: ninguna ruta se movió ni se borró. Cargar algo nuevo se hace con el botón "+"
  * (`components/cargar/`), que no es un sector.
  *
  * Los tabs llevan directo a la primera sección del sector (ver
@@ -38,7 +30,6 @@ export interface Seccion {
   id: string;
   label: string;
   href: string;
-  Icon: IconComponent;
 }
 
 export interface Sector {
@@ -53,12 +44,12 @@ export interface Sector {
 export const SECTORES: readonly Sector[] = [
   {
     id: "hoy",
-    label: "Hoy",
+    label: "Inicio",
     href: "/",
     Icon: IconHome,
     secciones: [
-      { id: "resumen", label: "Resumen", href: "/", Icon: IconHome },
-      { id: "para-hacer", label: "Para hacer", href: "/tareas", Icon: IconTareas },
+      { id: "resumen", label: "Resumen", href: "/" },
+      { id: "para-hacer", label: "Para hacer", href: "/tareas" },
     ],
   },
   {
@@ -67,9 +58,10 @@ export const SECTORES: readonly Sector[] = [
     href: "/stock",
     Icon: IconStock,
     secciones: [
-      { id: "deposito", label: "Depósito", href: "/stock", Icon: IconStock },
-      { id: "pedidos", label: "Pedidos", href: "/stock/lotes", Icon: IconLotes },
-      { id: "insumos", label: "Insumos", href: "/stock/insumos", Icon: IconInsumos },
+      { id: "deposito", label: "Stock", href: "/stock" },
+      { id: "pedidos", label: "Pedidos", href: "/stock/lotes" },
+      { id: "movimientos", label: "Movimientos", href: "/stock/movimientos" },
+      { id: "insumos", label: "Insumos", href: "/stock/insumos" },
     ],
   },
   {
@@ -80,13 +72,12 @@ export const SECTORES: readonly Sector[] = [
     secciones: [
       {
         id: "revendedores",
-        label: "Revendedores",
+        label: "Revendedoras",
         href: "/revendedores",
-        Icon: IconRevendedores,
       },
-      { id: "ferias", label: "Ferias", href: "/ferias", Icon: IconRevendedores },
-      { id: "clientes", label: "Clientes", href: "/clientes", Icon: IconPersonas },
-      { id: "material", label: "Material", href: "/material", Icon: IconMaterial },
+      { id: "ferias", label: "Ferias", href: "/ferias" },
+      { id: "clientes", label: "Clientes", href: "/clientes" },
+      { id: "material", label: "Material", href: "/material" },
     ],
   },
   {
@@ -95,10 +86,10 @@ export const SECTORES: readonly Sector[] = [
     href: "/plata",
     Icon: IconBilletera,
     secciones: [
-      { id: "cuenta", label: "Cuenta", href: "/plata", Icon: IconCashBox },
-      { id: "ventas", label: "Ventas", href: "/comprobantes", Icon: IconReceipt },
-      { id: "gastos", label: "Gastos", href: "/gastos", Icon: IconExpense },
-      { id: "ganancia", label: "Ganancia", href: "/ganancia", Icon: IconGanancia },
+      { id: "cuenta", label: "Cuenta", href: "/plata" },
+      { id: "ventas", label: "Ventas", href: "/comprobantes" },
+      { id: "gastos", label: "Gastos", href: "/gastos" },
+      { id: "ganancia", label: "Ganancia", href: "/ganancia" },
     ],
   },
 ] as const;
@@ -155,4 +146,63 @@ export function resolverNavegacion(pathname: string): Ubicacion | null {
  */
 export function destinoDeSector(sector: Sector): string {
   return sector.secciones[0].href;
+}
+
+/**
+ * `aria-current` del link de una sección o pestaña ACTIVA: "page" si la URL
+ * es exactamente la del link, "true" si se está en una subpantalla.
+ */
+export function ariaActual(pathname: string, href: string): "page" | "true" {
+  return pathname === href ? "page" : "true";
+}
+
+/**
+ * Formularios (pantallas con flecha "volver" en la cabecera), más
+ * `/tareas/pagos/[id]`, que es de confirmar o rechazar. `*` es un segmento
+ * cualquiera. Se decide por la ruta y no por `useFormHeader()`, que se
+ * registra en un efecto: las pestañas aparecerían y desaparecerían.
+ */
+const RUTAS_SIN_PESTANAS: readonly string[] = [
+  "/tareas/transferir",
+  "/tareas/pagos/*",
+  "/stock/nuevo",
+  "/stock/proveedor",
+  "/stock/lotes/nuevo",
+  "/stock/lotes/*/costos",
+  "/stock/lotes/*/actualizar-costos",
+  "/stock/lotes/*/pago",
+  "/stock/insumos/nuevo",
+  "/stock/insumos/ajuste",
+  "/stock/insumos/factura",
+  "/revendedores/invitar",
+  "/revendedores/*/carga",
+  "/revendedores/*/devolucion",
+  "/revendedores/*/ventas/*/editar",
+  "/ferias/nueva",
+  "/ferias/*/editar",
+  "/ferias/*/entregar/*",
+  "/ferias/*/cerrar/*",
+  "/clientes/nuevo",
+  "/clientes/*/editar",
+  "/material/nuevo",
+  "/material/*",
+  "/plata/cuenta/*",
+  "/plata/depositar",
+  "/plata/deudas/nueva",
+  "/plata/deudas/*/pago",
+  "/plata/en-manos/*",
+  "/comprobantes/nuevo",
+  "/comprobantes/*/cobro",
+  "/comprobantes/*/editar",
+  "/gastos/nuevo",
+  "/gastos/*",
+];
+
+const PATRONES_SIN_PESTANAS = RUTAS_SIN_PESTANAS.map(
+  (ruta) => new RegExp(`^${ruta.replaceAll("*", "[^/]+")}$`),
+);
+
+/** `true` si en esa ruta no se muestran las pestañas de la sección. */
+export function rutaSinPestanas(pathname: string): boolean {
+  return PATRONES_SIN_PESTANAS.some((patron) => patron.test(pathname));
 }
