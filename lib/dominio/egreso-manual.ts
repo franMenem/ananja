@@ -26,15 +26,34 @@ export function avisoStockEgreso(
   intento: { producto: string; cantidad: number; lotes: { loteId: string; fecha: string }[] },
 ): string | null {
   if (error.message !== "STOCK_INSUFICIENTE" && error.message !== "STOCK_LOTE_INSUFICIENTE") return null;
-  const { disponible, lote_id: loteId } = leer(error.details);
+  const { disponible, lote_id: loteId, faltantes } = leer(error.details);
   if (typeof disponible !== "number") return SIN_STOCK_SIN_NUMEROS;
 
   if (error.message === "STOCK_INSUFICIENTE") {
     return `Este egreso deja el stock de ${intento.producto} en ${disponible - intento.cantidad} (stock actual: ${disponible}).`;
   }
 
+  const varios = avisoVariosPedidos(faltantes, intento.lotes);
+  if (varios !== null) return varios;
+
   const lote = intento.lotes.find((l) => l.loteId === loteId);
   if (!lote) return SIN_STOCK_SIN_NUMEROS;
-  const quedan = disponible === 1 ? "queda" : "quedan";
-  return `Del pedido del ${fechaDeTabla(lote.fecha, hoyISO())} ${quedan} ${disponible}. ¿Querés guardarlo igual?`;
+  return `Del pedido del ${fechaDeTabla(lote.fecha, hoyISO())} ${queda(disponible)} ${disponible}. ¿Querés guardarlo igual?`;
+}
+
+const queda = (cantidad: number) => (cantidad === 1 ? "queda" : "quedan");
+
+/** El texto cuando no alcanza en 2 o más pedidos (`details.faltantes`), o
+ * `null` si no vienen o alguno no se puede nombrar. */
+function avisoVariosPedidos(faltantes: unknown, lotes: { loteId: string; fecha: string }[]): string | null {
+  if (!Array.isArray(faltantes) || faltantes.length < 2) return null;
+  const partes: string[] = [];
+  for (const falta of faltantes as ({ lote_id?: unknown; disponible?: unknown } | null)[]) {
+    const lote = lotes.find((l) => l.loteId === falta?.lote_id);
+    const disponible = falta?.disponible;
+    if (!lote || typeof disponible !== "number") return null;
+    partes.push(`del ${fechaDeTabla(lote.fecha, hoyISO())} ${queda(disponible)} ${disponible}`);
+  }
+  const ultima = partes.pop();
+  return `No alcanza en ${faltantes.length} pedidos: ${partes.join(", ")} y ${ultima}. ¿Querés guardarlo igual?`;
 }

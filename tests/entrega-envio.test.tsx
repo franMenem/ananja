@@ -1,0 +1,195 @@
+// @vitest-environment jsdom
+// Entrega y devolución: nada cambia mientras se envía o se espera un aviso,
+// cortes de red (con y sin degustación) y reparto en 0. Datos inventados.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type ErrorRpc = { message: string; code?: string; details?: string };
+type Resp = { error: ErrorRpc | null };
+const rpc = vi.fn<(nombre: string, args: Record<string, unknown>) => Promise<Resp>>();
+const degustar = vi.fn<() => Promise<Resp>>();
+const buscar = vi.fn<() => Promise<unknown[]>>();
+const push = vi.fn();
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => {} }) }));
+vi.mock("next/link", () => ({
+  useLinkStatus: () => ({ pending: false }),
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- no va al <a>
+  default: ({ href, children, prefetch: _p, ...rest }: { href: string; children: React.ReactNode; prefetch?: boolean }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/ferias", () => ({ feriaCargarDegustacion: () => degustar() }));
+vi.mock("@/lib/revendedores", () => ({ buscarCargasParecidas: () => buscar() }));
+
+import { EntregaForm } from "@/components/revendedores/entrega-form";
+import type { LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
+import type { Tables } from "@/lib/types";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const PRODUCTOS = [{ id: "p1", nombre: "Botella 500 ml" }] as Tables<"productos">[];
+const lote = (loteId: string, fecha: string): LoteConStockDeProducto => ({
+  loteId,
+  productoId: "p1",
+  fecha,
+  quedan: 8,
+  costoUnitarioCentavos: null,
+  precioMinoristaSugeridoCentavos: null,
+  costoAnanjaCentavos: 10000,
+});
+const LOTES = [lote("l1", "2020-01-05"), lote("l2", "2020-02-05")];
+const PARECIDA = { seccion: "entrega", id: "x", productoNombre: "Botella 500 ml", cantidad: 1, montoCentavos: null, fecha: "2020-03-01", createdAt: "2020-03-01T12:00:00Z" };
+const CORTE: Resp = { error: { message: "TypeError: Failed to fetch", code: "" } };
+const SIN_CARGAR = "La degustación no se cargó: si la entrega está, cargala desde la feria.";
+
+let root: Root | null = null;
+let el: HTMLDivElement | null = null;
+async function montar(extra: Partial<React.ComponentProps<typeof EntregaForm>> = {}) {
+  el = document.createElement("div");
+  document.body.appendChild(el);
+  root = createRoot(el);
+  await act(async () =>
+    root!.render(
+      <EntregaForm vendedorId="v1" vendedorNombre="Persona Inventada" productos={PRODUCTOS} tipoInicial="entrega" lotesConStock={LOTES} {...extra} />,
+    ),
+  );
+}
+beforeEach(() => {
+  rpc.mockReset();
+  rpc.mockResolvedValue({ error: null });
+  degustar.mockReset();
+  degustar.mockResolvedValue({ error: null });
+  buscar.mockReset();
+  buscar.mockResolvedValue([]);
+  push.mockClear();
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  el?.remove();
+  root = null;
+});
+
+const q = <T extends Element>(sel: string) => el!.querySelector<T>(sel)!;
+const boton = (texto: string) => Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.startsWith(texto))!;
+const clic = (texto: string) => act(async () => boton(texto).click());
+const tocar = (etiqueta: string) => act(async () => q<HTMLButtonElement>(`button[aria-label="${etiqueta}"]`).click());
+const sumar = () => tocar("Sumar una unidad de Botella 500 ml");
+const enviarFormulario = () =>
+  act(async () => void q("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+const precio = () => q<HTMLInputElement>('input[id^="costo-"]');
+const bloqueado = (e: Element) => e.matches(":disabled");
+async function revisar(extra?: Parameters<typeof montar>[0]) {
+  await montar(extra);
+  await sumar();
+  await enviarFormulario();
+}
+
+describe("entrega: nada cambia mientras se envía", () => {
+  it("precios y cantidades quedan fijos en vuelo, y vuelven", async () => {
+    await revisar();
+    let soltar!: (r: Resp) => void;
+    rpc.mockImplementationOnce(() => new Promise((r) => (soltar = r)));
+    await clic("Confirmar entrega");
+    const campos = () => [precio(), q('button[aria-label="Sumar una unidad de Botella 500 ml"]'), q('input[type="date"]')];
+    expect(campos().map(bloqueado)).toEqual([true, true, true]);
+    await act(async () => soltar({ error: { message: "NO_AUTORIZADO", code: "P0001" } }));
+    expect(campos().map(bloqueado)).toEqual([false, false, false]);
+  });
+
+  it("con «ya hay una entrega igual» a la vista los precios están fijos; tras un corte, vuelve a buscar", async () => {
+    buscar.mockResolvedValue([PARECIDA]);
+    await revisar();
+    await clic("Confirmar entrega");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(bloqueado(precio())).toBe(true);
+    expect(bloqueado(boton("Guardar igual"))).toBe(false);
+
+    rpc.mockResolvedValueOnce(CORTE);
+    await clic("Guardar igual");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(el!.textContent).toContain("Fijate en la ficha antes de repetir.");
+    expect(q('a[target="_blank"]').getAttribute("href")).toBe("/revendedores/v1");
+    expect(bloqueado(precio())).toBe(false);
+
+    await clic("Confirmar entrega");
+    expect(buscar).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("devolución en vuelo: los campos quedan fijos", async () => {
+    await montar({ tipoInicial: "devolucion", soloDevolucion: true });
+    await sumar();
+    rpc.mockImplementationOnce(() => new Promise(() => {}));
+    await enviarFormulario();
+    expect(bloqueado(q('input[type="date"]'))).toBe(true);
+    expect(bloqueado(q("textarea"))).toBe(true);
+  });
+
+  it("con botellas en los pedidos y el reparto en 0, no pasa a la revisión", async () => {
+    await montar();
+    await sumar();
+    await tocar("Restar una unidad del pedido del 5/1 de Botella 500 ml");
+    await enviarFormulario();
+    expect(el!.textContent).toContain("Revisá de qué pedido sale Botella 500 ml: las cantidades por pedido no suman 1.");
+    expect(el!.textContent).not.toContain("Confirmar entrega");
+  });
+});
+
+describe("entrega de feria con degustación: los tres cortes", () => {
+  const feria = { feriaId: "f1", volverHref: "/ferias/f1" };
+  const degustacion = () => tocar("Sumar una unidad de Botella 500 ml para degustación");
+
+  it.each([
+    ["error sin code", () => rpc.mockResolvedValueOnce(CORTE)],
+    ["excepción", () => rpc.mockRejectedValueOnce(new Error("sin red"))],
+  ])("se corta la entrega (%s): avisa que la degustación no se cargó", async (_que, cortar) => {
+    await montar(feria);
+    await sumar();
+    await degustacion();
+    await enviarFormulario();
+    cortar();
+    await clic("Confirmar entrega");
+    expect(el!.textContent).toContain(`Fijate en la feria antes de repetir. ${SIN_CARGAR}`);
+    expect(q('a[target="_blank"]').getAttribute("href")).toBe("/ferias/f1");
+    expect(degustar).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["error sin code", () => degustar.mockResolvedValueOnce(CORTE)],
+    ["excepción", () => degustar.mockRejectedValueOnce(new Error("sin red"))],
+  ])("la entrega quedó y se corta la degustación (%s): la feria avisa que no se sabe", async (_que, cortar) => {
+    await montar(feria);
+    await sumar();
+    await degustacion();
+    await enviarFormulario();
+    cortar();
+    await clic("Confirmar entrega");
+    expect(push).toHaveBeenCalledWith("/ferias/f1?errorDegustacion=CORTE");
+  });
+
+  it("la entrega quedó y la base rechaza la degustación: viaja el código", async () => {
+    degustar.mockResolvedValueOnce({ error: { message: "STOCK_INSUFICIENTE", code: "P0001" } });
+    await montar(feria);
+    await sumar();
+    await degustacion();
+    await enviarFormulario();
+    await clic("Confirmar entrega");
+    expect(push).toHaveBeenCalledWith("/ferias/f1?errorDegustacion=STOCK_INSUFICIENTE");
+  });
+
+  it("solo degustación y se corta: mensaje de corte con la feria", async () => {
+    degustar.mockResolvedValueOnce(CORTE);
+    await montar(feria);
+    await degustacion();
+    await enviarFormulario();
+    expect(el!.textContent).toContain("Se cortó la conexión y no sabemos si quedó guardado. Fijate en la feria antes de repetir.");
+    expect(el!.textContent).not.toContain(SIN_CARGAR);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});

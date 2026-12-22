@@ -1,8 +1,3 @@
-export type StockAlert = {
-  producto: string;
-  disponible: number;
-};
-
 export type ItemEntrega = {
   producto_id: string;
   cantidad: number;

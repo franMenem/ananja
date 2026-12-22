@@ -144,6 +144,7 @@ describe("cargar botellas en modo feria", () => {
         onCambiarNota={() => {}}
         error={null}
         saving={false}
+        bloqueado={false}
         onSubmit={() => {}}
         cancelarHref="/ferias/f1"
       />,

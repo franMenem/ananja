@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Caracterización de useGuardadoCarga ("Cargar todo junto"): aviso de stock →
-// Guardar igual (guardar(true)), aviso → Revisar → volver a guardar, error,
+// Guardar igual (guardarIgual()), aviso → Revisar → volver a guardar, error,
 // "ya guardada", doble toque.
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -35,8 +35,9 @@ const input = {
 const textos = { nombres: { p1: "Aceite 500" }, formatFecha: (f: string) => f };
 
 let actual: GuardadoCargaState | null = null;
-function Harness() {
-  const r = useGuardadoCarga({ vendedorId: "v1", clave: "k1", input, problemas: [], textos });
+const alFallar = vi.fn();
+function Harness({ entrada = input }: { entrada?: CargaInput }) {
+  const r = useGuardadoCarga({ vendedorId: "v1", clave: "k1", input: entrada, problemas: [], textos, alFallar });
   useEffect(() => {
     actual = r;
   });
@@ -63,6 +64,7 @@ beforeEach(() => {
   registrar.mockReset();
   registrar.mockImplementation(async () => ({ error: null }));
   push.mockClear();
+  alFallar.mockClear();
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -74,7 +76,7 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
   it("guardar bien navega a la ficha", async () => {
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     expect(push).toHaveBeenCalledWith("/revendedores/v1");
     expect(actual!.error).toBeNull();
@@ -88,13 +90,13 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
     });
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     expect(actual!.saving).toBe(false);
     expect(actual!.error).toContain("No se pudo conectar");
     expect(push).not.toHaveBeenCalled();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     expect(push).toHaveBeenCalledWith("/revendedores/v1");
   });
@@ -103,14 +105,14 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
     registrar.mockImplementationOnce(async () => STOCK);
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     expect(actual!.alertaStock).toMatchObject({ codigo: "STOCK_INSUFICIENTE", permiteGuardarIgual: true });
     expect(actual!.error).toBeNull();
     expect(actual!.saving).toBe(false);
 
     await act(async () => {
-      await actual!.guardar(true);
+      await actual!.guardarIgual();
     });
     expect(permisos()).toEqual([false, true]);
     expect(push).toHaveBeenCalledWith("/revendedores/v1");
@@ -124,11 +126,11 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
     );
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     let p!: Promise<void>;
     await act(async () => {
-      p = actual!.guardar(true);
+      p = actual!.guardarIgual();
     });
     expect(actual!.saving).toBe(true);
     expect(actual!.alertaStock).toBeNull();
@@ -143,13 +145,13 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
     registrar.mockImplementationOnce(async () => STOCK);
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     await act(async () => actual!.cerrarAlertaStock());
     expect(actual!.alertaStock).toBeNull();
     expect(actual!.revisando).toBe(false);
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     expect(permisos()).toEqual([false, false]);
   });
@@ -158,10 +160,10 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
     registrar.mockImplementation(async () => STOCK);
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     await act(async () => {
-      await actual!.guardar(true);
+      await actual!.guardarIgual();
     });
     expect(actual!.alertaStock).toBeNull();
     expect(actual!.error).toContain("Quedan 1.");
@@ -172,7 +174,7 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
     registrar.mockImplementationOnce(async () => ({ error: { message: "CARGA_YA_GUARDADA" } }));
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     expect(actual!.yaGuardada).toBe(true);
     expect(actual!.error).not.toBeNull();
@@ -185,27 +187,51 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
     registrar.mockImplementationOnce(async () => ({ error: { message: "ALGO" } }));
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     expect(actual!.error).toContain("No se pudo guardar");
     expect(actual!.saving).toBe(false);
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     expect(registrar.mock.calls.map((c) => (c[1] as unknown as { clave: string }).clave)).toEqual(["k1", "k1"]);
     expect(actual!.error).toBeNull();
     expect(push).toHaveBeenCalledTimes(1);
   });
 
+  it("«Guardar igual» manda lo que se avisó aunque el formulario haya cambiado, y olvida lo aceptado", async () => {
+    registrar.mockImplementationOnce(async () => STOCK);
+    await montar();
+    await act(async () => void (await actual!.guardar()));
+    expect(alFallar).toHaveBeenCalledTimes(1);
+    const otra = { ...input, entrega: { ...input.entrega!, filas: [{ ...input.entrega!.filas[0], cantidad: 9 }] } };
+    await act(async () => root!.render(<Harness entrada={otra} />));
+    await act(async () => void (await actual!.guardarIgual()));
+    const [primero, segundo] = registrar.mock.calls.map((c) => c[1].pedido.p_entrega);
+    expect(segundo).toEqual({ ...primero, permitir_negativo: true });
+  });
+
+  it("después de una falla con permiso, confirmar de nuevo va sin permiso", async () => {
+    registrar.mockImplementationOnce(async () => STOCK).mockImplementationOnce(async () => {
+      throw new Error("red caída");
+    });
+    await montar();
+    await act(async () => void (await actual!.guardar()));
+    await act(async () => void (await actual!.guardarIgual()));
+    await act(async () => void (await actual!.guardar()));
+    expect(permisos()).toEqual([false, true, false]);
+    expect(alFallar).toHaveBeenCalledTimes(2);
+  });
+
   it("doble toque en Guardar igual: una sola llamada de más (candado de la máquina)", async () => {
     registrar.mockImplementationOnce(async () => STOCK);
     await montar();
     await act(async () => {
-      await actual!.guardar(false);
+      await actual!.guardar();
     });
     await act(async () => {
-      void actual!.guardar(true);
-      void actual!.guardar(true);
+      void actual!.guardarIgual();
+      void actual!.guardarIgual();
     });
     expect(registrar).toHaveBeenCalledTimes(2);
     expect(push).toHaveBeenCalledTimes(1);

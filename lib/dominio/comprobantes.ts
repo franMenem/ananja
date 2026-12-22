@@ -7,7 +7,9 @@
  * que superaba las 1200 líneas).
  */
 
-import { fusionarFilasDuplicadas, hayDescuadre, type FilaLote } from "@/lib/dominio/lotes-split";
+import { esCorte } from "@/lib/dominio/corte";
+import { lotesDeProducto, type LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
+import { fusionarFilasDuplicadas, hayDescuadre, lotesConStock as pedidosConBotellas, type FilaLote } from "@/lib/dominio/lotes-split";
 import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
 import { NEGOCIO, concordar, formatPresentacion } from "@/lib/negocio";
 import type { Enums } from "@/lib/types";
@@ -140,18 +142,24 @@ export function construirItemsPayloadComprobante<P extends ProductoParaItems>(
 /**
  * Producto con un split por lote descuadrado (el dueño movió cantidades
  * entre lotes y el total ya no da igual al del stepper) — bloquea el
- * guardado. `null` si ninguno tiene descuadre (o ninguno tiene split
- * cargado todavía).
+ * guardado. `null` si ninguno tiene descuadre. Un reparto vacío habiendo
+ * botellas en algún pedido también lo es: no sale "sin pedido". Sin la lista
+ * de pedidos (no se pudo leer) o sin botellas en ninguno, se deja pasar.
  */
 export function buscarProductoConLotesDescuadrados<P extends { id: string }>(
   productos: P[],
   cantidades: Record<string, number>,
   lotesPorProducto: Record<string, FilaLote[]>,
+  lotes: LoteConStockDeProducto[] = [],
 ): P | null {
   for (const p of productos) {
-    const filas = lotesPorProducto[p.id];
-    if (!filas || filas.length === 0) continue;
-    if (hayDescuadre(filas, cantidades[p.id] ?? 0)) return p;
+    const cantidad = cantidades[p.id] ?? 0;
+    const filas = lotesPorProducto[p.id] ?? [];
+    if (filas.length === 0) {
+      if (cantidad > 0 && pedidosConBotellas(lotesDeProducto(lotes, p.id)).length > 0) return p;
+      continue;
+    }
+    if (hayDescuadre(filas, cantidad)) return p;
   }
   return null;
 }
@@ -251,6 +259,8 @@ export type ValidacionComprobanteInput<P extends { id: string; nombre: string }>
   cantidades: Record<string, number>;
   precios: Record<string, string>;
   lotesPorProducto: Record<string, FilaLote[]>;
+  /** Pedidos con sus botellas; vacío si no se pudieron leer. */
+  lotesConStock?: LoteConStockDeProducto[];
 };
 
 const MENSAJE_MONTO_MENOR_A_COBRADO = "El monto no puede ser menor a lo ya cobrado.";
@@ -293,6 +303,7 @@ export function validarComprobanteForm<P extends { id: string; nombre: string }>
     cantidades,
     precios,
     lotesPorProducto,
+    lotesConStock = [],
   } = input;
 
   if (uploading) {
@@ -340,6 +351,7 @@ export function validarComprobanteForm<P extends { id: string; nombre: string }>
     productos,
     cantidades,
     lotesPorProducto,
+    lotesConStock,
   );
   if (productoDescuadrado) {
     return {
@@ -364,27 +376,23 @@ export function validarComprobanteForm<P extends { id: string; nombre: string }>
   return { ok: true, montoCentavos, cobradoCentavos, medioPago };
 }
 
-/** Alerta de stock insuficiente (`STOCK_INSUFICIENTE`/`STOCK_LOTE_INSUFICIENTE`)
- * — datos para la hoja "Guardar igual" de `ComprobanteForm`. */
-export type StockAlertComprobante = { producto: string; disponible: number };
-
 export type ResultadoErrorComprobante =
   /** `cobrosCentavos`: lo que la base dice que hay en cobros aparte (otro
    * cobró mientras tanto), para que el formulario se actualice. */
   | { tipo: "error"; mensaje: string; cobrosCentavos?: number }
-  | { tipo: "stock"; alerta: StockAlertComprobante };
+  /** No se sabe si quedó guardada. */
+  | { tipo: "corte" };
 
 /**
- * Traduce un error de `crear_comprobante`/`actualizar_comprobante` a un
- * mensaje, o -en los dos casos de stock insuficiente- a los datos de la
- * hoja "Guardar igual". Extraído tal cual de
- * `ComprobanteForm.handleRpcError` (mismo texto, mismos códigos); los tres
- * casos de Ferias son de comprobantes viejos, de cuando existía esa
- * sección, y no tienen ninguna forma de resolverse desde esta pantalla.
+ * Traduce un error de `crear_comprobante`/`actualizar_comprobante` (los de
+ * stock ya los atendió `avisoStock`, `lib/dominio/aviso-stock.ts`). Primero
+ * los códigos conocidos y recién después si fue un corte. Extraído de
+ * `ComprobanteForm.handleRpcError`; los tres casos de Ferias son de
+ * comprobantes viejos, de cuando existía esa sección, y no tienen ninguna
+ * forma de resolverse desde esta pantalla.
  */
-export function interpretarErrorComprobante<P extends { id: string; nombre: string }>(
-  error: { message?: string; details?: string },
-  productos: P[],
+export function interpretarErrorComprobante(
+  error: { message?: string; details?: string; code?: string },
 ): ResultadoErrorComprobante {
   const message = error.message;
 
@@ -453,42 +461,8 @@ export function interpretarErrorComprobante<P extends { id: string; nombre: stri
     };
   }
 
-  if (message === "STOCK_INSUFICIENTE") {
-    try {
-      const detail = JSON.parse(error.details ?? "{}") as {
-        producto?: string;
-        disponible?: number;
-      };
-      return {
-        tipo: "stock",
-        alerta: { producto: detail.producto ?? "el producto", disponible: detail.disponible ?? 0 },
-      };
-    } catch {
-      return { tipo: "stock", alerta: { producto: "el producto", disponible: 0 } };
-    }
-  }
-
-  if (message === "STOCK_LOTE_INSUFICIENTE") {
-    try {
-      const detail = JSON.parse(error.details ?? "{}") as {
-        producto_id?: string;
-        disponible?: number;
-      };
-      const producto = productos.find((p) => p.id === detail.producto_id);
-      return {
-        tipo: "stock",
-        alerta: { producto: producto?.nombre ?? "el producto", disponible: detail.disponible ?? 0 },
-      };
-    } catch {
-      return { tipo: "stock", alerta: { producto: "el producto", disponible: 0 } };
-    }
-  }
-
-  return {
-    tipo: "error",
-    mensaje:
-      "No se pudo guardar por un problema de conexión. Los datos quedaron cargados: revisá tu conexión e intentá de nuevo.",
-  };
+  if (esCorte(error)) return { tipo: "corte" };
+  return { tipo: "error", mensaje: "No se pudo guardar. Probá de nuevo." };
 }
 
 // --- Pestañas de `/comprobantes` ------------------------------------------

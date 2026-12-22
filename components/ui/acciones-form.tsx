@@ -26,6 +26,7 @@ export function AccionesForm({
   etiquetaCancelar = "Cancelar",
   fija = false,
   nota,
+  bloquearCancelar = cargando,
 }: {
   etiqueta: ReactNode;
   cargando?: boolean;
@@ -41,6 +42,8 @@ export function AccionesForm({
   fija?: boolean;
   /** Una línea chica debajo del botón (ej. "Descuenta 12 botellas…"). */
   nota?: ReactNode;
+  /** "Cancelar" no responde mientras se guarda. Por defecto, `cargando`. */
+  bloquearCancelar?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:gap-x-3">
@@ -69,14 +72,18 @@ export function AccionesForm({
         <button
           type="button"
           onClick={onCancelar}
-          disabled={cargando}
+          disabled={bloquearCancelar}
           className={`${BOTON_SECUNDARIO} flex w-full px-4 lg:min-w-0 lg:flex-1`}
         >
           {etiquetaCancelar}
         </button>
       )}
       {cancelarHref && (
-        <LinkBoton href={cancelarHref} className={`${BOTON_SECUNDARIO} flex w-full px-4 lg:min-w-0 lg:flex-1`}>
+        <LinkBoton
+          href={cancelarHref}
+          bloqueado={bloquearCancelar}
+          className={`${BOTON_SECUNDARIO} flex w-full px-4 lg:min-w-0 lg:flex-1`}
+        >
           {etiquetaCancelar}
         </LinkBoton>
       )}

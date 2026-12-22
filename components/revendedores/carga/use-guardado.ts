@@ -19,9 +19,8 @@ import { createClient } from "@/lib/supabase/client";
 /**
  * Flujo de guardado de `CargaForm`, después de "Revisar todo": arma el
  * pedido con `armarPedidoCarga` (mismo payload que ve "Revisá todo") y llama
- * a `registrar_carga_revendedor`. `guardar(conPermisoNegativo)` fuerza
- * `permitirNegativo` en la entrega cuando viene `true` (desde el aviso de
- * "No hay stock suficiente"), sin tocar el estado de la sección Entrega.
+ * a `registrar_carga_revendedor`. El aviso de stock guarda lo que se intentó
+ * y "Guardar igual" manda eso, con el permiso solo en esa llamada.
  */
 export function useGuardadoCarga({
   vendedorId,
@@ -29,22 +28,25 @@ export function useGuardadoCarga({
   input,
   problemas,
   textos,
+  alFallar,
 }: {
   vendedorId: string;
   clave: string;
   input: CargaInput;
   problemas: ProblemaCarga[];
   textos: Pick<TextosCarga, "nombres" | "formatFecha">;
+  /** Cualquier intento que no quedó guardado con certeza. */
+  alFallar: () => void;
 }) {
   const router = useRouter();
   const [mostrarProblemas, setMostrarProblemas] = useState(false);
   const [revisando, setRevisando] = useState(false);
   // Aviso de stock → "Guardar igual" (ver `use-guardado-con-aviso.ts`). La
   // hoja se cierra al tocar "Guardar igual" (`aviso`, no `avisoVisible`).
-  const guardado = useGuardadoConAviso<ErrorCarga>();
+  const guardado = useGuardadoConAviso<{ error: ErrorCarga; intento: CargaInput }>();
   const saving = guardado.ocupado;
   const error = guardado.mensajeError;
-  const alertaStock = guardado.aviso;
+  const alertaStock = guardado.aviso?.error ?? null;
   const [yaGuardada, setYaGuardada] = useState(false);
 
   function irArriba() {
@@ -62,13 +64,13 @@ export function useGuardadoCarga({
     irArriba();
   }
 
-  async function guardar(conPermisoNegativo: boolean) {
-    const aGuardar: CargaInput =
-      conPermisoNegativo && input.entrega
-        ? { ...input, entrega: { ...input.entrega, permitirNegativo: true } }
-        : input;
+  async function enviar(intento: CargaInput, conPermiso: boolean) {
+    if (!guardado.empezar()) return;
 
-    if (!guardado.empezar(conPermisoNegativo)) return;
+    const aGuardar: CargaInput =
+      conPermiso && intento.entrega
+        ? { ...intento, entrega: { ...intento.entrega, permitirNegativo: true } }
+        : intento;
 
     try {
       const supabase = createClient();
@@ -79,9 +81,10 @@ export function useGuardadoCarga({
       });
 
       if (rpcError) {
+        alFallar();
         const traducido = traducirErrorCarga(rpcError.message, rpcError.details, textos);
-        if (traducido.permiteGuardarIgual && !conPermisoNegativo) {
-          guardado.avisar(traducido);
+        if (traducido.permiteGuardarIgual && !conPermiso) {
+          guardado.avisar({ error: traducido, intento });
         } else {
           guardado.fallar(traducido.mensaje);
           setYaGuardada(traducido.codigo === "CARGA_YA_GUARDADA");
@@ -96,11 +99,22 @@ export function useGuardadoCarga({
       router.refresh();
     } catch {
       // Una excepción inesperada (red caída) no puede dejar el botón ocupado.
-      guardado.fallar(MENSAJE_SIN_CONEXION, { deConexion: true });
+      // Con la clave contra duplicados, repetir es seguro.
+      alFallar();
+      guardado.fallar(MENSAJE_SIN_CONEXION);
     } finally {
       // No-op si la máquina ya salió de `enviando` (aviso, error o `completar()`).
       guardado.liberar();
     }
+  }
+
+  async function guardar() {
+    await enviar(input, false);
+  }
+
+  async function guardarIgual() {
+    const intento = guardado.aviso?.intento;
+    if (intento) await enviar(intento, true);
   }
 
   function volverAEditar() {
@@ -125,6 +139,7 @@ export function useGuardadoCarga({
     alertaStock,
     handleRevisar,
     guardar,
+    guardarIgual,
     volverAEditar,
     cerrarAlertaStock,
   };

@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
-const rpc = vi.fn<(nombre: string, args: unknown) => Promise<{ error: { message: string; details?: string } | null }>>(
+const rpc = vi.fn<(nombre: string, args: unknown) => Promise<{ error: { message: string; details?: string; code?: string } | null }>>(
   async () => ({ error: null }),
 );
 
@@ -47,7 +47,7 @@ const boton = (texto: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(texto))!;
 const guardar = () => document.querySelector<HTMLButtonElement>("form button[type=submit]")!;
 const SALDO = {
-  error: { message: "SALDO_INSUFICIENTE", details: JSON.stringify({ disponible: 100 }) },
+  error: { message: "SALDO_INSUFICIENTE", code: "P0001", details: JSON.stringify({ disponible: 100 }) },
 };
 
 async function elegirMedioYGuardar() {
@@ -96,6 +96,17 @@ describe("DepositarForm: aviso de saldo", () => {
     expect(guardar().disabled).toBe(true);
   });
 
+  it("«Guardar igual» manda lo que se avisó aunque el formulario haya cambiado", async () => {
+    rpc.mockImplementationOnce(async () => SALDO);
+    await montar();
+    await elegirMedioYGuardar();
+    await escribirMonto("1000");
+    await act(async () => {
+      boton("Guardar igual").click();
+    });
+    expect(rpc.mock.calls[1][1]).toEqual({ ...(rpc.mock.calls[0][1] as object), p_permitir_negativo: true });
+  });
+
   it("aviso → Cancelar → editar el monto → reenviar: va sin permiso y con el monto nuevo", async () => {
     rpc.mockImplementationOnce(async () => SALDO);
     await montar();
@@ -128,15 +139,35 @@ describe("DepositarForm: aviso de saldo", () => {
     expect(guardar().disabled).toBe(false);
   });
 
-  it("si la llamada lanza una excepción: el botón se libera y muestra el error de conexión", async () => {
+  it("si la llamada lanza una excepción: el botón se libera y manda a mirar Plata", async () => {
     rpc.mockImplementationOnce(async () => {
       throw new Error("red caída");
     });
     await montar();
     await elegirMedioYGuardar();
     expect(push).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("No se pudo conectar");
+    expect(document.body.textContent).toContain("Fijate en Plata antes de repetir.");
     expect(guardar().disabled).toBe(false);
+  });
+
+  it("corte con permiso: guardar de nuevo va sin permiso, y los campos quedan fijos en vuelo", async () => {
+    let soltar!: () => void;
+    rpc.mockImplementationOnce(async () => SALDO).mockImplementationOnce(
+      () => new Promise((resolve) => (soltar = () => resolve({ error: { message: "TypeError: Failed to fetch", code: "" } }))),
+    );
+    await montar();
+    await elegirMedioYGuardar();
+    await act(async () => {
+      boton("Guardar igual").click();
+    });
+    expect(document.querySelector("#deposito-monto")!.matches(":disabled")).toBe(true);
+    await act(async () => soltar());
+    expect(document.querySelector("#deposito-monto")!.matches(":disabled")).toBe(false);
+    expect(document.querySelector('a[target="_blank"]')!.getAttribute("href")).toBe("/plata");
+    await act(async () => {
+      guardar().click();
+    });
+    expect(rpc.mock.calls[2][1]).toMatchObject({ p_permitir_negativo: false });
   });
 
   it("mientras corre 'Guardar igual' la hoja sigue abierta y el loader se ve en ese botón", async () => {

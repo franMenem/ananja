@@ -17,8 +17,8 @@ Formato de cada ficha: qué es, dónde está la verdad en TS (`archivo` + `símb
 ## Guardado con aviso (quieto, enviando, aviso, enviado)
 
 - TS: `components/ui/use-guardado-con-aviso.ts` (`useGuardadoConAviso`, `siguienteEstadoGuardado`, `EstadoGuardado`, `ErrorGuardado`). Construido sobre `useEnvio` (el candado es el suyo). Lo usan `components/revendedores/entrega/use-entrega-form.ts`, `components/revendedores/carga/use-guardado.ts`, `components/comprobante-form/use-guardar-comprobante.ts`, `components/stock/lote-form.tsx`, `components/stock/movimiento-form.tsx` y `components/plata/depositar-form.tsx`.
-- Base: no aplica; los avisos (`STOCK_INSUFICIENTE`, `INSUMO_INSUFICIENTE`, `SALDO_INSUFICIENTE`…) los devuelve la RPC de cada formulario y el reintento manda `permitir_negativo`.
-- Regla: el flujo "aviso, Guardar igual, reintento con permiso" y el "error de conexión, Reintentar" van por esta máquina; no hay `alerta` + `permitirNegativoRef` sueltos ni detección de conexión por prefijo de texto (es el dato `deConexion` del error). `components/mi/venta-form.tsx` usa un aviso SIN "Guardar igual" a propósito y queda afuera.
+- Base: no aplica; los avisos (`STOCK_INSUFICIENTE`, `INSUMO_INSUFICIENTE`, `SALDO_INSUFICIENTE`…) los devuelve la RPC de cada formulario y "Guardar igual" manda `permitir_negativo`.
+- Regla: el flujo "aviso, Guardar igual" va por esta máquina; no hay `alerta` + `permitirNegativoRef` sueltos. "Guardar igual" manda el intento completo que quedó guardado en el aviso, sin releer el formulario; después de cualquier falla se guarda sin permiso. Mientras se envía los campos quedan fijos (`components/ui/campos-bloqueables.tsx`). Un corte de red (`esCorte`, `lib/dominio/corte.ts`) no se reintenta solo: `cortar` dice dónde mirar antes de repetir; los códigos conocidos se miran primero. `components/mi/venta-form.tsx` usa un aviso SIN "Guardar igual" a propósito y queda afuera.
 
 ## Hoja de confirmación (cerrada, confirmando, enviando, hecha)
 

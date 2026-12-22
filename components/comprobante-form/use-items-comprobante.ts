@@ -9,7 +9,6 @@ import {
   calcularTotalPreciosComprobante,
   construirItemsPayloadComprobante,
   construirResumenDescuentoComprobante,
-  buscarProductoConLotesDescuadrados,
   sincronizarPreciosSugeridosComprobante,
   type ItemComprobantePayload,
 } from "@/lib/dominio/comprobantes";
@@ -30,7 +29,6 @@ export type UseItemsComprobanteResult = {
   handlePrecioInputChange: (productoId: string, value: string) => void;
   totalPreciosCentavos: number | null;
   itemsPayload: ItemComprobantePayload[];
-  productoConLotesDescuadrados: () => Producto | null;
   resumenDescuento: string;
 };
 
@@ -160,15 +158,6 @@ export function useItemsComprobante(
     [productos, cantidades, lotesPorProducto, precios],
   );
 
-  // Split por lote descuadrado (el dueño movió cantidades entre lotes y el
-  // total ya no da igual al del producto) — bloquea el guardado con el
-  // mismo criterio que cualquier otro campo inválido del formulario, en vez
-  // de mandar un ítem que la RPC va a aceptar con una cantidad que no es la
-  // que el dueño quiso vender/entregar.
-  function productoConLotesDescuadrados(): Producto | null {
-    return buscarProductoConLotesDescuadrados(productos, cantidades, lotesPorProducto);
-  }
-
   // Resumen de lo que se va a descontar del depósito (design/handoff README § /comprobantes/
   // nuevo — texto de ayuda bajo el botón de guardar), ordenado de mayor a
   // menor presentación para que coincida con el resto de los resúmenes.
@@ -187,7 +176,6 @@ export function useItemsComprobante(
     handlePrecioInputChange,
     totalPreciosCentavos,
     itemsPayload,
-    productoConLotesDescuadrados,
     resumenDescuento,
   };
 }

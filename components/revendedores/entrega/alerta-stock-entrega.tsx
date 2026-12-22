@@ -1,7 +1,7 @@
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
-import type { StockAlert } from "@/components/revendedores/entrega/tipos";
+import type { AvisoStock } from "@/lib/dominio/aviso-stock";
 
 /** "No hay stock suficiente" al confirmar (depósito de Ananja en una
  * entrega, o lo que tiene la revendedora en una devolución): deja guardar
@@ -12,7 +12,7 @@ export function AlertaStockEntrega({
   onGuardarIgual,
   onCerrar,
 }: {
-  alerta: StockAlert | null;
+  alerta: AvisoStock | null;
   saving: boolean;
   onGuardarIgual: () => void;
   onCerrar: () => void;
@@ -27,7 +27,7 @@ export function AlertaStockEntrega({
     >
       <h2 className="font-display text-[24px] text-text">No hay stock suficiente</h2>
       <p className="mt-2 text-[16px] text-text-muted">
-        {alerta?.producto}: quedan {alerta?.disponible} disponibles.
+        {alerta?.mensaje}
       </p>
       <div className="mt-5 flex gap-2">
         <BotonAccion

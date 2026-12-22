@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -10,6 +11,9 @@ import { CantidadStepper } from "@/components/cantidad-stepper";
 import { SelectorLote, type FilaLote } from "@/components/lotes/selector-lote";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { Aviso } from "@/components/ui/aviso";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { CLASE_ETIQUETA, Campo, Entrada, MensajeError, Selector } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
@@ -17,6 +21,7 @@ import { Segmentos } from "@/components/ui/segmentos";
 import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
 import { SetFormHeader } from "@/components/page-header-context";
 import { leerLotesConStock } from "@/lib/data/lotes";
+import { EN_MOVIMIENTOS, esCorte } from "@/lib/dominio/corte";
 import { avisoStockEgreso } from "@/lib/dominio/egreso-manual";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { MOTIVOS_EGRESO_MANUAL } from "@/lib/dominio/movimientos-stock";
@@ -24,7 +29,9 @@ import { lotesDeProducto, type LoteConStockDeProducto } from "@/lib/dominio/lote
 import {
   fusionarFilasDuplicadas,
   hayDescuadre,
+  loteUnicoConStock,
   lotesConStock as pedidosConBotellas,
+  repartirCantidadEntreLotes,
 } from "@/lib/dominio/lotes-split";
 import { createClient } from "@/lib/supabase/client";
 import { useVendedorActual } from "@/lib/vendedor-actual";
@@ -45,6 +52,15 @@ type Producto = Pick<
 type MotivoEgreso = (typeof MOTIVOS_EGRESO_MANUAL)[number]["value"];
 
 type FilaEgreso = { lote_id?: string; cantidad: number };
+
+/** Las cantidades por pedido, sin importar el orden ni las filas en 0. */
+const firmaReparto = (filas: FilaLote[]) =>
+  JSON.stringify(
+    filas
+      .filter((f) => f.cantidad > 0)
+      .map((f) => `${f.loteId}:${f.cantidad}`)
+      .sort(),
+  );
 
 /** Todo lo que manda un guardado: el aviso lo guarda entero. */
 type Intento = { productoId: string; motivo: MotivoEgreso; filas: FilaEgreso[]; nota: string | undefined };
@@ -84,6 +100,9 @@ const ERROR_AL_ACTUALIZAR = "No se pudo actualizar cuántas quedan. Probá de nu
 const ESPERA_LECTURA_MS = 15_000;
 
 const ERROR_AL_GUARDAR = "No se pudo guardar el movimiento. Probá de nuevo.";
+/** Sin respuesta en este tiempo se trata como un corte (sin abortar el envío). */
+const ESPERA_GUARDADO_MS = 20_000;
+const REPARTIDO_DE_NUEVO = "Volvimos a repartir entre los pedidos.";
 
 const ERRORES: Record<string, string> = {
   VENDEDOR_NO_REGISTRADO: "Tu usuario no está vinculado a un vendedor. Pedile al dueño que te dé de alta.",
@@ -118,11 +137,52 @@ export function MovimientoForm({
   const [version, setVersion] = useState(0);
   const [sinPedidos, setSinPedidos] = useState(errorLotes);
   const [actualizando, setActualizando] = useState(false);
+  // El reparto hecho a mano que se conserva al volver a montar el selector.
+  const [repartoAMano, setRepartoAMano] = useState<FilaLote[] | undefined>(undefined);
+  const [repartidoDeNuevo, setRepartidoDeNuevo] = useState(false);
+  // Llegó tarde la respuesta de un envío que ya se había dado por cortado.
+  const [quedoGuardado, setQuedoGuardado] = useState(false);
+  const numeroDeEnvio = useRef(0);
+  const montado = useRef(true);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
 
   function elegirProducto(id: string) {
     if (id === productoId) return;
     setProductoId(id);
     setFilasLote([]);
+    olvidarReparto();
+  }
+
+  function cambiarCantidad(valor: number) {
+    if (valor === cantidad) return;
+    setCantidad(valor);
+    olvidarReparto();
+  }
+
+  function olvidarReparto() {
+    setRepartoAMano(undefined);
+    setRepartidoDeNuevo(false);
+  }
+
+  /** Qué hacer con el reparto ante la lista recién leída: conservarlo si se
+   * hizo a mano y sus pedidos siguen estando; si no, repartir de nuevo. */
+  function conservarReparto(nuevos: LoteConStockDeProducto[]) {
+    const antes = lotesDeProducto(lotes, productoId);
+    const despues = lotesDeProducto(nuevos, productoId);
+    const aMano =
+      loteUnicoConStock(antes) === null &&
+      antes.length > 0 &&
+      firmaReparto(filasLote) !== firmaReparto(repartirCantidadEntreLotes(cantidad, antes));
+    const sirve =
+      pedidosConBotellas(despues).length !== 1 &&
+      filasLote.every((f) => f.loteId === null || despues.some((l) => l.loteId === f.loteId));
+    setRepartoAMano(aMano && sirve ? filasLote : undefined);
+    setRepartidoDeNuevo(aMano && !sirve);
   }
 
   async function corregirCantidad() {
@@ -130,16 +190,18 @@ export function MovimientoForm({
     setActualizando(true);
     let reloj: ReturnType<typeof setTimeout> | undefined;
     try {
-      const { data, error } = await Promise.race([
+      const { data, errorStock } = await Promise.race([
         leerLotesConStock(createClient()),
         new Promise<never>((_, rechazar) => {
           reloj = setTimeout(() => rechazar(new Error("sin respuesta")), ESPERA_LECTURA_MS);
         }),
       ]);
-      if (error) {
+      // Sin los costos las cantidades sirven igual.
+      if (errorStock) {
         guardado.fallar(ERROR_AL_ACTUALIZAR);
         return;
       }
+      conservarReparto(data);
       setLotes(data);
       setSinPedidos(false);
       setFilasLote([]);
@@ -177,20 +239,36 @@ export function MovimientoForm({
     if (vencido) guardado.descartarAviso();
   });
 
-  // Mientras se envía, los campos se deshabilitan y el navegador les saca el
-  // foco: al volver, se devuelve (si no se fue a otro lado).
-  const focoPrevio = useRef<HTMLElement | null>(null);
+  const recordarFoco = useDevolverFoco(guardado.ocupado);
+
+  // El aviso aparece al final del formulario: se trae a la vista, con sus dos
+  // botones por encima de la barra de abajo.
+  const cajaAviso = useRef<HTMLDivElement>(null);
+  const avisoNuevo = vencido ? null : guardado.aviso;
   useEffect(() => {
-    if (guardado.ocupado) return;
-    const anterior = focoPrevio.current;
-    focoPrevio.current = null;
-    if (anterior?.isConnected && document.activeElement === document.body) anterior.focus();
-  }, [guardado.ocupado]);
+    if (!avisoNuevo) return;
+    const sinAnimacion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    cajaAviso.current?.scrollIntoView?.({ block: "nearest", behavior: sinAnimacion ? "auto" : "smooth" });
+  }, [avisoNuevo]);
+
+  /** Se guardó y ya no se está en el formulario (o se lo dio por cortado): no
+   * se navega; solo se actualiza lo que se esté mirando. */
+  function actualizarSiSeVe() {
+    if (["/stock", "/stock/movimientos"].includes(window.location.pathname)) router.refresh();
+  }
 
   async function guardarMovimiento(intento: Intento, permitirNegativo: boolean) {
-    const foco = document.activeElement;
-    if (!guardado.empezar(permitirNegativo)) return;
-    focoPrevio.current = foco instanceof HTMLElement ? foco : null;
+    recordarFoco();
+    if (!guardado.empezar()) return;
+    const numero = ++numeroDeEnvio.current;
+    setQuedoGuardado(false);
+    let vencida = false;
+    const reloj = setTimeout(() => {
+      vencida = true;
+      guardado.cortar(EN_MOVIMIENTOS);
+    }, ESPERA_GUARDADO_MS);
+    // Tarde: después de los 20 s o con la pantalla ya cerrada.
+    const tarde = () => vencida || !montado.current;
     try {
       const supabase = createClient();
       const { error: insertError } = await supabase.rpc("registrar_egreso_manual", {
@@ -201,14 +279,30 @@ export function MovimientoForm({
         p_permitir_negativo: permitirNegativo,
       });
 
+      if (tarde()) {
+        if (insertError) return;
+        actualizarSiSeVe();
+        if (montado.current && numero === numeroDeEnvio.current) {
+          guardado.limpiarError();
+          setQuedoGuardado(true);
+        }
+        return;
+      }
+
       if (insertError) {
         const aviso = avisoStockEgreso(insertError, {
           producto: productos.find((p) => p.id === intento.productoId)?.nombre ?? "el producto",
           cantidad: intento.filas.reduce((total, fila) => total + fila.cantidad, 0),
           lotes,
         });
-        if (aviso !== null) guardado.avisar({ mensaje: aviso, intento });
-        else guardado.fallar(traducirErrorRpc(insertError.message, ERRORES, ERROR_AL_GUARDAR));
+        if (aviso !== null) {
+          guardado.avisar({ mensaje: aviso, intento });
+          return;
+        }
+        const conocido = traducirErrorRpc(insertError.message, ERRORES, "");
+        if (conocido) guardado.fallar(conocido);
+        else if (esCorte(insertError)) guardado.cortar(EN_MOVIMIENTOS);
+        else guardado.fallar(ERROR_AL_GUARDAR);
         return;
       }
 
@@ -216,9 +310,11 @@ export function MovimientoForm({
       router.push("/stock");
       router.refresh();
     } catch {
-      guardado.fallar(ERROR_AL_GUARDAR);
+      if (!tarde()) guardado.cortar(EN_MOVIMIENTOS);
     } finally {
-      guardado.liberar();
+      clearTimeout(reloj);
+      // Ya liberado al vencer: liberar de nuevo soltaría un envío posterior.
+      if (!vencida) guardado.liberar();
     }
   }
 
@@ -226,6 +322,8 @@ export function MovimientoForm({
     event.preventDefault();
     if (actualizando) return;
     guardado.limpiarError();
+    setQuedoGuardado(false);
+    setRepartidoDeNuevo(false);
 
     if (!productoId) {
       guardado.fallar("Elegí un producto.");
@@ -260,9 +358,8 @@ export function MovimientoForm({
       <p className="-mt-2 text-[15px] text-text-muted">¿Qué botellas salieron del depósito y por qué?</p>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-        {/* Mientras se envía no se puede cambiar nada de lo que se mandó. Repite
-            la columna del formulario para no cambiar la disposición. */}
-        <fieldset disabled={guardado.ocupado || actualizando} className="flex min-w-0 flex-col gap-5">
+        {/* Mientras se envía no se puede cambiar nada de lo que se mandó. */}
+        <CamposBloqueables bloqueado={guardado.ocupado || actualizando}>
           <SeccionForm titulo="¿Qué botellas salieron?">
             <Segmentos
               etiqueta="Tamaño"
@@ -274,16 +371,18 @@ export function MovimientoForm({
 
             <div className="flex flex-col gap-1.5">
               <span className={CLASE_ETIQUETA}>Cantidad</span>
-              <CantidadStepper value={cantidad} onChange={setCantidad} min={1} disableAtMin={false} />
+              <CantidadStepper value={cantidad} onChange={cambiarCantidad} min={1} disableAtMin={false} />
             </div>
             {productoId && (
               <SelectorLote
                 key={`${productoId}:${version}`}
                 cantidad={cantidad}
                 lotes={lotesDeProducto(lotes, productoId)}
+                initial={repartoAMano}
                 onChange={setFilasLote}
               />
             )}
+            {repartidoDeNuevo && <Aviso role="status">{REPARTIDO_DE_NUEVO}</Aviso>}
             {sinPedidos && (
               <Aviso role="alert">No se pudo cargar de qué pedido sale. Recargá la página.</Aviso>
             )}
@@ -326,7 +425,7 @@ export function MovimientoForm({
               />
             </Campo>
           </SeccionForm>
-        </fieldset>
+        </CamposBloqueables>
 
         {!vendedorLoading && vendedor && (
           <p className="text-[14px] text-text-muted">
@@ -341,36 +440,47 @@ export function MovimientoForm({
         )}
 
         {avisoVisible && (
-          <Aviso role="alert">
-            <p className="text-[15px]">{avisoVisible.mensaje}</p>
-            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => void corregirCantidad()}
-                disabled={guardado.ocupado}
-                className="min-h-12 flex-1 rounded-xl border border-primary bg-surface px-3 text-[16px] font-semibold text-primary disabled:opacity-45"
-              >
-                Corregir cantidad
-              </button>
-              <BotonAccion
-                onClick={() => {
-                  void guardarMovimiento(avisoVisible.intento, true);
-                }}
-                cargando={guardado.ocupado}
-                textoCargando="Guardando…"
-                className="min-h-12 flex-1 rounded-xl bg-accent px-3 text-[16px] font-semibold text-primary-foreground disabled:opacity-45"
-              >
-                Guardar igual
-              </BotonAccion>
-            </div>
-          </Aviso>
+          <div ref={cajaAviso} className="scroll-mb-28 lg:scroll-mb-6">
+            <Aviso role="alert">
+              <p className="text-[15px]">{avisoVisible.mensaje}</p>
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => void corregirCantidad()}
+                  disabled={guardado.ocupado}
+                  className="min-h-12 flex-1 rounded-xl border border-primary bg-surface px-3 text-[16px] font-semibold text-primary disabled:opacity-45"
+                >
+                  Corregir cantidad
+                </button>
+                <BotonAccion
+                  onClick={() => {
+                    void guardarMovimiento(avisoVisible.intento, true);
+                  }}
+                  cargando={guardado.ocupado}
+                  textoCargando="Guardando…"
+                  className="min-h-12 flex-1 rounded-xl bg-accent px-3 text-[16px] font-semibold text-primary-foreground disabled:opacity-45"
+                >
+                  Guardar igual
+                </BotonAccion>
+              </div>
+            </Aviso>
+          </div>
         )}
 
-        {guardado.mensajeError && <MensajeError>{guardado.mensajeError}</MensajeError>}
+        <ErrorDeGuardado error={guardado.error} />
+        {quedoGuardado && (
+          <Aviso role="status">
+            <p className="text-[15px]">Quedó guardado.</p>
+            <Link href="/stock/movimientos" className="inline-flex min-h-11 items-center self-start font-semibold underline">
+              Ver movimientos
+            </Link>
+          </Aviso>
+        )}
 
         <AccionesForm
           etiqueta="Guardar egreso"
           cargando={guardado.ocupado || actualizando}
+          bloquearCancelar={guardado.ocupado}
           textoCargando={actualizando ? "Actualizando…" : undefined}
           disabled={avisoVisible !== null}
           cancelarHref="/stock"

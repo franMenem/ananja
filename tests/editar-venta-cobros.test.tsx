@@ -173,7 +173,7 @@ describe("validación y errores", () => {
     ["null", "null"],
     ["con otra forma", JSON.stringify({ cobros_centavos: "1" })],
   ])("COBRADO_INVALIDO %s: el mensaje de siempre", (_que, details) => {
-    expect(interpretarErrorComprobante({ message: "COBRADO_INVALIDO", details }, [])).toEqual({
+    expect(interpretarErrorComprobante({ message: "COBRADO_INVALIDO", details })).toEqual({
       tipo: "error",
       mensaje: "Lo cobrado no puede superar el monto.",
     });

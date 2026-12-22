@@ -147,9 +147,9 @@ export function CargaForm({
   const resumen = resumirCarga(estado, input);
   const problemas = validarCarga(estado, input, textos);
 
-  const guardado = useGuardadoCarga({ vendedorId, clave, input, problemas, textos });
   // "Ya hay algo igual cargado" (0045).
   const aviso = useCargasParecidas(vendedorId);
+  const guardado = useGuardadoCarga({ vendedorId, clave, input, problemas, textos, alFallar: aviso.olvidar });
 
   /** "Confirmar y guardar": antes avisa si ya hay algo muy parecido cargado
    * para esta revendedora (0045). Con la clave, un reintento de esta misma
@@ -157,7 +157,7 @@ export function CargaForm({
   async function confirmar() {
     guardado.limpiarError();
     if (!(await aviso.puedeGuardar(busquedaDeCarga(input), clave))) return;
-    await guardado.guardar(entrega.permitirNegativo);
+    await guardado.guardar();
   }
 
   const opcionesVia: OpcionVia[] = [
@@ -343,10 +343,7 @@ export function CargaForm({
       <AlertaStock
         alertaStock={guardado.alertaStock}
         saving={guardado.saving}
-        onGuardarIgual={() => {
-          entrega.setPermitirNegativo(true);
-          void guardado.guardar(true);
-        }}
+        onGuardarIgual={() => void guardado.guardarIgual()}
         onCerrar={guardado.cerrarAlertaStock}
       />
     </>

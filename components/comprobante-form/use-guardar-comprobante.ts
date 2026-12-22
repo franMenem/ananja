@@ -6,8 +6,11 @@ import {
   interpretarErrorComprobante,
   validarComprobanteForm,
   type ItemComprobantePayload,
-  type StockAlertComprobante,
 } from "@/lib/dominio/comprobantes";
+import { avisoStock, type AvisoStock } from "@/lib/dominio/aviso-stock";
+import { EN_VENTAS, type LugarCorte } from "@/lib/dominio/corte";
+import type { LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
 import { notificarPush } from "@/lib/push-client";
 import { createClient } from "@/lib/supabase/client";
@@ -16,8 +19,6 @@ import type { Enums, Tables } from "@/lib/types";
 type Producto = Tables<"productos">;
 type MedioPago = Enums<"medio_pago">;
 type EstadoOcr = Enums<"estado_ocr">;
-
-export type StockAlert = StockAlertComprobante;
 
 export type UseGuardarComprobanteArgs = {
   mode: "crear" | "editar";
@@ -36,6 +37,7 @@ export type UseGuardarComprobanteArgs = {
   cantidades: Record<string, number>;
   precios: Record<string, string>;
   lotesPorProducto: Record<string, { loteId: string | null; cantidad: number }[]>;
+  lotesConStock: LoteConStockDeProducto[];
   itemsPayload: ItemComprobantePayload[];
   imagenPath: string | null;
   fecha: string;
@@ -46,27 +48,57 @@ export type UseGuardarComprobanteArgs = {
 
 export type UseGuardarComprobanteResult = {
   submitting: boolean;
-  formError: string | null;
+  formError: { mensaje: string; lugar?: LugarCorte } | null;
   /** Aviso de stock a la vista (también mientras corre "Guardar igual"). */
-  stockAlert: StockAlert | null;
+  stockAlert: AvisoStock | null;
   /** Cierra la hoja de aviso y vuelve a editar. */
   descartarAviso: () => void;
-  handleSubmit: (permitirNegativo: boolean) => Promise<void>;
+  handleSubmit: () => Promise<void>;
+  /** Manda exactamente lo que se avisó, con permiso: no relee el formulario. */
+  guardarIgual: () => Promise<void>;
   handleFormSubmit: (event: React.FormEvent) => void;
-  /** Hay un error de conexión: mostrar "Reintentar" (= `reintentar`). */
-  showRetry: boolean;
-  /** Repite el último envío con el mismo permiso con el que falló. */
-  reintentar: () => void;
 };
 
-/**
- * Mensaje de "problema de conexión". `interpretarErrorComprobante` devuelve
- * este mismo texto para todo error de la RPC que no reconoce (por eso cuenta
- * como error de conexión y ofrece "Reintentar");
- * `tests/guardado-con-aviso-comprobante.test.tsx` fija que no se desfasen.
- */
-export const MENSAJE_ERROR_DE_CONEXION =
-  "No se pudo guardar por un problema de conexión. Los datos quedaron cargados: revisá tu conexión e intentá de nuevo.";
+/** Todo lo que manda un guardado: el aviso lo guarda entero. */
+type Intento = ReturnType<typeof armarIntento>;
+
+function armarIntento(
+  args: UseGuardarComprobanteArgs,
+  validado: { montoCentavos: number; cobradoCentavos: number; medioPago: MedioPago },
+) {
+  return {
+    comprobanteId: args.mode === "editar" ? args.comprobanteId! : null,
+    items: args.itemsPayload,
+    productos: args.productos,
+    lotes: args.lotesConStock,
+    datos: {
+      p_monto_centavos: validado.montoCentavos,
+      p_medio_pago: validado.medioPago,
+      // `comprobantes.imagen_path` es nullable desde la migración 0011
+      // (le sacó el NOT NULL) y sin ningún CHECK que la exija desde la
+      // 0025 (ventas de una feria o a crédito no llevan foto) — mandar
+      // `null` acá es correcto y es justo lo que "sin foto" significa.
+      // El generador de tipos de Supabase no modela la nulabilidad de
+      // los argumentos escalares de una función (a diferencia de las
+      // columnas de tabla): como `crear_comprobante`/`actualizar_comprobante`
+      // no tienen `default` para `p_imagen_path`, el generador lo tipa
+      // `string` a secas, aunque la función acepte perfectamente que ese
+      // `string` sea, en runtime, `null`. Por eso la aserción: el dato
+      // real (columna nullable, sin default) no cambia, el tipo generado
+      // es el que se queda corto.
+      p_imagen_path: (args.imagenPath && args.imagenPath.length > 0 ? args.imagenPath : null) as string,
+      p_fecha: args.fecha,
+      p_nota: args.nota.trim() || undefined,
+      p_items: args.itemsPayload,
+      p_estado_ocr: args.ocrEstado,
+      p_ocr_monto_centavos: args.ocrMontoCentavos ?? undefined,
+      p_cliente_id: args.clienteId ?? undefined,
+      // `cobradoCentavos` ya se validó no-null: llega siempre como número,
+      // a diferencia de `clienteId`, que sí puede faltar.
+      p_cobrado_centavos: validado.cobradoCentavos,
+    },
+  };
+}
 
 /**
  * Validación, guardado (`crear_comprobante`/`actualizar_comprobante`) y
@@ -78,23 +110,70 @@ export const MENSAJE_ERROR_DE_CONEXION =
  */
 export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuardarComprobanteResult {
   const router = useRouter();
-  // Máquina quieto → enviando → (aviso | error{deConexion}) → enviado. El
-  // error de conexión queda a la vista mientras se reintenta, para que el
-  // botón "Reintentar" siga en pantalla mostrando su loader.
-  const guardado = useGuardadoConAviso<StockAlert>();
+  // Máquina quieto → enviando → (aviso | error) → enviado.
+  const guardado = useGuardadoConAviso<AvisoStock & { intento: Intento }>();
+  const recordarFoco = useDevolverFoco(guardado.ocupado);
 
-  function handleRpcError(error: { message?: string; details?: string }) {
-    const resultado = interpretarErrorComprobante(error, args.productos);
-    if (resultado.tipo === "stock") {
-      guardado.avisar(resultado.alerta);
-    } else {
-      if (resultado.cobrosCentavos !== undefined) args.onCobrosCentavos?.(resultado.cobrosCentavos);
-      guardado.fallar(resultado.mensaje, { deConexion: resultado.mensaje === MENSAJE_ERROR_DE_CONEXION });
+  async function enviar(intento: Intento, permitirNegativo: boolean) {
+    try {
+      const supabase = createClient();
+      const datos = { ...intento.datos, p_permitir_negativo: permitirNegativo };
+
+      const { data, error } =
+        intento.comprobanteId === null
+          ? await supabase.rpc("crear_comprobante", datos)
+          : await supabase.rpc("actualizar_comprobante", { ...datos, p_comprobante_id: intento.comprobanteId });
+
+      if (error) {
+        const aviso = avisoStock(error, {
+          forma: "venta",
+          items: intento.items,
+          productos: intento.productos,
+          lotes: intento.lotes,
+        });
+        if (aviso) {
+          guardado.avisar({ ...aviso, intento });
+          return;
+        }
+        const resultado = interpretarErrorComprobante(error);
+        if (resultado.tipo === "corte") {
+          guardado.cortar(EN_VENTAS);
+          return;
+        }
+        if (resultado.cobrosCentavos !== undefined) args.onCobrosCentavos?.(resultado.cobrosCentavos);
+        guardado.fallar(resultado.mensaje);
+        return;
+      }
+
+      // Web Push (US5) solo si el RPC trajo alertas de stock bajo —
+      // best-effort, nunca bloquea el flujo de guardado. El servidor arma
+      // el título/detalle reales a partir del `producto_id` (hardening del
+      // hallazgo #3 de la auditoría de seguridad): acá solo se resuelve el
+      // id del producto que originó cada alerta ("stock_bajo:Nombre") contra
+      // la lista de productos ya cargada en este formulario.
+      const alertas = (data as { alertas?: string[] } | null)?.alertas ?? [];
+      for (const alerta of alertas) {
+        const nombreAlerta = alerta.replace(/^stock_bajo:/, "");
+        const producto = intento.productos.find((p) => p.nombre === nombreAlerta);
+        if (producto) {
+          void notificarPush("stock_bajo", producto.id);
+        }
+      }
+
+      guardado.completar();
+      router.push(args.volverA ?? "/comprobantes");
+      router.refresh();
+    } catch {
+      guardado.cortar(EN_VENTAS);
+    } finally {
+      // No-op si la máquina ya salió de `enviando` (aviso, error o `completar()`).
+      guardado.liberar();
     }
   }
 
-  async function handleSubmit(permitirNegativo: boolean) {
-    if (!guardado.empezar(permitirNegativo)) return;
+  async function handleSubmit() {
+    recordarFoco();
+    if (!guardado.empezar()) return;
 
     const validacion = validarComprobanteForm({
       uploading: args.uploading,
@@ -108,6 +187,7 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
       cantidades: args.cantidades,
       precios: args.precios,
       lotesPorProducto: args.lotesPorProducto,
+      lotesConStock: args.lotesConStock,
     });
 
     if (!validacion.ok) {
@@ -115,93 +195,27 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
       return;
     }
 
-    const { montoCentavos, cobradoCentavos, medioPago } = validacion;
+    await enviar(armarIntento(args, validacion), false);
+  }
 
-    try {
-      const supabase = createClient();
-
-      const baseArgs = {
-        p_monto_centavos: montoCentavos,
-        p_medio_pago: medioPago,
-        // `comprobantes.imagen_path` es nullable desde la migración 0011
-        // (le sacó el NOT NULL) y sin ningún CHECK que la exija desde la
-        // 0025 (ventas de una feria o a crédito no llevan foto) — mandar
-        // `null` acá es correcto y es justo lo que "sin foto" significa.
-        // El generador de tipos de Supabase no modela la nulabilidad de
-        // los argumentos escalares de una función (a diferencia de las
-        // columnas de tabla): como `crear_comprobante`/`actualizar_comprobante`
-        // no tienen `default` para `p_imagen_path`, el generador lo tipa
-        // `string` a secas, aunque la función acepte perfectamente que ese
-        // `string` sea, en runtime, `null`. Por eso la aserción: el dato
-        // real (columna nullable, sin default) no cambia, el tipo generado
-        // es el que se queda corto.
-        p_imagen_path: (args.imagenPath && args.imagenPath.length > 0
-          ? args.imagenPath
-          : null) as string,
-        p_fecha: args.fecha,
-        p_nota: args.nota.trim() || undefined,
-        p_items: args.itemsPayload,
-        p_permitir_negativo: permitirNegativo,
-        p_estado_ocr: args.ocrEstado,
-        p_ocr_monto_centavos: args.ocrMontoCentavos ?? undefined,
-        p_cliente_id: args.clienteId ?? undefined,
-        // `cobradoCentavos` ya se validó no-null arriba: llega siempre como
-        // número, a diferencia de `clienteId`, que sí puede faltar.
-        p_cobrado_centavos: cobradoCentavos,
-      };
-
-      const { data, error } =
-        args.mode === "crear"
-          ? await supabase.rpc("crear_comprobante", baseArgs)
-          : await supabase.rpc("actualizar_comprobante", {
-              ...baseArgs,
-              p_comprobante_id: args.comprobanteId!,
-            });
-
-      if (error) {
-        handleRpcError(error);
-        return;
-      }
-
-      // Web Push (US5) solo si el RPC trajo alertas de stock bajo —
-      // best-effort, nunca bloquea el flujo de guardado. El servidor arma
-      // el título/detalle reales a partir del `producto_id` (hardening del
-      // hallazgo #3 de la auditoría de seguridad): acá solo se resuelve el
-      // id del producto que originó cada alerta ("stock_bajo:Nombre") contra
-      // la lista de productos ya cargada en este formulario.
-      const alertas = (data as { alertas?: string[] } | null)?.alertas ?? [];
-      for (const alerta of alertas) {
-        const nombreAlerta = alerta.replace(/^stock_bajo:/, "");
-        const producto = args.productos.find((p) => p.nombre === nombreAlerta);
-        if (producto) {
-          void notificarPush("stock_bajo", producto.id);
-        }
-      }
-
-      guardado.completar();
-      router.push(args.volverA ?? "/comprobantes");
-      router.refresh();
-    } catch {
-      guardado.fallar(MENSAJE_ERROR_DE_CONEXION, { deConexion: true });
-    } finally {
-      // No-op si la máquina ya salió de `enviando` (aviso, error o `completar()`).
-      guardado.liberar();
-    }
+  async function guardarIgual() {
+    const intento = guardado.aviso?.intento;
+    if (!intento || !guardado.empezar()) return;
+    await enviar(intento, true);
   }
 
   function handleFormSubmit(event: React.FormEvent) {
     event.preventDefault();
-    void handleSubmit(false);
+    void handleSubmit();
   }
 
   return {
     submitting: guardado.ocupado,
-    formError: guardado.mensajeError,
+    formError: guardado.error,
     stockAlert: guardado.avisoVisible,
     descartarAviso: guardado.descartarAviso,
     handleSubmit,
+    guardarIgual,
     handleFormSubmit,
-    showRetry: guardado.reintento !== null,
-    reintentar: () => void handleSubmit(guardado.reintento?.conPermiso ?? false),
   };
 }
