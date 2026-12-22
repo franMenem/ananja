@@ -64,6 +64,9 @@ export function ComprobanteForm({
     esVentaACredito,
   } = useCobradoAhora(mode, ocr.montoInput, initial?.cobradoCentavos);
 
+  // Cobros aparte ya registrados; se actualiza si la base avisa otro número.
+  const [cobrosCentavos, setCobrosCentavos] = useState(initial?.cobrosCentavos ?? 0);
+
   // --- Medio de pago ---------------------------------------------------
   const [medioPago, setMedioPago] = useState<MedioPago | null>(
     initial?.medioPago ?? null,
@@ -92,6 +95,8 @@ export function ComprobanteForm({
     uploading: foto.uploading,
     montoInput: ocr.montoInput,
     cobradoCentavos: cobradoCentavosDelInput,
+    cobrosCentavos,
+    onCobrosCentavos: setCobrosCentavos,
     clienteId,
     medioPago,
     productos: catalogos.productos,
@@ -138,6 +143,7 @@ export function ComprobanteForm({
         onCobradoInputChange={handleCobradoInputChange}
         esVentaACredito={esVentaACredito}
         quedaACobrarCentavos={quedaACobrarCentavos}
+        cobrosCentavos={cobrosCentavos}
       />
 
       <SeccionMedio medioPago={medioPago} onMedioPagoChange={setMedioPago} />

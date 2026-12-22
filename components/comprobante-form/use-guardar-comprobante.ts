@@ -26,6 +26,10 @@ export type UseGuardarComprobanteArgs = {
   uploading: boolean;
   montoInput: string;
   cobradoCentavos: number | null;
+  /** Cobros aparte ya registrados (solo al editar). */
+  cobrosCentavos?: number;
+  /** La base avisó que hay otra cantidad en cobros aparte. */
+  onCobrosCentavos?: (centavos: number) => void;
   clienteId: string | null;
   medioPago: MedioPago | null;
   productos: Producto[];
@@ -84,6 +88,7 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
     if (resultado.tipo === "stock") {
       guardado.avisar(resultado.alerta);
     } else {
+      if (resultado.cobrosCentavos !== undefined) args.onCobrosCentavos?.(resultado.cobrosCentavos);
       guardado.fallar(resultado.mensaje, { deConexion: resultado.mensaje === MENSAJE_ERROR_DE_CONEXION });
     }
   }
@@ -95,6 +100,7 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
       uploading: args.uploading,
       montoInput: args.montoInput,
       cobradoCentavos: args.cobradoCentavos,
+      cobrosCentavos: args.cobrosCentavos,
       clienteId: args.clienteId,
       medioPago: args.medioPago,
       itemsCount: args.itemsPayload.length,

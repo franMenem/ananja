@@ -194,10 +194,12 @@ export type ComprobanteEditarRow = Pick<
     lote_id: string | null;
     precio_unitario_centavos: number | null;
   }[];
+  /** Cobros aparte ya registrados (`registrar_cobro`). */
+  cobros: { monto_centavos: number }[];
 };
 
 const COLUMNAS_COMPROBANTE_EDITAR =
-  "id, monto_centavos, cobrado_centavos, medio_pago, imagen_path, fecha, nota, cliente_id, comprobante_items(producto_id, cantidad, lote_id, precio_unitario_centavos)";
+  "id, monto_centavos, cobrado_centavos, medio_pago, imagen_path, fecha, nota, cliente_id, comprobante_items(producto_id, cantidad, lote_id, precio_unitario_centavos), cobros(monto_centavos)";
 
 /** Un comprobante por id, con los campos que necesita el formulario de
  * edición — usado por `/comprobantes/[id]/editar`. `null` si no existe o

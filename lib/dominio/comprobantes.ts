@@ -8,7 +8,7 @@
  */
 
 import { fusionarFilasDuplicadas, hayDescuadre, type FilaLote } from "@/lib/dominio/lotes-split";
-import { formatMontoDisplay, parseMontoInput } from "@/lib/money";
+import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
 import { NEGOCIO, concordar, formatPresentacion } from "@/lib/negocio";
 import type { Enums } from "@/lib/types";
 
@@ -242,6 +242,8 @@ export type ValidacionComprobanteInput<P extends { id: string; nombre: string }>
   uploading: boolean;
   montoInput: string;
   cobradoCentavos: number | null;
+  /** Cobros aparte ya registrados (solo al editar). */
+  cobrosCentavos?: number;
   clienteId: string | null;
   medioPago: MedioPago | null;
   itemsCount: number;
@@ -250,6 +252,24 @@ export type ValidacionComprobanteInput<P extends { id: string; nombre: string }>
   precios: Record<string, string>;
   lotesPorProducto: Record<string, FilaLote[]>;
 };
+
+const MENSAJE_MONTO_MENOR_A_COBRADO = "El monto no puede ser menor a lo ya cobrado.";
+
+function mensajeCobradoConCobros(cobrosCentavos: number, maximoCentavos: number): string {
+  return `Esta venta ya tiene ${formatCentavos(cobrosCentavos)} en cobros aparte: en «Cobrado ahora» va como máximo ${formatCentavos(maximoCentavos)}.`;
+}
+
+/** `detail` de `COBRADO_INVALIDO` cuando los cobros aparte no dejan lugar
+ * (0098); el `COBRADO_INVALIDO` de siempre viene sin `detail`. */
+function leerDetalleCobros(details: string | undefined): { cobros: number; maximo: number } | null {
+  try {
+    const { cobros_centavos: cobros, maximo_centavos: maximo } = JSON.parse(details ?? "") as Record<string, unknown>;
+    const valido = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+    return valido(cobros) && valido(maximo) ? { cobros, maximo } : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Validaciones de `ComprobanteForm` antes de pegarle a
@@ -265,6 +285,7 @@ export function validarComprobanteForm<P extends { id: string; nombre: string }>
     uploading,
     montoInput,
     cobradoCentavos,
+    cobrosCentavos = 0,
     clienteId,
     medioPago,
     itemsCount,
@@ -290,7 +311,13 @@ export function validarComprobanteForm<P extends { id: string; nombre: string }>
         "Revisá lo cobrado ahora: hay una cuenta sin terminar o un número que no se entiende.",
     };
   }
-  if (cobradoCentavos === null || cobradoCentavos < 0 || cobradoCentavos > montoCentavos) {
+  if (montoCentavos < cobrosCentavos) {
+    return { ok: false, error: MENSAJE_MONTO_MENOR_A_COBRADO };
+  }
+  if (cobrosCentavos > 0 && cobradoCentavos + cobrosCentavos > montoCentavos) {
+    return { ok: false, error: mensajeCobradoConCobros(cobrosCentavos, montoCentavos - cobrosCentavos) };
+  }
+  if (cobradoCentavos < 0 || cobradoCentavos > montoCentavos) {
     return { ok: false, error: "Lo cobrado no puede superar el monto." };
   }
 
@@ -342,7 +369,9 @@ export function validarComprobanteForm<P extends { id: string; nombre: string }>
 export type StockAlertComprobante = { producto: string; disponible: number };
 
 export type ResultadoErrorComprobante =
-  | { tipo: "error"; mensaje: string }
+  /** `cobrosCentavos`: lo que la base dice que hay en cobros aparte (otro
+   * cobró mientras tanto), para que el formulario se actualice. */
+  | { tipo: "error"; mensaje: string; cobrosCentavos?: number }
   | { tipo: "stock"; alerta: StockAlertComprobante };
 
 /**
@@ -393,6 +422,14 @@ export function interpretarErrorComprobante<P extends { id: string; nombre: stri
   }
 
   if (message === "COBRADO_INVALIDO") {
+    const detalle = leerDetalleCobros(error.details);
+    if (detalle) {
+      return {
+        tipo: "error",
+        mensaje: mensajeCobradoConCobros(detalle.cobros, detalle.maximo),
+        cobrosCentavos: detalle.cobros,
+      };
+    }
     return { tipo: "error", mensaje: "Lo cobrado no puede superar el monto." };
   }
 
@@ -401,7 +438,7 @@ export function interpretarErrorComprobante<P extends { id: string; nombre: stri
   }
 
   if (message === "MONTO_MENOR_A_COBRADO") {
-    return { tipo: "error", mensaje: "El monto no puede ser menor a lo ya cobrado." };
+    return { tipo: "error", mensaje: MENSAJE_MONTO_MENOR_A_COBRADO };
   }
 
   if (message === "PRECIO_UNITARIO_INVALIDO") {

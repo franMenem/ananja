@@ -13,6 +13,9 @@ export type ComprobanteFormInitial = {
   imagenPath: string | null;
   montoCentavos: number;
   cobradoCentavos: number;
+  /** Suma de los cobros aparte de esta venta: cobrado ahora + cobros no
+   * puede pasar el monto. */
+  cobrosCentavos: number;
   medioPago: MedioPago;
   fecha: string;
   nota: string | null;

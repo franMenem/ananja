@@ -32,6 +32,7 @@ export default async function EditarComprobantePage({
           imagenPath: comprobante.imagen_path,
           montoCentavos: comprobante.monto_centavos,
           cobradoCentavos: comprobante.cobrado_centavos,
+          cobrosCentavos: comprobante.cobros.reduce((total, cobro) => total + cobro.monto_centavos, 0),
           medioPago: comprobante.medio_pago,
           fecha: comprobante.fecha,
           nota: comprobante.nota,

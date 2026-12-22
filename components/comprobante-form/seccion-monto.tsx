@@ -24,6 +24,7 @@ type SeccionMontoProps = {
   onCobradoInputChange: (value: string) => void;
   esVentaACredito: boolean;
   quedaACobrarCentavos: number | null;
+  cobrosCentavos: number;
 };
 
 /** Paso 2 · Monto (+ "Cobrado ahora") — extraído de
@@ -37,6 +38,7 @@ export function SeccionMonto({
   onCobradoInputChange,
   esVentaACredito,
   quedaACobrarCentavos,
+  cobrosCentavos,
 }: SeccionMontoProps) {
   return (
     <SeccionForm titulo="¿Cuánto fue?">
@@ -74,6 +76,7 @@ export function SeccionMonto({
         onCobradoInputChange={onCobradoInputChange}
         esVentaACredito={esVentaACredito}
         quedaACobrarCentavos={quedaACobrarCentavos}
+        cobrosCentavos={cobrosCentavos}
       />
     </SeccionForm>
   );

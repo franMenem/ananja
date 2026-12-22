@@ -87,6 +87,9 @@ type ComprobanteCobroCamposProps = {
   onCobradoInputChange: (value: string) => void;
   esVentaACredito: boolean;
   quedaACobrarCentavos: number | null;
+  /** Cobros aparte ya registrados (0 al crear): solo cambian lo que dice
+   * "Queda a cobrar". */
+  cobrosCentavos: number;
 };
 
 /**
@@ -99,7 +102,9 @@ export function ComprobanteCobroCampos({
   onCobradoInputChange,
   esVentaACredito,
   quedaACobrarCentavos,
+  cobrosCentavos,
 }: ComprobanteCobroCamposProps) {
+  const faltaCentavos = quedaACobrarCentavos === null ? null : quedaACobrarCentavos - cobrosCentavos;
   return (
     <div className="flex flex-col gap-2">
       <MontoInput
@@ -111,9 +116,14 @@ export function ComprobanteCobroCampos({
         placeholder="0,00"
         hint="Si cobraste menos que el monto, el resto queda a cobrar."
       />
-      {esVentaACredito && quedaACobrarCentavos !== null && (
+      {cobrosCentavos > 0 && (
+        <p className="text-[14px] text-text-muted">
+          Esta venta ya tiene {formatCentavos(cobrosCentavos)} en cobros aparte. No los sumes acá.
+        </p>
+      )}
+      {esVentaACredito && faltaCentavos !== null && faltaCentavos > 0 && (
         <p className="text-[14px] font-semibold text-accent">
-          Queda a cobrar {formatCentavos(quedaACobrarCentavos)}.
+          Queda a cobrar {formatCentavos(faltaCentavos)}.
         </p>
       )}
     </div>
