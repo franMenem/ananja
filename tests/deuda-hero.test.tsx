@@ -15,6 +15,7 @@ import { MiInicioVista } from "@/components/mi/inicio-vista";
 import { HeroeRevendedora } from "@/components/revendedores/ficha/heroe";
 import { EnPoderFicha } from "@/components/revendedores/ficha/en-poder";
 import { estadoDeudaHero } from "@/lib/dominio/deuda-hero";
+import { tablaEnManoDePersona } from "@/lib/dominio/ficha-botellas";
 
 describe("estadoDeudaHero", () => {
   it("deuda 0 sigue 'Al día' (con o sin pendiente)", () => {
@@ -108,23 +109,16 @@ describe("ficha admin", () => {
     expect(html).toContain("esperando que Ananja lo confirme");
     expect(html).toContain("Le queda pagar");
   });
-  it("'Lo que tiene' sin botellas dice 'No tiene botellas ahora'", () => {
-    const html = renderToStaticMarkup(
-      <EnPoderFicha
-        vendedorId="v"
-        productos={[
-          {
-            id: "p",
-            nombre: "Aceite 250 ml",
-            enPoder: 0,
-            precioActualCentavos: null,
-            precioMayoristaCentavos: null,
-            valorEnPoderCentavos: 0,
-          },
-        ]}
-      />,
-    );
+  it("'Lo que tiene en la mano' sin botellas dice 'No tiene botellas ahora'", () => {
+    const tabla = tablaEnManoDePersona({
+      productos: [{ id: "p", etiqueta: "250 ml" }],
+      stock: new Map([["p", 0]]),
+      enManos: [],
+      lotes: [],
+      valor: new Map(),
+    });
+    const html = renderToStaticMarkup(<EnPoderFicha tabla={tabla} anioActual="2026" />);
     expect(html).toContain("No tiene botellas ahora");
-    expect(html).not.toContain("Aceite 250 ml");
+    expect(html).not.toContain("250 ml");
   });
 });

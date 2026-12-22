@@ -18,10 +18,12 @@ import type { MovimientoPago } from "@/lib/dominio/pagos-revendedor";
 import {
   armarLineaDeTiempo,
   botellasVendidasEnMes,
-  estadoPersona,
+  estadoDeudaDeFila,
   iniciales,
   ordenarPorDeuda,
-  resumenEquipo,
+  textoDeudaDeFila,
+  totalesDeLista,
+  type FilaRevendedora,
   sinAcentos,
 } from "@/lib/dominio/personas";
 
@@ -38,29 +40,33 @@ describe("ordenarPorDeuda", () => {
   });
 });
 
-describe("estadoPersona", () => {
-  it("debe gana sobre por confirmar, que va en el detalle", () => {
-    const e = estadoPersona(150000, 40000);
-    expect(e.variante).toBe("debe");
-    expect(e.detalleExtra).toContain("por confirmar");
+describe("estadoDeudaDeFila", () => {
+  it("con deuda: la muestra, con lo pendiente al lado si lo hay", () => {
+    expect(estadoDeudaDeFila(150000, 0)).toEqual({ tipo: "debe", debeCentavos: 150000, porConfirmarCentavos: null });
+    expect(textoDeudaDeFila(estadoDeudaDeFila(150000, 40000))).toMatch(/^debe .*1\.500.* por confirmar$/);
   });
-  it("sin deuda y con pago pendiente: por confirmar", () => {
-    expect(estadoPersona(0, 40000)).toMatchObject({ variante: "confirmar" });
+  it("sin deuda y con pago pendiente: por confirmar, nunca al día", () => {
+    expect(estadoDeudaDeFila(0, 40000)).toEqual({ tipo: "confirmar", porConfirmarCentavos: 40000 });
+    expect(estadoDeudaDeFila(-500, 40000).tipo).toBe("confirmar");
   });
   it("sin deuda ni pendientes, o con saldo a favor: al día", () => {
-    expect(estadoPersona(0, 0)).toEqual({ variante: "ok", texto: "Al día", detalleExtra: null });
-    expect(estadoPersona(-500, 0).variante).toBe("ok");
+    expect(estadoDeudaDeFila(0, 0)).toEqual({ tipo: "al-dia" });
+    expect(estadoDeudaDeFila(-500, 0)).toEqual({ tipo: "al-dia" });
+  });
+  it("si no se leyeron los pendientes no dice al día; sin deuda conocida va '—'", () => {
+    expect(textoDeudaDeFila(estadoDeudaDeFila(0, null))).toContain("por confirmar: no se pudo leer");
+    expect(textoDeudaDeFila(estadoDeudaDeFila(null, 0))).toBe("—");
   });
 });
 
 describe("helpers", () => {
-  it("resumenEquipo suma solo deudas positivas", () => {
-    expect(
-      resumenEquipo([
-        { debeCentavos: 100, enPoder: 2 },
-        { debeCentavos: -50, enPoder: 3 },
-      ]),
-    ).toEqual({ debeCentavos: 100, botellas: 5 });
+  const fila = (debeCentavos: number | null, total: number) =>
+    ({ debeCentavos, total, botellas: { p: total } }) as unknown as FilaRevendedora;
+
+  it("totalesDeLista suma solo deudas positivas; lo que no se leyó es null", () => {
+    const filas = [fila(100, 2), fila(-50, 3), fila(null, 1)];
+    expect(totalesDeLista(filas, true, true)).toEqual({ porProducto: { p: 6 }, total: 6, debeCentavos: 100 });
+    expect(totalesDeLista(filas, false, false)).toEqual({ porProducto: null, total: null, debeCentavos: null });
   });
   it("sinAcentos e iniciales", () => {
     expect(sinAcentos("Martín Domínguez")).toBe("martin dominguez");

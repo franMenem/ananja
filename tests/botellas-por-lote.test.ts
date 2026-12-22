@@ -180,12 +180,32 @@ describe("cargarBotellasAdeudadas con lectura compartida", () => {
     expect(sola.total).toBeGreaterThan(0);
   });
 
-  it("la lectura compartida solo sirve para el alcance todo", async () => {
+  it("una lectura de otro alcance no sirve", async () => {
     const supabase = fakeSupabase(TABLAS);
     const compartida = await leerDatosBotellas(supabase, { tipo: "todo" });
     await expect(
       cargarBotellasAdeudadas(supabase, { tipo: "revendedora", vendedorId: "ana" }, compartida),
     ).rejects.toThrow();
+  });
+
+  it("una lectura del mismo alcance sirve, y pide 'automatica' en las entregas", async () => {
+    const supabase = fakeSupabase(TABLAS);
+    const pedidas: string[] = [];
+    const from = supabase.from.bind(supabase) as unknown as (t: string) => { select: (c: string) => unknown };
+    const espia = {
+      ...supabase,
+      from: (tabla: string) => {
+        const b = from(tabla);
+        if (tabla === "entregas_revendedor") b.select = (columnas: string) => (pedidas.push(columnas), b);
+        return b;
+      },
+    } as unknown as SupabaseClient<Database>;
+    const alcance = { tipo: "revendedora", vendedorId: "ana" } as const;
+    const compartida = await leerDatosBotellas(espia, alcance);
+    expect(await cargarBotellasAdeudadas(supabase, alcance, compartida)).toEqual(
+      await cargarBotellasAdeudadas(supabase, alcance),
+    );
+    expect(pedidas.join()).toContain("automatica");
   });
 
   it("datosParaTablaPorLote resuelve el lote de la venta (lote_id ?? ítem) y arma la tabla", async () => {

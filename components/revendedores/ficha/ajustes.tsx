@@ -4,6 +4,7 @@ import { AsignarRolButton } from "@/components/revendedores/asignar-rol-button";
 import { EspacioRevendedorButton } from "@/components/revendedores/espacio-revendedor-button";
 import { GananciaRevendedor } from "@/components/revendedores/ganancia-revendedor";
 import { TomaDirectoRevendedor } from "@/components/revendedores/toma-directo-revendedor";
+import { Aviso } from "@/components/ui/aviso";
 import { BOTON_SECUNDARIO } from "@/components/ui/boton";
 import type { VentaGanancia } from "@/lib/dominio/ganancia-revendedor";
 import type { VentaBorrada } from "@/lib/dominio/ventas-revendedor";
@@ -37,8 +38,10 @@ export type AjustesFichaProps = {
   /** "Agarra directo del depósito" (`vendedores.toma_directo`, 0073). */
   tomaDirecto: boolean;
   /** Solo la ficha de una revendedora tiene ganancia y ventas borradas. */
-  ventasGanancia?: VentaGanancia[];
-  ventasBorradas?: VentaBorrada[];
+  /** `null` = no se pudieron leer las ventas: aviso en vez de la cifra. */
+  ventasGanancia?: VentaGanancia[] | null;
+  /** `null` = no se pudieron leer: "Ventas borradas (—)" con aviso. */
+  ventasBorradas?: VentaBorrada[] | null;
   nombrePorProducto?: Map<string, string>;
   nombreBorrador?: Map<string, string>;
 };
@@ -118,13 +121,23 @@ export function AjustesFicha({
 
           {puedeRevender && <TomaDirectoRevendedor vendedorId={vendedorId} nombre={nombre} tomaDirecto={tomaDirecto} />}
 
-          {ventasGanancia && (
+          {ventasGanancia !== undefined && (
             <div className="flex flex-col">
               <Plegado titulo="Ver ganancia como revendedora">
-                <GananciaRevendedor persona="ella" ventas={ventasGanancia} />
+                {ventasGanancia === null ? (
+                  <Aviso role="alert">No se pudieron cargar las ventas para calcular la ganancia.</Aviso>
+                ) : (
+                  <GananciaRevendedor persona="ella" ventas={ventasGanancia} />
+                )}
               </Plegado>
 
-              {ventasBorradas.length > 0 && (
+              {ventasBorradas === null && (
+                <Plegado titulo="Ventas borradas (—)">
+                  <Aviso role="alert">No se pudieron cargar las ventas borradas.</Aviso>
+                </Plegado>
+              )}
+
+              {ventasBorradas !== null && ventasBorradas.length > 0 && (
                 <Plegado titulo={`Ventas borradas (${ventasBorradas.length})`}>
                   <div className="flex flex-col divide-y divide-line">
                     {ventasBorradas.map((v) => (

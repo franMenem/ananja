@@ -148,17 +148,17 @@ describe("botones de la ficha de revendedora", () => {
       devolucion: "/revendedores/abc/devolucion",
     });
   });
-  it("entregar es el principal, pago y venta van en dos columnas y devolución es un link de texto", () => {
+  it("son cuatro botones (2×2 en celular) con entregar de principal", () => {
     const html = renderToStaticMarkup(<AccionesFicha vendedorId="abc" />);
     const href = hrefsAcciones("abc");
     for (const h of Object.values(href)) expect(html).toContain(`href="${h}"`);
     expect(html).toContain("grid-cols-2");
     expect(html).not.toContain("grid-cols-3");
-    // Una sola línea: el texto de los secundarios no se parte.
-    expect(html).toContain("whitespace-nowrap");
-    // Devolución: al menos 44px de alto, sin forma de botón.
+    // Sin `nowrap`: a 320 el texto baja de línea antes de salirse.
+    expect(html).not.toContain("whitespace-nowrap");
+    // Entregar va primero; Devolución ya es un botón más, de 44px o más.
+    expect(html.indexOf(`href="${href.entregar}"`)).toBeLessThan(html.indexOf(`href="${href.venta}"`));
     const devolucion = html.slice(html.indexOf(`href="${href.devolucion}"`));
-    expect(devolucion).toContain("min-h-11");
-    expect(devolucion).not.toContain("border ");
+    expect(devolucion).toContain("border ");
   });
 });

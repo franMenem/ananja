@@ -21,6 +21,8 @@ export type CabeceraFichaProps = {
   /** Admins y coordinadores activos, elegibles como encargado
    * (0055_coordinador.sql). */
   coordinadores: Coordinador[];
+  /** No se pudo leer la lista de encargados: "Encargado: —", sin "Cambiar". */
+  encargadoIlegible?: boolean;
 };
 
 /**
@@ -37,6 +39,7 @@ export function CabeceraFicha({
   mostrarEncargado,
   encargadoActualId,
   coordinadores,
+  encargadoIlegible = false,
 }: CabeceraFichaProps) {
   return (
     <header className="flex flex-col gap-1">
@@ -46,12 +49,16 @@ export function CabeceraFicha({
         {mostrarEncargado && (
           <>
             <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <EncargadoRevendedor
-              vendedorId={vendedorId}
-              revendedorNombre={nombre}
-              encargadoActualId={encargadoActualId}
-              coordinadores={coordinadores}
-            />
+            {encargadoIlegible ? (
+              <span>Encargado: —</span>
+            ) : (
+              <EncargadoRevendedor
+                vendedorId={vendedorId}
+                revendedorNombre={nombre}
+                encargadoActualId={encargadoActualId}
+                coordinadores={coordinadores}
+              />
+            )}
           </>
         )}
       </div>

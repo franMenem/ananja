@@ -2,14 +2,15 @@ import { BotellasAdeudadas } from "@/components/revendedores/botellas-adeudadas"
 import { AccionesFicha } from "@/components/revendedores/ficha/acciones";
 import { AjustesFicha } from "@/components/revendedores/ficha/ajustes";
 import { CabeceraFicha } from "@/components/revendedores/ficha/cabecera";
-import { EnPoderFicha } from "@/components/revendedores/ficha/en-poder";
+import { EnPoderFicha, PreciosViejos } from "@/components/revendedores/ficha/en-poder";
 import { FichaCoordinador } from "@/components/revendedores/ficha/ficha-coordinador";
 import { HeroeRevendedora } from "@/components/revendedores/ficha/heroe";
 import { LoQuePasoFicha } from "@/components/revendedores/ficha/lo-que-paso";
-import { Dato } from "@/components/ui/dato";
+import { Plegado } from "@/components/revendedores/plegado";
+import { Aviso } from "@/components/ui/aviso";
 import { VolverLink } from "@/components/volver-link";
 import { listarMisRevendedoras } from "@/lib/coordinador";
-import { cargarBotellasAdeudadas } from "@/lib/data/botellas-adeudadas";
+import { cargarBotellasAdeudadas, datosParaTablaPorLote, leerDatosBotellas } from "@/lib/data/botellas-adeudadas";
 import { obtenerLotesConStock } from "@/lib/data/lotes";
 import {
   cargarEntregasDeVendedores,
@@ -22,9 +23,9 @@ import {
   listarVendedoresPorIds,
   listarVentasBorradasDeVendedor,
   listarValorStockDeVendedor,
-  obtenerDeudaVendedor,
+  leerDeudaVendedor,
+  leerVendedorPorId,
   obtenerPlataEnManoDeTenedor,
-  obtenerVendedorPorId,
 } from "@/lib/data/revendedores";
 import { armarEntregasCoordinadora } from "@/lib/dominio/entregas-coordinador";
 import { agruparVentasPropias } from "@/lib/dominio/venta-coordinador";
@@ -37,7 +38,9 @@ import {
 import { opcionEliminarRendicion, type OpcionEliminarRendicion } from "@/lib/dominio/eliminar-movimientos";
 import { parsearViaRendicion } from "@/lib/dominio/plata";
 import { calcularDeudaConPendientes, historialPagos, ponerTextoDestino } from "@/lib/dominio/pagos-revendedor";
-import { armarLineaDeTiempo, botellasVendidasEnMes, textoBotellas } from "@/lib/dominio/personas";
+import { tablaEnManoDePersona } from "@/lib/dominio/ficha-botellas";
+import { esUuid } from "@/lib/dominio/invitaciones";
+import { armarLineaDeTiempo, botellasVendidasEnMes } from "@/lib/dominio/personas";
 import { hoyISO } from "@/lib/fechas";
 import { obtenerVersionVigente } from "@/lib/precios";
 import { pagoComoHistorial, rendicionComoHistorial } from "@/lib/dominio/revendedores";
@@ -48,6 +51,7 @@ import {
   listarVentasRevendedor,
   obtenerResumenRevendedor,
 } from "@/lib/revendedores";
+import { capitalizar, envase, formatPresentacion } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/server";
 import { agruparVentasBorradas } from "@/lib/dominio/ventas-revendedor";
 
@@ -188,22 +192,26 @@ export default async function RevendedorDetallePage({
   };
 
   const cargarTandaRevendedora = async () => {
+    // "Le debe a Ananja N botellas" y las columnas por pedido salen de la misma lectura.
+    const alcance = { tipo: "revendedora", vendedorId: id } as const;
+    const lecturaBotellas = leerDatosBotellas(supabase, alcance);
     const [
-      { data: productos },
-      { data: precios },
-      { data: stock },
-      { data: entregas },
-      { data: entregaItems },
-      { data: ventas },
-      { data: rendiciones },
-      { data: resumen },
+      productos,
+      precios,
+      stock,
+      entregas,
+      entregaItems,
+      ventas,
+      rendiciones,
+      resumen,
       deuda,
-      { data: pagos },
-      { data: coordinadores },
-      { data: borradasFilas },
-      { data: valorStock },
+      pagos,
+      encargados,
+      borradas,
+      valorStock,
       vigente,
       botellas,
+      datosBotellas,
     ] = await Promise.all([
       listarProductos(supabase),
       listarPreciosRevendedor(supabase, id),
@@ -213,35 +221,34 @@ export default async function RevendedorDetallePage({
       listarVentasRevendedor(supabase, id),
       listarRendicionesDeVendedor(supabase, id),
       obtenerResumenRevendedor(supabase, id),
-      // "Le debe a Ananja" (`supabase/migrations/0037_plata_en_manos.sql`,
-      // ver memoria "Plata: rediseño") — numéricamente igual al `debe` de
-      // `resumen`, pero es la vista del sector Plata: se lee acá directo
-      // para no acoplar esta pantalla a que `v_resumen_revendedor` siga
-      // existiendo.
-      obtenerDeudaVendedor(supabase, id),
+      // "Le debe a Ananja" (`supabase/migrations/0037_plata_en_manos.sql`):
+      // la vista del sector Plata, leída directo.
+      leerDeudaVendedor(supabase, id),
       listarPagosRevendedor(supabase, id),
       // Opciones de "Coordinador" (0055): admins Y coordinadores activos.
       listarEncargadosPosibles(supabase),
       // Ventas borradas (0045): foto de cada fila borrada, con quién y cuándo.
       listarVentasBorradasDeVendedor(supabase, id),
-      // "Valor en poder" en pesos (`0059_valor_stock_revendedor_costo_real.sql`):
-      // el costo REAL de Ananja, no el precio de un eventual coordinador —
-      // ver `EnPoderFicha`.
+      // "Vale a costo" (`0059_valor_stock_revendedor_costo_real.sql`): el costo
+      // REAL de Ananja, no el precio de un eventual coordinador.
       listarValorStockDeVendedor(supabase, id),
       obtenerVersionVigente(supabase).catch(() => null),
-      // "Le debe a Ananja N botellas": en poder + vendidas sin pagar.
-      cargarBotellasAdeudadas(supabase, { tipo: "revendedora", vendedorId: id }).catch((error) => {
+      cargarBotellasAdeudadas(supabase, alcance, lecturaBotellas).catch((error) => {
         console.error("cargarBotellasAdeudadas", error);
         return null;
       }),
+      lecturaBotellas.catch((error) => {
+        console.error("leerDatosBotellas", error);
+        return null;
+      }),
     ]);
-    // Fecha de los lotes de esas entregas, para rotular "Lote del D/M" en
-    // el hilo de movimientos (depende de los ítems, así que va después).
-    // También los lotes de las ventas (ventas viejas con `lote_id` propio).
-    const { data: lotes } = await listarFechasDeLotes(supabase, [
+    // Fecha de los lotes de esas entregas, para rotular "Pedido 15 oct" en
+    // "Lo que pasó" (depende de los ítems, así que va después). También los
+    // lotes de las ventas (ventas viejas con `lote_id` propio).
+    const lotes = await listarFechasDeLotes(supabase, [
       ...new Set([
-        ...entregaItems.flatMap((i) => (i.lote_id ? [i.lote_id] : [])),
-        ...ventas.flatMap((v) => (v.lote_id ? [v.lote_id] : [])),
+        ...entregaItems.data.flatMap((i) => (i.lote_id ? [i.lote_id] : [])),
+        ...ventas.data.flatMap((v) => (v.lote_id ? [v.lote_id] : [])),
       ]),
     ]);
     return {
@@ -250,33 +257,32 @@ export default async function RevendedorDetallePage({
       stock,
       entregas,
       entregaItems,
-      fechaPorLote: new Map(lotes.map((l) => [l.id, l.fecha])),
+      lotes,
       ventas,
       rendiciones,
       resumen,
       deuda,
       pagos,
-      coordinadores,
-      borradasFilas,
+      encargados,
+      borradas,
       valorStock,
       vigente,
       botellas,
+      datosBotellas,
     };
   };
 
-  const [revendedor, tandaAdelantada] = await Promise.all([
-    obtenerVendedorPorId(supabase, id),
+  // Un id que no es un uuid no existe: ni se consulta.
+  if (!esUuid(id)) return <FichaSinPersona mensaje="No encontramos esta revendedora." />;
+
+  const [persona, tandaAdelantada] = await Promise.all([
+    leerVendedorPorId(supabase, id),
     pistaCoordinador ? cargarTandaCoordinador() : cargarTandaRevendedora(),
   ]);
 
-  if (!revendedor) {
-    return (
-      <div className="flex flex-col gap-6 pb-8">
-        <VolverLink href="/revendedores" label="revendedores" corto />
-        <p className="text-[16px] text-text-muted">No encontramos este revendedor.</p>
-      </div>
-    );
-  }
+  if (persona.error) return <FichaSinPersona mensaje="No se pudo cargar la ficha." esError />;
+  const revendedor = persona.data;
+  if (!revendedor) return <FichaSinPersona mensaje="No encontramos esta revendedora." />;
 
   if (revendedor.rol === "coordinador") {
     // La pista acertó (mandó `?rol=coordinador`) → ya la tenemos. Si no
@@ -330,37 +336,51 @@ export default async function RevendedorDetallePage({
     stock,
     entregas,
     entregaItems,
-    fechaPorLote,
+    lotes,
     ventas,
     rendiciones,
     resumen,
     deuda,
     pagos,
-    coordinadores,
-    borradasFilas,
+    encargados,
+    borradas,
     valorStock,
     vigente,
     botellas,
+    datosBotellas,
   } = pistaCoordinador
     ? await cargarTandaRevendedora()
     : (tandaAdelantada as Awaited<ReturnType<typeof cargarTandaRevendedora>>);
 
-  const nombrePorProducto = new Map((productos ?? []).map((p) => [p.id, p.nombre]));
-  const preciosPorProducto = new Map((precios ?? []).map((p) => [p.producto_id, p.precio_centavos]));
-  const stockPorProducto = new Map((stock ?? []).map((s) => [s.producto_id, s.en_poder ?? 0]));
-  const valorAnanjaPorProducto = new Map(
-    (valorStock ?? []).map((v) => [v.producto_id, v.valor_en_poder_ananja_centavos ?? 0]),
-  );
+  const anioActual = hoyISO().slice(0, 4);
+  const coordinadores = encargados.data;
+  const fechaPorLote = new Map(lotes.data.map((l) => [l.id, l.fecha]));
+  const catalogo = productos.data.map((p) => ({
+    id: p.id,
+    nombre: p.nombre,
+    etiqueta: formatPresentacion(p.presentacion_ml),
+  }));
+  const preciosPorProducto = new Map(precios.data.map((p) => [p.producto_id, p.precio_centavos]));
+  const stockPorProducto = stock.error
+    ? null
+    : new Map(stock.data.map((s) => [s.producto_id ?? "", s.en_poder ?? 0]));
+  const valorAnanjaPorProducto = valorStock.error
+    ? null
+    : new Map(valorStock.data.map((v) => [v.producto_id ?? "", v.valor_en_poder_ananja_centavos ?? 0]));
   const mayoristaPorProducto = new Map(
     (vigente?.items ?? []).map((i) => [i.producto_id, i.precio_mayorista_centavos]),
   );
+  // Admin con el espacio apagado: no tiene deuda en la base ni se le puede cargar nada.
+  const espacioApagado = revendedor.rol === "admin" && !revendedor.revende;
 
-  const historial = pagos.map(pagoComoHistorial);
-  const deudaResumen = calcularDeudaConPendientes(
-    deuda ?? 0,
-    historial.map((p) => ({ montoCentavos: p.montoCentavos, estado: p.estado })),
-  );
-  const movimientosPagoSinTexto = historialPagos(historial, (rendiciones ?? []).map(rendicionComoHistorial));
+  const historial = pagos.data.map(pagoComoHistorial);
+  const pendienteCentavos = pagos.error
+    ? null
+    : calcularDeudaConPendientes(
+        0,
+        historial.map((p) => ({ montoCentavos: p.montoCentavos, estado: p.estado })),
+      ).pendienteCentavos;
+  const movimientosPagoSinTexto = historialPagos(historial, rendiciones.data.map(rendicionComoHistorial));
   // "Se lo pagó a: …" — nombre real por id (incluso de quien está dado de
   // baja: `coordinadores` solo trae activos, por eso no se usa).
   const idsDestino = [
@@ -374,34 +394,27 @@ export default async function RevendedorDetallePage({
     contexto: "admin",
   });
 
-  // Entregas + devoluciones y ventas (agrupadas por `grupo_id`), fusionadas
-  // en el hilo único de "Movimientos". Se pasa el hilo COMPLETO (sin el
-  // recorte de `LIMITE_MOVIMIENTOS_VISIBLES`): `MovimientosFicha` hace el
-  // recorte a la vista y el botón "Ver todos" en el cliente, así
-  // `primerGrupoSinPrecio` puede encontrar una venta sin precio aunque sea
-  // vieja y quede fuera de lo que se ve de entrada.
+  // Entregas + devoluciones y ventas (agrupadas por `grupo_id`), fusionadas en
+  // un solo hilo. Va COMPLETO: `LoQuePasoFicha` esconde lo que pasa de
+  // `LINEAS_VISIBLES`, así "Cargar precios" encuentra una venta vieja.
   const movimientos = fusionarMovimientos(
-    entregasComoMovimientos(entregas ?? [], entregaItems ?? [], fechaPorLote),
-    ventasComoMovimientos(ventas, new Map((entregaItems ?? []).map((i) => [i.id, i.lote_id]))),
+    entregasComoMovimientos(entregas.data, entregaItems.data, fechaPorLote),
+    ventasComoMovimientos(ventas.data, new Map(entregaItems.data.map((i) => [i.id, i.lote_id]))),
     Number.POSITIVE_INFINITY,
   );
-  const grupoSinPrecio = primerGrupoSinPrecio(movimientos);
 
   // Ventas borradas (0045 § 1). La borró un admin o ella misma; los nombres
   // se piden aparte (la tabla no tiene FKs, a propósito).
-  const ventasBorradas = agruparVentasBorradas(borradasFilas ?? []);
-  const idsBorradores = [...new Set(ventasBorradas.flatMap((v) => (v.borradaPor ? [v.borradaPor] : [])))];
+  const ventasBorradas = borradas.error ? null : agruparVentasBorradas(borradas.data);
+  const idsBorradores = [...new Set((ventasBorradas ?? []).flatMap((v) => (v.borradaPor ? [v.borradaPor] : [])))];
   const { data: borradores } = await listarVendedoresPorIds(supabase, idsBorradores);
   const nombreBorrador = new Map((borradores ?? []).map((b) => [b.id, b.nombre]));
 
-  const enPoderTotal = [...stockPorProducto.values()].reduce((acc, n) => acc + n, 0);
-  const vendidasEnElMes = botellasVendidasEnMes(ventas, hoyISO());
-  const lineaDeTiempo = armarLineaDeTiempo(movimientos, movimientosPago);
   // Qué se puede eliminar de cada pago ya registrado (0092), por id de rendición.
   const nombreEncargado = (tenedorId: string | null) =>
-    (coordinadores ?? []).find((c) => c.id === tenedorId)?.nombre ?? "su encargado";
+    coordinadores.find((c) => c.id === tenedorId)?.nombre ?? "su encargado";
   const eliminarRendicion: Record<string, OpcionEliminarRendicion> = Object.fromEntries(
-    (rendiciones ?? []).map((r) => [
+    rendiciones.data.map((r) => [
       r.id,
       opcionEliminarRendicion({
         ventaGrupoId: r.venta_grupo_id,
@@ -413,10 +426,56 @@ export default async function RevendedorDetallePage({
       }),
     ]),
   );
-  const encargadoNombre = (coordinadores ?? []).find((c) => c.id === revendedor.encargado_id)?.nombre ?? null;
+  // Con encargado asignado pero sin su nombre (lectura fallida o dado de baja)
+  // no se nombra a nadie: "Ananja" solo si de verdad no tiene encargado.
+  const encargadoNombre = coordinadores.find((c) => c.id === revendedor.encargado_id)?.nombre ?? null;
+  const encargadoIlegible = Boolean(encargados.error) || (revendedor.encargado_id !== null && !encargadoNombre);
+
+  // "Lo que tiene en la mano".
+  const enManos = datosBotellas
+    ? datosParaTablaPorLote(datosBotellas).enManos.filter((f) => f.vendedorId === id)
+    : null;
+  const tablaEnMano = tablaEnManoDePersona({
+    productos: catalogo,
+    stock: stockPorProducto,
+    enManos,
+    lotes: datosBotellas?.lotes ?? [],
+    valor: valorAnanjaPorProducto,
+  });
+  if (productos.error) tablaEnMano.totalTiene = tablaEnMano.totalValeCentavos = null;
+  const avisosEnMano = [
+    stock.error && "No se pudo cargar lo que tiene.",
+    productos.error && "No se pudieron cargar los tamaños.",
+    !datosBotellas && "No se pudo cargar de qué pedido son.",
+    valorStock.error && "No se pudo cargar lo que vale.",
+  ].filter((a): a is string => Boolean(a));
+
+  // "Precio para entregas viejas".
+  const conPrecio = productos.data.flatMap((p) => {
+    const enPoder = stockPorProducto?.get(p.id) ?? 0;
+    if (enPoder <= 0) return [];
+    return [
+      {
+        id: p.id,
+        nombre: p.nombre,
+        enPoder,
+        precioActualCentavos: preciosPorProducto.get(p.id) ?? null,
+        precioMayoristaCentavos: mayoristaPorProducto.get(p.id) ?? null,
+        valorEnPoderCentavos: valorAnanjaPorProducto?.get(p.id) ?? null,
+      },
+    ];
+  });
+  const avisoPrecios = precios.error
+    ? "No se pudieron cargar los precios."
+    : stock.error || productos.error
+      ? "No se pudo cargar lo que tiene."
+      : null;
+
+  const hayAdeudadas =
+    botellas === null || botellas.total > 0 || botellas.coordinadoras.some((c) => c.sinBotellaCentavos !== 0);
 
   return (
-    <div className="flex flex-col gap-6 pb-8">
+    <div className="flex flex-col gap-4 pb-8">
       <VolverLink href="/revendedores" label="revendedores" corto />
 
       <CabeceraFicha
@@ -427,46 +486,55 @@ export default async function RevendedorDetallePage({
         mostrarEncargado
         encargadoActualId={revendedor.encargado_id}
         coordinadores={coordinadores}
+        encargadoIlegible={Boolean(encargados.error)}
       />
+      {encargados.error && <Aviso role="alert">No se pudo cargar el encargado.</Aviso>}
 
-      <HeroeRevendedora
-        debeCentavos={deudaResumen.debeCentavos}
-        pendienteCentavos={deudaResumen.pendienteCentavos}
-        rendidoCentavos={resumen?.rendido_centavos ?? 0}
-        encargadoNombre={encargadoNombre}
-      />
+      {!espacioApagado && <AccionesFicha vendedorId={id} />}
 
-      <div className="grid grid-cols-2 gap-3">
-        <Dato etiqueta="Tiene">{textoBotellas(enPoderTotal)}</Dato>
-        <Dato etiqueta="Vendió este mes">{textoBotellas(vendidasEnElMes)}</Dato>
-      </div>
-
-      <AccionesFicha vendedorId={id} />
-
-      <EnPoderFicha
-        vendedorId={id}
-        productos={(productos ?? []).map((p) => ({
-          id: p.id,
-          nombre: p.nombre,
-          enPoder: stockPorProducto.get(p.id) ?? 0,
-          precioActualCentavos: preciosPorProducto.get(p.id) ?? null,
-          precioMayoristaCentavos: mayoristaPorProducto.get(p.id) ?? null,
-          valorEnPoderCentavos: valorAnanjaPorProducto.get(p.id) ?? 0,
-        }))}
-      />
-
-      <BotellasAdeudadas resumen={botellas} variante="revendedora" />
+      <EnPoderFicha tabla={tablaEnMano} anioActual={anioActual} avisos={avisosEnMano} />
 
       <LoQuePasoFicha
         vendedorId={id}
-        gruposConRendicion={(rendiciones ?? []).flatMap((r) => (r.venta_grupo_id ? [r.venta_grupo_id] : []))}
-        items={lineaDeTiempo}
-        nombrePorProducto={nombrePorProducto}
-        presentacionPorProducto={new Map((productos ?? []).map((p) => [p.id, p.presentacion_ml]))}
+        gruposConRendicion={rendiciones.data.flatMap((r) => (r.venta_grupo_id ? [r.venta_grupo_id] : []))}
+        items={armarLineaDeTiempo(movimientos, movimientosPago)}
+        productos={catalogo}
         fechaPorLote={fechaPorLote}
-        primerGrupoSinPrecio={grupoSinPrecio}
+        primerGrupoSinPrecio={primerGrupoSinPrecio(movimientos)}
         eliminarRendicion={eliminarRendicion}
+        tiene={productos.error ? null : stockPorProducto}
+        anioActual={anioActual}
+        fechasIlegibles={Boolean(lotes.error)}
+        itemsIlegibles={Boolean(entregaItems.error)}
+        incompleto={Boolean(
+          entregas.error || entregaItems.error || ventas.error || rendiciones.error || pagos.error,
+        )}
       />
+
+      {!espacioApagado && (resumen.error || deuda.error) && (
+        <Aviso role="alert">No se pudo cargar la plata.</Aviso>
+      )}
+      <HeroeRevendedora
+        debeCentavos={deuda.data}
+        pendienteCentavos={pendienteCentavos}
+        rendidoCentavos={resumen.error ? null : (resumen.data?.rendido_centavos ?? 0)}
+        encargadoNombre={encargadoNombre}
+        encargadoIlegible={encargadoIlegible}
+        vendidasEnElMes={ventas.error ? null : botellasVendidasEnMes(ventas.data, hoyISO())}
+        espacioApagado={espacioApagado}
+      />
+
+      {(avisoPrecios !== null || conPrecio.length > 0) && (
+        <Plegado titulo="Precio para entregas viejas" conTarjeta>
+          <PreciosViejos vendedorId={id} productos={conPrecio} aviso={avisoPrecios} />
+        </Plegado>
+      )}
+
+      {hayAdeudadas && (
+        <Plegado titulo={`${capitalizar(envase(2))} adeudadas`}>
+          <BotellasAdeudadas resumen={botellas} variante="revendedora" />
+        </Plegado>
+      )}
 
       <AjustesFicha
         vendedorId={id}
@@ -474,16 +542,34 @@ export default async function RevendedorDetallePage({
         rol={revendedor.rol}
         revende={revendedor.revende}
         tomaDirecto={revendedor.toma_directo}
-        ventasGanancia={ventas.map((v) => ({
-          fecha: v.fecha,
-          cantidad: v.cantidad,
-          precioVentaCentavos: v.precio_venta_centavos,
-          precioCostoCentavos: v.precio_costo_centavos,
-        }))}
+        ventasGanancia={
+          ventas.error
+            ? null
+            : ventas.data.map((v) => ({
+                fecha: v.fecha,
+                cantidad: v.cantidad,
+                precioVentaCentavos: v.precio_venta_centavos,
+                precioCostoCentavos: v.precio_costo_centavos,
+              }))
+        }
         ventasBorradas={ventasBorradas}
-        nombrePorProducto={nombrePorProducto}
+        nombrePorProducto={new Map(catalogo.map((p) => [p.id, p.nombre]))}
         nombreBorrador={nombreBorrador}
       />
+    </div>
+  );
+}
+
+/** La ficha cuando no hay a quién mostrar. */
+function FichaSinPersona({ mensaje, esError = false }: { mensaje: string; esError?: boolean }) {
+  return (
+    <div className="flex flex-col gap-6 pb-8">
+      <VolverLink href="/revendedores" label="revendedores" corto />
+      {esError ? (
+        <Aviso role="alert">{mensaje}</Aviso>
+      ) : (
+        <p className="text-[16px] text-text-muted">{mensaje}</p>
+      )}
     </div>
   );
 }

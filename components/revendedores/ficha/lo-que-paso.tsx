@@ -2,383 +2,475 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { EliminarMovimientoAccion } from "@/components/caja/eliminar-movimiento-accion";
 import { LineaDestinoPago } from "@/components/pagos/linea-destino-pago";
 import { EliminarVentaButton } from "@/components/mi/eliminar-venta-button";
 import { CargarPrecioVenta } from "@/components/revendedores/cargar-precio-venta";
 import { LoteLink } from "@/components/revendedores/ficha/lote-link";
-import type { VariantePastilla } from "@/components/ui/pastilla";
-import { ListaRenglones, RenglonMovimiento, type EstadoAngosto, type TonoIcono } from "@/components/ui/renglon-movimiento";
-import { Tarjeta } from "@/components/ui/tarjeta";
+import { Aviso } from "@/components/ui/aviso";
 import { LinkBoton } from "@/components/ui/link-boton";
+import { Pastilla } from "@/components/ui/pastilla";
+import {
+  BLOQUE_FIJO_VISIBLE,
+  CELDA_NUMERO,
+  CELDA_PRIMERA,
+  CELDA_TEXTO,
+  CELDA_TOTAL,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  FILA_TOTAL,
+  TABLA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TEXTO,
+  TH_TOTAL,
+} from "@/components/ui/tabla";
 import { MEDIO_PAGO_LABELS } from "@/lib/dominio/caja";
 import type { OpcionEliminarRendicion } from "@/lib/dominio/eliminar-movimientos";
-import {
-  sufijoLotesDeVenta,
-  type MovimientoEntrega,
-  type MovimientoVenta,
-} from "@/lib/dominio/movimientos-revendedor";
-import { botellasDeMovimiento, textoBotellas, type ItemLineaDeTiempo } from "@/lib/dominio/personas";
-import { ESTADO_PAGO_LABELS, ESTADO_PAGO_VARIANTE, type MovimientoPago } from "@/lib/dominio/pagos-revendedor";
+import type { MovimientoEntrega, MovimientoVenta } from "@/lib/dominio/movimientos-revendedor";
+import { ESTADO_PAGO_LABELS, type MovimientoPago } from "@/lib/dominio/pagos-revendedor";
+import { fechaDeTabla, type ItemLineaDeTiempo } from "@/lib/dominio/personas";
 import { decidirEdicionVentaRevendedor } from "@/lib/dominio/ventas-revendedor";
 import { etiquetaEntregaAutomatica } from "@/lib/dominio/venta-directa";
 import { EVENTO_MOSTRAR_TODOS_MOVIMIENTOS } from "@/lib/eventos-cliente";
-import { formatFechaSinAnio } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
-import { formatPresentacion, NEGOCIO } from "@/lib/negocio";
+import { NEGOCIO } from "@/lib/negocio";
 
 /** Cuántas líneas se ven de entrada antes de "Ver todo". */
 export const LINEAS_VISIBLES = 10;
 
-/** Ícono y color de cada tipo (los colores son los del tema). */
-const ICONO: Record<"entrega" | "devolucion" | "venta" | "pago", { glifo: string; tono: TonoIcono }> = {
-  entrega: { glifo: "↓", tono: "info" },
-  devolucion: { glifo: "↩", tono: "warning" },
-  venta: { glifo: "↗", tono: "success" },
-  pago: { glifo: "$", tono: "neutro" },
-};
+const LINK = "inline-flex min-h-11 items-center text-[15px] font-semibold whitespace-nowrap text-primary hover:underline";
 
-type TipoRenglon = keyof typeof ICONO;
+const Raya = () => <span className="text-text-muted">—</span>;
 
-interface DatosRenglon {
-  tipo: TipoRenglon;
-  fecha: string;
-  /** Frase del renglón ancho. */
-  fraseAncha: string;
-  /** Sufijo con el lote (solo ancho), p. ej. "Pedido del 3/11". */
-  sufijoLote?: string;
-  /** Frase del renglón angosto (lleva la cantidad adentro). */
-  fraseAngosta: string;
-  /** "+6" / "−3" (solo ancho). */
-  botellas: string | null;
-  plata: string | null;
-  /** Lo mismo que `plata` sin ",00" cuando son pesos exactos (solo angosto). */
-  plataAngosta: string | null;
-  estadoAncho: { variante: VariantePastilla; texto: string } | null;
-  estadoAngosto: EstadoAngosto;
+function claveDe(it: ItemLineaDeTiempo): string {
+  if (it.clase === "pago") return `pago-${it.pago.id}`;
+  const m = it.movimiento;
+  return m.tipo === "venta" ? `venta-${m.grupoId}-${m.productoId}` : `entrega-${m.id}`;
 }
 
-/** Renglón de la ficha: traduce `DatosRenglon` al componente compartido. */
-function Renglon({
-  datos,
-  id,
-  children,
-}: {
-  datos: DatosRenglon;
-  id?: string;
-  children: ReactNode;
-}) {
-  return (
-    <RenglonMovimiento
-      id={id}
-      icono={ICONO[datos.tipo]}
-      fecha={datos.fecha}
-      frase={datos.fraseAncha}
-      fraseAngosta={datos.fraseAngosta}
-      sufijo={datos.sufijoLote}
-      cantidad={datos.botellas}
-      monto={datos.plata}
-      montoAngosto={datos.plataAngosta}
-      estado={datos.estadoAncho}
-      estadoAngosto={datos.estadoAngosto}
-    >
-      {children}
-    </RenglonMovimiento>
-  );
+function estadoDePago(pago: MovimientoPago): string {
+  return pago.origen === "rendicion" ? "Registrado por un admin" : ESTADO_PAGO_LABELS[pago.estado];
 }
 
-function datosPago(pago: MovimientoPago): DatosRenglon {
-  const registrado = pago.origen === "rendicion";
-  const estadoTexto = registrado ? "Registrado por un admin" : ESTADO_PAGO_LABELS[pago.estado];
-  let angosto: EstadoAngosto;
-  if (registrado) angosto = { tipo: "punto", texto: estadoTexto, clase: "bg-text-muted" };
-  else if (pago.estado === "confirmado") angosto = { tipo: "punto", texto: estadoTexto, clase: "bg-secondary" };
-  else if (pago.estado === "pendiente") angosto = { tipo: "palabra", texto: estadoTexto, clase: "text-info" };
-  else angosto = { tipo: "palabra", texto: estadoTexto, clase: "text-accent" };
-  const frase = `Pagó · ${MEDIO_PAGO_LABELS[pago.medioPago]}`;
-  return {
-    tipo: "pago",
-    fecha: pago.fecha,
-    fraseAncha: frase,
-    fraseAngosta: frase,
-    botellas: null,
-    plata: formatCentavos(pago.montoCentavos),
-    plataAngosta: formatCentavos(pago.montoCentavos, { sinCentavosCeros: true }),
-    estadoAncho: { variante: registrado ? "neutra" : ESTADO_PAGO_VARIANTE[pago.estado], texto: estadoTexto },
-    estadoAngosto: angosto,
-  };
+/** "Pedido 15 oct", "Pedidos 15 oct y 4 nov", "sin pedido"… */
+function textoPedidos(
+  lotes: (string | null)[],
+  fechaPorLote: ReadonlyMap<string, string>,
+  fechasIlegibles: boolean,
+  anioActual: string,
+): string | null {
+  const ids = [...new Set(lotes.filter((l): l is string => l !== null))];
+  const haySinPedido = lotes.includes(null);
+  if (ids.length === 0) return haySinPedido ? "sin pedido" : null;
+  let texto: string;
+  if (fechasIlegibles) {
+    texto = ids.length === 1 ? "Pedido" : "Pedidos";
+  } else {
+    const fechas = ids.map((id) => {
+      const fecha = fechaPorLote.get(id);
+      return fecha ? fechaDeTabla(fecha, anioActual) : "sin fecha";
+    });
+    texto =
+      fechas.length === 1
+        ? `Pedido ${fechas[0]}`
+        : `Pedidos ${fechas.slice(0, -1).join(", ")} y ${fechas[fechas.length - 1]}`;
+  }
+  return haySinPedido ? `${texto} + sin pedido` : texto;
 }
 
-export function LineaPago({
+/** Detalle de un pago: estado, a quién fue, motivo de rechazo y por qué no se puede eliminar. */
+export function DetallePago({
   pago,
   eliminar,
 }: {
   pago: MovimientoPago;
-  /** Qué se puede hacer con la plata ya registrada de este pago (solo si está confirmado). */
   eliminar: OpcionEliminarRendicion | undefined;
 }) {
-  const datos = datosPago(pago);
   return (
-    <Renglon datos={datos}>
+    <>
       <p>
-        <span className="font-semibold text-text">Estado:</span> {datos.estadoAncho?.texto}
+        <span className="font-semibold text-text">Estado:</span> {estadoDePago(pago)}
       </p>
       <LineaDestinoPago texto={pago.destinoTexto} rotulo="Se lo pagó a:" />
       {pago.estado === "rechazado" && pago.motivoRechazo && <p>Motivo: {pago.motivoRechazo}</p>}
-      {pago.origen === "pago" && (
-        <Link
-          prefetch={false}
-          href={`/tareas/pagos/${pago.id}`}
-          className="inline-flex min-h-11 items-center self-start text-[15px] font-semibold text-primary hover:underline"
-        >
-          Ver pago
-        </Link>
-      )}
-      {pago.rendicionId &&
-        eliminar &&
-        (eliminar.puede ? (
-          <EliminarMovimientoAccion id={pago.rendicionId} accion={eliminar.accion} className="flex" />
-        ) : (
-          <p>{eliminar.motivo}</p>
-        ))}
-    </Renglon>
+      {pago.rendicionId && eliminar && !eliminar.puede && <p>{eliminar.motivo}</p>}
+    </>
   );
 }
 
-function datosEntrega(m: MovimientoEntrega): DatosRenglon {
-  const n = botellasDeMovimiento(m);
-  const esEntrega = m.tipo === "entrega";
-  return {
-    tipo: esEntrega ? "entrega" : "devolucion",
-    fecha: m.fecha,
-    fraseAncha: esEntrega ? `Entrega de ${textoBotellas(n)}` : `Devolvió ${textoBotellas(n)}`,
-    fraseAngosta: esEntrega ? `Entrega ${textoBotellas(n)}` : `Devolvió ${textoBotellas(n)}`,
-    botellas: `${esEntrega ? "+" : "−"}${n}`,
-    plata: null,
-    plataAngosta: null,
-    estadoAncho: null,
-    estadoAngosto: null,
-  };
-}
+type Producto = { id: string; nombre: string; etiqueta: string };
 
-function LineaEntrega({ m, nombrePorProducto }: { m: MovimientoEntrega; nombrePorProducto: Map<string, string> }) {
-  return (
-    <Renglon datos={datosEntrega(m)}>
-      {m.automatica && <p>{etiquetaEntregaAutomatica(m.tipo, true)}</p>}
-      {m.items.map((item, i) => {
-        const producto = nombrePorProducto.get(item.productoId) ?? "?";
-        return (
-          <p key={i}>
-            <span className="text-text">
-              {item.cantidad} × {producto}
-            </span>
-            {item.loteId !== null && (
-              <>
-                {" · "}
-                <LoteLink loteId={item.loteId} fecha={item.loteFecha} rotuloSinFecha="Pedido sin fecha" />
-              </>
-            )}
-            {item.costoCentavos !== null && (
-              <>
-                {" · "}le cobrás {formatCentavos(item.costoCentavos)} c/u
-                {item.costoLoteCentavos !== null &&
-                  ` · costo ${NEGOCIO.nombre} ${formatCentavos(item.costoLoteCentavos)}`}
-              </>
-            )}
-          </p>
-        );
-      })}
-    </Renglon>
-  );
-}
+/** Cómo se ve un movimiento en la fila y en su detalle. */
+type Renglon = {
+  clave: string;
+  fecha: string;
+  que: string;
+  sublinea: string | null;
+  /** Botellas por producto, con signo; `null` = no se sabe. */
+  porProducto: Map<string, number> | null | "sin-botellas";
+  total: number | null | "sin-botellas";
+  plata: ReactNode;
+  acciones: ReactNode;
+  detalle: ReactNode;
+  ancla?: "sin-precio";
+};
 
-function LineaVenta({
-  m,
-  vendedorId,
-  gruposConRendicion,
-  nombrePorProducto,
-  presentacionPorProducto,
-  fechaPorLote,
-  primerGrupoSinPrecio,
-}: {
-  m: MovimientoVenta;
-  vendedorId: string;
-  gruposConRendicion: string[];
-  nombrePorProducto: Map<string, string>;
-  presentacionPorProducto: Map<string, number | null>;
-  fechaPorLote: Map<string, string>;
-  primerGrupoSinPrecio: string | null;
-}) {
-  // Ficha de admin: la RPC deja editar cualquier venta salvo la que ya generó una rendición.
-  const edicion = decidirEdicionVentaRevendedor({
-    esAdmin: true,
-    miVendedorId: "",
-    vendedorId,
-    registradaPor: null,
-    conRendicion: gruposConRendicion.includes(m.grupoId),
-  });
-  const nombre = nombrePorProducto.get(m.productoId) ?? "?";
-  const ml = presentacionPorProducto.get(m.productoId) ?? null;
-  const rotular = (loteId: string) => {
-    const fecha = fechaPorLote.get(loteId);
-    return fecha ? `Pedido del ${formatFechaSinAnio(fecha)}` : "Pedido sin fecha";
-  };
-  const sinPrecio = m.precioVentaCentavos === null;
-  const datos: DatosRenglon = {
-    tipo: "venta",
-    fecha: m.fecha,
-    fraseAncha: `Vendió ${m.cantidad} × ${nombre}`,
-    sufijoLote: sufijoLotesDeVenta(m.lotes, rotular) || undefined,
-    fraseAngosta: `Vendió ${m.cantidad} · ${ml === null ? nombre : formatPresentacion(ml)}`,
-    botellas: `−${m.cantidad}`,
-    plata: sinPrecio ? null : formatCentavos(m.precioVentaCentavos! * m.cantidad),
-    plataAngosta: sinPrecio ? null : formatCentavos(m.precioVentaCentavos! * m.cantidad, { sinCentavosCeros: true }),
-    estadoAncho: sinPrecio ? { variante: "aviso", texto: "Sin precio" } : null,
-    estadoAngosto: sinPrecio ? { tipo: "palabra", texto: "Sin precio", clase: "text-warning" } : null,
-  };
-  const detalleMedio = [m.medioPago ? MEDIO_PAGO_LABELS[m.medioPago] : null, m.cargadaPorAdmin ? "Cargada por un admin" : null]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <Renglon
-      datos={datos}
-      id={m.primeroDelGrupo && m.grupoId === primerGrupoSinPrecio ? "sin-precio" : undefined}
-    >
-      {detalleMedio && <p>{detalleMedio}</p>}
-      {!sinPrecio && <p>{formatCentavos(m.precioVentaCentavos!)} c/u</p>}
-      <p>
-        {m.lotes.map((l, i) => (
-          <Fragment key={l.loteId ?? "sin-pedido"}>
-            {i > 0 && ", "}
-            {l.cantidad} {l.loteId === null ? "" : "del "}
-            {l.loteId === null ? (
-              <span>sin pedido</span>
-            ) : (
-              <LoteLink loteId={l.loteId} fecha={fechaPorLote.get(l.loteId) ?? null} rotuloSinFecha="Pedido sin fecha" />
-            )}
-          </Fragment>
-        ))}
-      </p>
-      {m.primeroDelGrupo && (
-        <>
-          {sinPrecio && <CargarPrecioVenta grupoId={m.grupoId} persona="ella" pideMedio={m.medioPago === null} />}
-          <div className="flex flex-wrap items-center gap-x-4">
-            {edicion.puede && (
-              <LinkBoton
-                href={`/revendedores/${vendedorId}/ventas/${m.id}/editar`}
-                prefetch={false}
-                className="inline-flex min-h-11 items-center text-[15px] font-semibold text-primary hover:underline"
-              >
-                Editar
-              </LinkBoton>
-            )}
-            <EliminarVentaButton ventaId={m.id} redirectHref={null} />
-          </div>
-          {!edicion.puede && <p>{edicion.motivo}</p>}
-        </>
-      )}
-    </Renglon>
-  );
-}
+const conSigno = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
-/**
- * Tarjeta "Lo que pasó" de la ficha (`/revendedores/[id]`): una sola línea
- * de tiempo con entregas, devoluciones, ventas y pagos (mezclados por
- * `armarLineaDeTiempo`), un movimiento por renglón. Tocar el renglón abre su
- * detalle (`<details>`): ahí viven el lote, el formulario de precio
- * (`CargarPrecioVenta`) y las acciones. La primera venta sin precio lleva
- * `id="sin-precio"` en su `<details>`: es el ancla de "Cargar precios" del
- * resumen de ganancia (`IrAPrecioPendiente`, que lo abre y enfoca el input).
- *
- * `items` llega COMPLETO — acá se ven los últimos `LINEAS_VISIBLES` y "Ver
- * todo" despliega el resto. Si el ancla cae afuera, `IrAPrecioPendiente`
- * dispara `EVENTO_MOSTRAR_TODOS_MOVIMIENTOS`, que este componente escucha
- * para expandirse antes de que se reintente el scroll.
- */
-export function LoQuePasoFicha({
-  vendedorId,
-  gruposConRendicion,
-  items,
-  nombrePorProducto,
-  presentacionPorProducto,
-  fechaPorLote,
-  primerGrupoSinPrecio,
-  eliminarRendicion,
-}: {
+export type LoQuePasoProps = {
   /** Id de la revendedora de la ficha (para el link a editar una venta). */
   vendedorId: string;
   /** `grupo_id` de ventas que tienen una rendición ligada: la RPC no las deja editar. */
   gruposConRendicion: string[];
   items: ItemLineaDeTiempo[];
-  nombrePorProducto: Map<string, string>;
-  /** Presentación (ml) por producto, para la frase corta ("Vendió 3 · 500 ml"). */
-  presentacionPorProducto: Map<string, number | null>;
-  /** Fecha de cada lote (id → "yyyy-mm-dd"), para rotular "Pedido del D/M". */
+  /** Columnas por tamaño (vacío si no se pudieron leer los productos). */
+  productos: Producto[];
+  /** Fecha de cada lote (id → "yyyy-mm-dd"), para rotular "Pedido 15 oct". */
   fechaPorLote: Map<string, string>;
   primerGrupoSinPrecio: string | null;
   /** Por id de rendición: si se puede eliminar ese pago registrado (0092) o dónde se corrige. */
   eliminarRendicion: Record<string, OpcionEliminarRendicion>;
-}) {
+  /** Pie "Hoy · Tiene": lo que tiene por producto; `null` si no se pudo leer. */
+  tiene: Map<string, number> | null;
+  anioActual: string;
+  /** No se pudieron leer las fechas de los pedidos. */
+  fechasIlegibles?: boolean;
+  /** No se pudieron leer los productos de las entregas: sus cantidades van en "—". */
+  itemsIlegibles?: boolean;
+  /** Faltó alguna lectura: aviso, y nunca "Todavía no hay movimientos". */
+  incompleto?: boolean;
+};
+
+/**
+ * Tabla "Lo que pasó" de la ficha (`/revendedores/[id]`): entregas,
+ * devoluciones, ventas y pagos en una sola línea de tiempo (mezclados por
+ * `armarLineaDeTiempo`), un movimiento por renglón. "Detalle" abre una fila
+ * debajo: ahí viven los pedidos, el formulario de precio y el porqué de lo que
+ * no se puede hacer.
+ *
+ * Todos los renglones están en el DOM: los que pasan de `LINEAS_VISIBLES` van
+ * con `hidden` hasta "Ver todo". La fila de detalle de la primera venta sin
+ * precio lleva `id="sin-precio"`: es el destino de "Cargar precios"
+ * (`IrAPrecioPendiente`), que dispara `EVENTO_MOSTRAR_TODOS_MOVIMIENTOS`.
+ */
+export function LoQuePasoFicha({
+  vendedorId,
+  gruposConRendicion,
+  items,
+  productos,
+  fechaPorLote,
+  primerGrupoSinPrecio,
+  eliminarRendicion,
+  tiene,
+  anioActual,
+  fechasIlegibles = false,
+  itemsIlegibles = false,
+  incompleto = false,
+}: LoQuePasoProps) {
   const [expandido, setExpandido] = useState(false);
+  const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(new Set());
+
+  const itemSinPrecio = items.find(
+    (it) =>
+      it.clase === "movimiento" &&
+      it.movimiento.tipo === "venta" &&
+      it.movimiento.primeroDelGrupo &&
+      it.movimiento.grupoId === primerGrupoSinPrecio,
+  );
+  const claveSinPrecio = itemSinPrecio ? claveDe(itemSinPrecio) : null;
 
   useEffect(() => {
-    function mostrarTodos() {
-      setExpandido(true);
+    function mostrarSinPrecio() {
+      // Síncrono: quien dispara el evento enfoca el input en el mismo click.
+      flushSync(() => {
+        setExpandido(true);
+        if (claveSinPrecio) setAbiertos((previos) => new Set(previos).add(claveSinPrecio));
+      });
     }
-    window.addEventListener(EVENTO_MOSTRAR_TODOS_MOVIMIENTOS, mostrarTodos);
-    return () => window.removeEventListener(EVENTO_MOSTRAR_TODOS_MOVIMIENTOS, mostrarTodos);
-  }, []);
+    window.addEventListener(EVENTO_MOSTRAR_TODOS_MOVIMIENTOS, mostrarSinPrecio);
+    return () => window.removeEventListener(EVENTO_MOSTRAR_TODOS_MOVIMIENTOS, mostrarSinPrecio);
+  }, [claveSinPrecio]);
 
-  const visibles = expandido ? items : items.slice(0, LINEAS_VISIBLES);
-  const ocultos = items.length - visibles.length;
+  const alternar = (clave: string) =>
+    setAbiertos((previos) => {
+      const nuevos = new Set(previos);
+      if (!nuevos.delete(clave)) nuevos.add(clave);
+      return nuevos;
+    });
+
+  const nombreDe = (productoId: string) => productos.find((p) => p.id === productoId)?.nombre ?? "?";
+  const pedidos = (lotes: (string | null)[]) => textoPedidos(lotes, fechaPorLote, fechasIlegibles, anioActual);
+  const rotuloSinFecha = fechasIlegibles ? "Pedido" : "Pedido sin fecha";
+
+  function renglonDePago(pago: MovimientoPago): Renglon {
+    const eliminar = pago.rendicionId ? eliminarRendicion[pago.rendicionId] : undefined;
+    const verPago = pago.origen === "pago";
+    const puedeEliminar = pago.rendicionId && eliminar?.puede ? eliminar : null;
+    return {
+      clave: `pago-${pago.id}`,
+      fecha: pago.fecha,
+      que: "Pagó",
+      sublinea: `${MEDIO_PAGO_LABELS[pago.medioPago]} · ${estadoDePago(pago).toLocaleLowerCase("es-AR")}`,
+      porProducto: "sin-botellas",
+      total: "sin-botellas",
+      plata: formatCentavos(pago.montoCentavos),
+      acciones:
+        verPago || puedeEliminar ? (
+          <>
+            {verPago && (
+              <Link prefetch={false} href={`/tareas/pagos/${pago.id}`} className={LINK}>
+                Ver pago
+              </Link>
+            )}
+            {puedeEliminar && (
+              <EliminarMovimientoAccion id={pago.rendicionId!} accion={puedeEliminar.accion} className="flex" />
+            )}
+          </>
+        ) : null,
+      detalle: <DetallePago pago={pago} eliminar={eliminar} />,
+    };
+  }
+
+  function renglonDeEntrega(m: MovimientoEntrega): Renglon {
+    const esEntrega = m.tipo === "entrega";
+    const signo = esEntrega ? 1 : -1;
+    const porProducto = new Map<string, number>();
+    for (const item of m.items) {
+      porProducto.set(item.productoId, (porProducto.get(item.productoId) ?? 0) + signo * item.cantidad);
+    }
+    return {
+      clave: `entrega-${m.id}`,
+      fecha: m.fecha,
+      que: esEntrega ? "Entrega" : "Devolvió",
+      sublinea: itemsIlegibles ? null : pedidos(m.items.map((i) => i.loteId)),
+      porProducto: itemsIlegibles ? null : porProducto,
+      total: itemsIlegibles ? null : signo * m.items.reduce((acc, i) => acc + i.cantidad, 0),
+      plata: <Raya />,
+      acciones: null,
+      detalle: (
+        <>
+          {m.automatica && <p>{etiquetaEntregaAutomatica(m.tipo, true)}</p>}
+          {itemsIlegibles && <p>No se pudieron cargar los productos.</p>}
+          {!itemsIlegibles &&
+            m.items.map((item, i) => (
+              <p key={i}>
+                <span className="text-text">
+                  {item.cantidad} × {nombreDe(item.productoId)}
+                </span>
+                {item.loteId !== null && (
+                  <>
+                    {" · "}
+                    <LoteLink loteId={item.loteId} fecha={item.loteFecha} rotuloSinFecha={rotuloSinFecha} />
+                  </>
+                )}
+                {item.costoCentavos !== null && (
+                  <>
+                    {" · "}le cobrás {formatCentavos(item.costoCentavos)} c/u
+                    {item.costoLoteCentavos !== null &&
+                      ` · costo ${NEGOCIO.nombre} ${formatCentavos(item.costoLoteCentavos)}`}
+                  </>
+                )}
+              </p>
+            ))}
+        </>
+      ),
+    };
+  }
+
+  function renglonDeVenta(m: MovimientoVenta): Renglon {
+    // Ficha de admin: la RPC deja editar cualquier venta salvo la que ya generó una rendición.
+    const edicion = decidirEdicionVentaRevendedor({
+      esAdmin: true,
+      miVendedorId: "",
+      vendedorId,
+      registradaPor: null,
+      conRendicion: gruposConRendicion.includes(m.grupoId),
+    });
+    const sinPrecio = m.precioVentaCentavos === null;
+    const medio = [m.medioPago ? MEDIO_PAGO_LABELS[m.medioPago] : null, m.cargadaPorAdmin ? "Cargada por un admin" : null]
+      .filter(Boolean)
+      .join(" · ");
+    return {
+      clave: `venta-${m.grupoId}-${m.productoId}`,
+      fecha: m.fecha,
+      que: "Vendió",
+      sublinea: pedidos(m.lotes.map((l) => l.loteId)),
+      porProducto: new Map([[m.productoId, -m.cantidad]]),
+      total: -m.cantidad,
+      plata: sinPrecio ? (
+        <Pastilla variante="aviso">Sin precio</Pastilla>
+      ) : (
+        formatCentavos(m.precioVentaCentavos! * m.cantidad)
+      ),
+      acciones: m.primeroDelGrupo ? (
+        <>
+          {edicion.puede && (
+            <LinkBoton href={`/revendedores/${vendedorId}/ventas/${m.id}/editar`} prefetch={false} className={`${LINK} min-w-11 justify-center`}>
+              Editar
+            </LinkBoton>
+          )}
+          <span className="whitespace-nowrap">
+            <EliminarVentaButton ventaId={m.id} redirectHref={null} />
+          </span>
+        </>
+      ) : null,
+      detalle: (
+        <>
+          <p className="text-text">
+            Vendió {m.cantidad} × {nombreDe(m.productoId)}
+          </p>
+          {medio && <p>{medio}</p>}
+          {!sinPrecio && <p>{formatCentavos(m.precioVentaCentavos!)} c/u</p>}
+          <p>
+            {m.lotes.map((l, i) => (
+              <Fragment key={l.loteId ?? "sin-pedido"}>
+                {i > 0 && ", "}
+                {l.cantidad} {l.loteId === null ? "" : "del "}
+                {l.loteId === null ? (
+                  <span>sin pedido</span>
+                ) : (
+                  <LoteLink loteId={l.loteId} fecha={fechaPorLote.get(l.loteId) ?? null} rotuloSinFecha={rotuloSinFecha} />
+                )}
+              </Fragment>
+            ))}
+          </p>
+          {m.primeroDelGrupo && sinPrecio && (
+            <CargarPrecioVenta grupoId={m.grupoId} persona="ella" pideMedio={m.medioPago === null} />
+          )}
+          {m.primeroDelGrupo && !edicion.puede && <p>{edicion.motivo}</p>}
+        </>
+      ),
+      ancla: m.primeroDelGrupo && m.grupoId === primerGrupoSinPrecio ? "sin-precio" : undefined,
+    };
+  }
+
+  const renglones = items.map((it) => {
+    if (it.clase === "pago") return renglonDePago(it.pago);
+    return it.movimiento.tipo === "venta" ? renglonDeVenta(it.movimiento) : renglonDeEntrega(it.movimiento);
+  });
+  const ocultos = expandido ? 0 : Math.max(renglones.length - LINEAS_VISIBLES, 0);
+  const columnas = 5 + productos.length;
 
   return (
-    <Tarjeta como="section" aria-labelledby="ficha-paso" className="flex flex-col gap-1">
+    <section aria-labelledby="ficha-paso" className="flex min-w-0 flex-col gap-2">
       <h2 id="ficha-paso" className="text-[20px] leading-tight font-semibold text-text">
         Lo que pasó
       </h2>
-      {items.length === 0 ? (
-        <p className="py-2 text-[16px] text-text-muted">Todavía no hay movimientos.</p>
+      {incompleto && <Aviso role="alert">No se pudieron cargar todos los movimientos.</Aviso>}
+      {fechasIlegibles && <Aviso role="alert">No se pudieron cargar las fechas de los pedidos.</Aviso>}
+      {renglones.length === 0 ? (
+        !incompleto && <p className="py-2 text-[16px] text-text-muted">Todavía no hay movimientos.</p>
       ) : (
-        <ListaRenglones>
-          {visibles.map((it) => {
-            if (it.clase === "pago")
-              return (
-                <LineaPago
-                  key={`pago-${it.pago.id}`}
-                  pago={it.pago}
-                  eliminar={it.pago.rendicionId ? eliminarRendicion[it.pago.rendicionId] : undefined}
-                />
-              );
-            const m = it.movimiento;
-            if (m.tipo === "venta") {
-              return (
-                <LineaVenta
-                  key={`venta-${m.grupoId}-${m.productoId}`}
-                  m={m}
-                  vendedorId={vendedorId}
-                  gruposConRendicion={gruposConRendicion}
-                  nombrePorProducto={nombrePorProducto}
-                  presentacionPorProducto={presentacionPorProducto}
-                  fechaPorLote={fechaPorLote}
-                  primerGrupoSinPrecio={primerGrupoSinPrecio}
-                />
-              );
-            }
-            return <LineaEntrega key={`entrega-${m.id}`} m={m} nombrePorProducto={nombrePorProducto} />;
-          })}
-        </ListaRenglones>
+        <ContenedorTabla aria-labelledby="ficha-paso">
+          <table className={TABLA}>
+            <thead>
+              <tr className={FILA_ENCABEZADO}>
+                <th scope="col" className={TH_PRIMERA}>
+                  Fecha
+                </th>
+                <th scope="col" className={TH_TEXTO}>
+                  Qué pasó
+                </th>
+                {productos.map((p) => (
+                  <th key={p.id} scope="col" className={TH_NUMERO}>
+                    {p.etiqueta}
+                  </th>
+                ))}
+                <th scope="col" className={TH_NUMERO}>
+                  Botellas
+                </th>
+                <th scope="col" className={TH_NUMERO}>
+                  Plata
+                </th>
+                <th scope="col" className={TH_TEXTO}>
+                  Acciones
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {renglones.map((r, i) => {
+                const oculto = !expandido && i >= LINEAS_VISIBLES;
+                const abierto = abiertos.has(r.clave);
+                const idDetalle = r.ancla ?? `detalle-${r.clave}`;
+                return (
+                  <Fragment key={r.clave}>
+                    <tr hidden={oculto}>
+                      <th scope="row" className={CELDA_PRIMERA}>
+                        <span className="block whitespace-nowrap">{fechaDeTabla(r.fecha, anioActual)}</span>
+                        <button
+                          type="button"
+                          aria-expanded={abierto}
+                          aria-controls={idDetalle}
+                          onClick={() => alternar(r.clave)}
+                          className={`${LINK} min-w-11 font-normal`}
+                        >
+                          Detalle
+                        </button>
+                      </th>
+                      <td className={CELDA_TEXTO}>
+                        <span className="block whitespace-nowrap text-text">{r.que}</span>
+                        {r.sublinea && (
+                          <span className="block w-max max-w-[13rem] text-[13px] text-text-muted">{r.sublinea}</span>
+                        )}
+                      </td>
+                      {productos.map((p) => {
+                        const n = r.porProducto instanceof Map ? (r.porProducto.get(p.id) ?? 0) : 0;
+                        return (
+                          <td key={p.id} className={CELDA_NUMERO}>
+                            {n === 0 ? <Raya /> : conSigno(n)}
+                          </td>
+                        );
+                      })}
+                      <td className={`${CELDA_NUMERO} font-bold`}>
+                        {typeof r.total === "number" ? conSigno(r.total) : <Raya />}
+                      </td>
+                      <td className={`${CELDA_NUMERO} whitespace-nowrap`}>{r.plata}</td>
+                      <td className={CELDA_TEXTO}>
+                        {r.acciones ? <div className="flex items-center gap-4">{r.acciones}</div> : <Raya />}
+                      </td>
+                    </tr>
+                    <tr id={idDetalle} hidden={oculto || !abierto} className="scroll-mt-24">
+                      <td colSpan={columnas} className="border-b border-line p-0">
+                        <div className={BLOQUE_FIJO_VISIBLE}>
+                          <div className="flex flex-col gap-2 px-4 py-3 text-[14px] break-words text-text-muted lg:px-5">
+                            {r.detalle}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  </Fragment>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className={FILA_TOTAL}>
+                <th scope="row" className={TH_TOTAL}>
+                  Hoy
+                </th>
+                <td className="px-3 py-2 text-left text-text">Tiene</td>
+                {productos.map((p) => (
+                  <td key={p.id} className={CELDA_TOTAL}>
+                    {tiene === null ? "—" : (tiene.get(p.id) ?? 0)}
+                  </td>
+                ))}
+                <td className={CELDA_TOTAL}>
+                  {tiene === null ? "—" : [...tiene.values()].reduce((acc, n) => acc + n, 0)}
+                </td>
+                <td className={CELDA_TOTAL} />
+                <td className={CELDA_TOTAL} />
+              </tr>
+            </tfoot>
+          </table>
+        </ContenedorTabla>
       )}
       {ocultos > 0 && (
-        <button
-          type="button"
-          onClick={() => setExpandido(true)}
-          className="inline-flex min-h-11 items-center self-start text-[15px] font-semibold text-primary hover:underline"
-        >
+        <button type="button" onClick={() => setExpandido(true)} className={`${LINK} self-start`}>
           Ver todo ({ocultos} más)
         </button>
       )}
-    </Tarjeta>
+    </section>
   );
 }

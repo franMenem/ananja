@@ -23,8 +23,8 @@ type PrecioRevendedorRowProps = {
   productoNombre: string;
   /** Botellas de este producto que tiene hoy. */
   enPoder: number;
-  /** Lo que valen a costo de Ananja. */
-  valorEnPoderCentavos: number;
+  /** Lo que valen a costo de Ananja; `null` si no se sabe. */
+  valorEnPoderCentavos: number | null;
   precioActualCentavos: number | null;
   precioMayoristaCentavos: number | null;
 };
@@ -87,7 +87,7 @@ export function PrecioRevendedorRow({
         <div className="flex min-w-0 flex-col">
           <span className="text-[16px] font-semibold text-text">{productoNombre}</span>
           <span className="text-[14px] text-text-muted">
-            {textoBotellas(enPoder)} · vale {formatCentavos(valorEnPoderCentavos)}
+            {textoBotellas(enPoder)} · vale {valorEnPoderCentavos === null ? "—" : formatCentavos(valorEnPoderCentavos)}
           </span>
         </div>
         <div className="flex shrink-0 flex-col items-end">

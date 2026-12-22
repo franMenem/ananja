@@ -106,7 +106,10 @@ export interface DatosBotellas {
     "id" | "vendedor_id" | "producto_id" | "cantidad" | "precio_costo_centavos" | "lote_id" | "entrega_item_id" | "fecha"
   >[];
   rendicionesDb: Pick<Tabla<"rendiciones">, "id" | "vendedor_id" | "tenedor_id" | "monto_centavos" | "via">[];
-  entregasDb: Pick<Tabla<"entregas_revendedor">, "id" | "vendedor_id" | "tipo" | "fecha" | "created_at">[];
+  entregasDb: Pick<
+    Tabla<"entregas_revendedor">,
+    "id" | "vendedor_id" | "tipo" | "fecha" | "created_at" | "automatica"
+  >[];
   partesDb: { rendicion_id: string | null; monto_ananja_centavos: number | null }[];
   depositosDb: { tenedor_id: string; monto_centavos: number }[];
   totalesDb: { tenedor_id: string | null; total_centavos: number | null }[];
@@ -198,7 +201,7 @@ export async function leerDatosBotellas(supabase: Supa, alcance: AlcanceBotellas
       return (ids ? consulta.in("vendedor_id", ids) : consulta).order("created_at").order("id").range(desde, hasta);
     }),
     leer(idsVentas, "entregas", (ids, desde, hasta) => {
-      const consulta = supabase.from("entregas_revendedor").select("id, vendedor_id, tipo, fecha, created_at");
+      const consulta = supabase.from("entregas_revendedor").select("id, vendedor_id, tipo, fecha, created_at, automatica");
       return (ids ? consulta.in("vendedor_id", ids) : consulta).order("id").range(desde, hasta);
     }),
     coordinadoraIds.length === 0
@@ -318,23 +321,30 @@ export function datosParaTablaPorLote(datos: DatosBotellas): {
   };
 }
 
+/** Identifica un alcance, para saber si una lectura compartida sirve. */
+function claveDeAlcance(a: AlcanceBotellas): string {
+  if (a.tipo === "todo") return "todo";
+  if (a.tipo === "revendedora") return `revendedora:${a.vendedorId}`;
+  return `coordinadora:${a.coordinadoraId}:${[...a.revendedoraIds].sort().join(",")}`;
+}
+
 /**
  * Botellas que se le deben a Ananja, abiertas por estado, producto, lote y
  * persona, para el `alcance` pedido. Lanza si falla cualquier lectura.
  *
- * `datos` (opcional, solo para el alcance `todo`): la lectura ya hecha (o su
- * promesa) por `leerDatosBotellas(supabase, { tipo: "todo" })`, para no leer
- * dos veces lo mismo. Sin ella, esta función lee sola.
+ * `datos` (opcional): la lectura ya hecha (o su promesa) por
+ * `leerDatosBotellas` con el MISMO alcance, para no leer dos veces lo mismo.
+ * Sin ella, esta función lee sola.
  */
 export async function cargarBotellasAdeudadas(
   supabase: Supa,
   alcance: AlcanceBotellas,
   datos?: DatosBotellas | Promise<DatosBotellas>,
 ): Promise<ResumenBotellas> {
-  if (datos && alcance.tipo !== "todo") {
-    throw new Error("cargarBotellasAdeudadas: la lectura compartida solo sirve para el alcance todo");
-  }
   const d = datos ? await datos : await leerDatosBotellas(supabase, alcance);
+  if (claveDeAlcance(d.alcance) !== claveDeAlcance(alcance)) {
+    throw new Error("cargarBotellasAdeudadas: la lectura compartida es de otro alcance");
+  }
   const { productos, vendedores, lotes, idsAB, coordinadoraIds, ventasDb, rendicionesDb, partesDb, depositosDb, totalesDb, itemsDb } = d;
 
   const nombres = new Map(vendedores.map((v) => [v.id, v.nombre]));

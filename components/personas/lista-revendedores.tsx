@@ -3,141 +3,222 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { Avatar } from "@/components/ui/avatar";
-import { ChevronFila, FilaLink } from "@/components/ui/estado-fila";
-import { ListaTarjeta } from "@/components/ui/fila";
 import { Pastilla } from "@/components/ui/pastilla";
-import { estadoPersona, sinAcentos, textoBotellas, type FilaRevendedor } from "@/lib/dominio/personas";
+import {
+  CELDA_NUMERO,
+  CELDA_PRIMERA_CON_LINK,
+  CELDA_TOTAL,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  FILA_TOTAL,
+  LINK_PRIMERA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TOTAL,
+} from "@/components/ui/tabla";
+import {
+  estadoDeudaDeFila,
+  fechaDeTabla,
+  sinAcentos,
+  textoDeudaDeFila,
+  totalesDeLista,
+  type EstadoDeudaDeFila,
+  type FilaRevendedora,
+} from "@/lib/dominio/personas";
 import { formatCentavos } from "@/lib/money";
 
-function hrefFicha(f: FilaRevendedor): string {
+/** Columnas que solo se ven con 48rem de contenedor o más. */
+const SOLO_ANCHO = "hidden @3xl:table-cell";
+
+function hrefFicha(f: FilaRevendedora): string {
   // `?rol=coordinador`: pista para que la ficha pida solo su tanda.
   return f.esCoordinadora ? `/revendedores/${f.id}?rol=coordinador` : `/revendedores/${f.id}`;
 }
 
-function detalleFila(f: FilaRevendedor, extra: string | null): string {
-  const partes: string[] = [];
-  if (f.esCoordinadora) {
-    partes.push(`Coordinadora · ${f.aCargo} a cargo`);
-  } else {
-    partes.push(`Tiene ${textoBotellas(f.enPoder)}`);
-    if (f.esAdmin) partes.push("Admin");
-  }
-  if (extra) partes.push(extra);
-  return partes.join(" · ");
+function textoRolDeFila(f: FilaRevendedora): string | null {
+  if (f.esCoordinadora) return f.aCargo === null ? "Coordinadora" : `Coordinadora · ${f.aCargo} a cargo`;
+  return f.esAdmin ? "Admin" : null;
 }
 
-function EstadoPastilla({ f }: { f: FilaRevendedor }) {
-  if (f.esCoordinadora) return null;
-  const estado = estadoPersona(f.debeCentavos, f.porConfirmarCentavos);
-  return <Pastilla variante={estado.variante}>{estado.texto}</Pastilla>;
+const Raya = () => <span className="text-text-muted">—</span>;
+
+/** Cantidad de una celda: el 0 y lo desconocido se ven como "—". */
+function Cantidad({ n }: { n: number | null }) {
+  return n === null || n === 0 ? <Raya /> : <>{n}</>;
+}
+
+function CeldaDebe({ estado }: { estado: EstadoDeudaDeFila }) {
+  switch (estado.tipo) {
+    case "debe":
+      return (
+        <>
+          <span className="whitespace-nowrap">{formatCentavos(estado.debeCentavos)}</span>
+          {estado.porConfirmarCentavos !== null && (
+            <span className="block text-[13px] text-text-muted">
+              {formatCentavos(estado.porConfirmarCentavos)} por confirmar
+            </span>
+          )}
+        </>
+      );
+    case "confirmar":
+      return <span className="text-text-muted">{formatCentavos(estado.porConfirmarCentavos)} por confirmar</span>;
+    case "al-dia":
+      return <Pastilla variante="ok">Al día</Pastilla>;
+    case "sin-confirmar":
+      return (
+        <>
+          <span className="whitespace-nowrap">{formatCentavos(estado.debeCentavos)}</span>
+          <span className="block text-[13px] text-text-muted">por confirmar: no se pudo leer</span>
+        </>
+      );
+    case "desconocida":
+      return <Raya />;
+  }
 }
 
 /**
- * Lista de `/revendedores`: buscador por nombre (sin acentos) y una fila por
- * persona con un solo estado (debe / por confirmar / al día). Las filas
- * llegan ya ordenadas por deuda. En celular son filas; desde un ancho de
- * contenedor de 48rem pasa a tabla con las columnas Nombre · Botellas que
- * tiene · Valor de lo que tiene · Debe.
+ * Tabla de `/revendedores` con buscador por nombre (sin acentos). Con 48rem de
+ * contenedor: nombre, una columna por tamaño, total, debe y última entrega.
+ * Más angosto, la deuda y la última entrega pasan debajo del nombre.
  */
-export function ListaRevendedores({ filas }: { filas: FilaRevendedor[] }) {
+export function ListaRevendedores({
+  filas,
+  tamanos,
+  anioActual,
+  incompleta,
+  stockLeido,
+  resumenLeido,
+}: {
+  /** Ya ordenadas. */
+  filas: FilaRevendedora[];
+  /** Columnas por tamaño (vacío si no se pudieron leer los productos). */
+  tamanos: { id: string; etiqueta: string }[];
+  anioActual: string;
+  /** Falló la lectura de alguna de las personas: sin fila Total. */
+  incompleta: boolean;
+  stockLeido: boolean;
+  resumenLeido: boolean;
+}) {
   const [busqueda, setBusqueda] = useState("");
 
-  const visibles = useMemo(() => {
-    const q = sinAcentos(busqueda.trim());
-    return q ? filas.filter((f) => sinAcentos(f.nombre).includes(q)) : filas;
-  }, [filas, busqueda]);
+  const q = sinAcentos(busqueda.trim());
+  const visibles = useMemo(() => (q ? filas.filter((f) => sinAcentos(f.nombre).includes(q)) : filas), [filas, q]);
+  const totales = totalesDeLista(filas, resumenLeido, stockLeido);
 
   return (
-    <div className="@container flex flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <input
         type="search"
         value={busqueda}
         onChange={(e) => setBusqueda(e.target.value)}
         placeholder="Buscar por nombre"
-        aria-label="Buscar revendedor por nombre"
+        aria-label="Buscar revendedora por nombre"
         className="min-h-12 w-full rounded-xl border border-[#d0cec8] bg-surface px-4 text-[16px] text-text placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
       />
 
       {filas.length === 0 ? (
-        <p className="py-6 text-[16px] text-text-muted">Todavía no hay ningún revendedor.</p>
+        !incompleta && <p className="py-6 text-[16px] text-text-muted">Todavía no hay ninguna revendedora.</p>
       ) : visibles.length === 0 ? (
         <p className="py-6 text-[16px] text-text-muted">No hay nadie con ese nombre.</p>
       ) : (
         <>
-          {/* Celular */}
-          <ListaTarjeta className="@3xl:hidden">
-            {visibles.map((f) => {
-              const estado = estadoPersona(f.debeCentavos, f.porConfirmarCentavos);
-              return (
-                <FilaLink
-                  key={f.id}
-                  href={hrefFicha(f)}
-                  izquierda={
-                    <>
-                      <Avatar nombre={f.nombre} />
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="text-[16px] font-semibold break-words text-text">{f.nombre}</span>
-                        <span className="text-[14px] text-text-muted">
-                          {detalleFila(f, f.esCoordinadora ? null : estado.detalleExtra)}
-                        </span>
-                        {!f.esCoordinadora && (
-                          <span className="mt-1.5 self-start">
-                            <EstadoPastilla f={f} />
+          <ContenedorTabla aria-label="Revendedoras">
+            <table className="w-full border-separate border-spacing-0 text-[16px] @3xl:min-w-max">
+              <thead>
+                <tr className={FILA_ENCABEZADO}>
+                  <th scope="col" className={TH_PRIMERA}>
+                    Nombre
+                  </th>
+                  {tamanos.map((t) => (
+                    <th key={t.id} scope="col" className={TH_NUMERO}>
+                      {t.etiqueta}
+                    </th>
+                  ))}
+                  <th scope="col" className={TH_NUMERO}>
+                    Total
+                  </th>
+                  <th scope="col" className={`${TH_NUMERO} ${SOLO_ANCHO}`}>
+                    Debe
+                  </th>
+                  <th scope="col" className={`${TH_NUMERO} ${SOLO_ANCHO}`}>
+                    Última entrega
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibles.map((f) => {
+                  const deuda = estadoDeudaDeFila(f.debeCentavos, f.porConfirmarCentavos);
+                  const rol = textoRolDeFila(f);
+                  const ultima = f.ultimaEntrega === null ? null : fechaDeTabla(f.ultimaEntrega, anioActual);
+                  const sublineaCelular = [
+                    // Una coordinadora no tiene deuda propia: no se escribe "—".
+                    f.esCoordinadora ? null : textoDeudaDeFila(deuda),
+                    rol,
+                    f.dadaDeBaja ? "Dada de baja" : null,
+                    `última: ${ultima ?? "—"}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <tr key={f.id} data-persona={f.id}>
+                      <th scope="row" className={CELDA_PRIMERA_CON_LINK}>
+                        <Link prefetch={false} href={hrefFicha(f)} className={`${LINK_PRIMERA} hover:bg-background`}>
+                          <span className="flex min-w-[6rem] flex-col">
+                            <span className="text-primary">
+                              {f.nombre}
+                              {f.dadaDeBaja && (
+                                <span className="ml-2 hidden align-middle @3xl:inline">
+                                  <Pastilla variante="neutra">Dada de baja</Pastilla>
+                                </span>
+                              )}
+                            </span>
+                            {rol && <span className="hidden text-[13px] font-normal text-text-muted @3xl:block">{rol}</span>}
+                            <span className="text-[13px] leading-snug font-normal text-text-muted @3xl:hidden">
+                              {sublineaCelular}
+                            </span>
                           </span>
-                        )}
-                      </div>
-                    </>
-                  }
-                  derecha={<ChevronFila />}
-                />
-              );
-            })}
-          </ListaTarjeta>
-
-          {/* Escritorio */}
-          <div className="hidden overflow-hidden rounded-2xl border border-border bg-surface @3xl:block">
-            <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)] gap-4 border-b border-line px-5 py-3 text-[14px] text-text-muted">
-              <span>Nombre</span>
-              <span className="text-right">Botellas que tiene</span>
-              <span className="text-right">Valor de lo que tiene</span>
-              <span className="text-right">Debe</span>
-            </div>
-            <div className="divide-y divide-line">
-              {visibles.map((f) => {
-                const estado = estadoPersona(f.debeCentavos, f.porConfirmarCentavos);
-                return (
-                  <Link
-                    prefetch={false}
-                    key={f.id}
-                    href={hrefFicha(f)}
-                    className="grid min-h-14 grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)] items-center gap-4 px-5 py-2 text-[16px] transition-colors hover:bg-background"
-                  >
-                    <span className="flex min-w-0 items-center gap-3">
-                      <Avatar nombre={f.nombre} />
-                      <span className="flex min-w-0 flex-col">
-                        <span className="font-semibold break-words text-text">{f.nombre}</span>
-                        {(f.esCoordinadora || f.esAdmin || estado.detalleExtra) && (
-                          <span className="text-[14px] text-text-muted">
-                            {f.esCoordinadora
-                              ? `Coordinadora · ${f.aCargo} a cargo`
-                              : [f.esAdmin ? "Admin" : null, estado.detalleExtra].filter(Boolean).join(" · ")}
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                    <span className="text-right tabular-nums text-text">{f.esCoordinadora ? "—" : f.enPoder}</span>
-                    <span className="text-right tabular-nums text-text">
-                      {f.esCoordinadora ? "—" : formatCentavos(f.valorEnPoderCentavos)}
-                    </span>
-                    <span className="flex justify-end">
-                      <EstadoPastilla f={f} />
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
+                        </Link>
+                      </th>
+                      {tamanos.map((t) => (
+                        <td key={t.id} className={CELDA_NUMERO}>
+                          <Cantidad n={f.botellas === null ? null : (f.botellas[t.id] ?? 0)} />
+                        </td>
+                      ))}
+                      <td className={`${CELDA_NUMERO} font-bold`}>
+                        {f.total === null || (f.esCoordinadora && f.total === 0) ? <Raya /> : f.total}
+                      </td>
+                      <td className={`${CELDA_NUMERO} ${SOLO_ANCHO}`}>
+                        <CeldaDebe estado={deuda} />
+                      </td>
+                      <td className={`${CELDA_NUMERO} ${SOLO_ANCHO} whitespace-nowrap text-text-muted`}>{ultima ?? "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              {!q && !incompleta && (
+                <tfoot>
+                  <tr className={FILA_TOTAL}>
+                    <th scope="row" className={TH_TOTAL}>
+                      Total
+                    </th>
+                    {tamanos.map((t) => (
+                      <td key={t.id} className={CELDA_TOTAL}>
+                        {totales.porProducto === null ? "—" : (totales.porProducto[t.id] ?? 0)}
+                      </td>
+                    ))}
+                    <td className={CELDA_TOTAL}>{totales.total ?? "—"}</td>
+                    <td className={`${CELDA_TOTAL} ${SOLO_ANCHO} whitespace-nowrap`}>
+                      {totales.debeCentavos === null ? "—" : formatCentavos(totales.debeCentavos)}
+                    </td>
+                    <td className={`${CELDA_TOTAL} ${SOLO_ANCHO}`} />
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </ContenedorTabla>
+          <p className="text-[14px] text-text-muted">
+            Cuántas botellas tiene cada una en la mano. Tocá el nombre para ver de qué pedido son y sus movimientos.
+          </p>
         </>
       )}
     </div>

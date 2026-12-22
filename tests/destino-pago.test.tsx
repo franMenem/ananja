@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { HistorialPagos } from "@/components/mi/historial-pagos";
-import { LineaPago } from "@/components/revendedores/ficha/lo-que-paso";
+import { DetallePago } from "@/components/revendedores/ficha/lo-que-paso";
 import type { MovimientoPago } from "@/lib/dominio/pagos-revendedor";
 
 const BASE: MovimientoPago = {
@@ -35,10 +35,10 @@ describe("HistorialPagos (/mi): a quién se lo diste", () => {
   });
 });
 
-describe("LineaPago (ficha de admin): a quién se lo pagó", () => {
+describe("DetallePago (ficha de admin): a quién se lo pagó", () => {
   it("muestra 'Se lo pagó a:' con el nombre", () => {
     const html = renderToStaticMarkup(
-      <LineaPago pago={{ ...BASE, destinoTexto: "Marcela" }} eliminar={undefined} />,
+      <DetallePago pago={{ ...BASE, destinoTexto: "Marcela" }} eliminar={undefined} />,
     );
     expect(html).toContain("Se lo pagó a:");
     expect(html).toContain("Marcela");
@@ -46,7 +46,7 @@ describe("LineaPago (ficha de admin): a quién se lo pagó", () => {
 
   it("con destino desconocido no muestra la línea", () => {
     const html = renderToStaticMarkup(
-      <LineaPago pago={{ ...BASE, destino: { tipo: "desconocido" } }} eliminar={undefined} />,
+      <DetallePago pago={{ ...BASE, destino: { tipo: "desconocido" } }} eliminar={undefined} />,
     );
     expect(html).not.toContain("Se lo pagó a:");
   });

@@ -49,23 +49,25 @@ export async function listarPagosRevendedor(
 
 /**
  * Lo que cada persona informó y todavía no se confirmó (pagos en estado
- * `pendiente`), sumado por `vendedor_id` — para el estado "por confirmar"
- * de `/revendedores`. Una consulta liviana (solo dos columnas); si falla se
- * loguea y la lista se ve igual, sin ese dato.
+ * `pendiente`), sumado por `vendedor_id` — para "por confirmar" de
+ * `/revendedores`. Si falla, `data: null` (nunca un Map vacío: se leería
+ * como "nada por confirmar").
  */
-export async function sumarPendientesPorVendedor(supabase: Supa): Promise<Map<string, number>> {
+export async function sumarPendientesPorVendedor(
+  supabase: Supa,
+): Promise<{ data: Map<string, number> | null; error: string | null }> {
   const { data, error } = await supabase
     .from("pagos_revendedor")
     .select("vendedor_id, monto_centavos")
     .eq("estado", ESTADO_PAGO_PENDIENTE);
 
-  const porVendedor = new Map<string, number>();
   if (error) {
     console.error("sumarPendientesPorVendedor", error);
-    return porVendedor;
+    return { data: null, error: "No se pudieron cargar los pagos por confirmar." };
   }
+  const porVendedor = new Map<string, number>();
   for (const fila of data ?? []) {
     porVendedor.set(fila.vendedor_id, (porVendedor.get(fila.vendedor_id) ?? 0) + fila.monto_centavos);
   }
-  return porVendedor;
+  return { data: porVendedor, error: null };
 }
