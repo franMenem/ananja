@@ -39,10 +39,10 @@ const TH = "border-b border-line py-2 pl-3 pr-3 text-right align-bottom font-nor
 // columna usan el mismo padding lateral para quedar alineados.
 const INTERIOR_ANGOSTO = "flex min-h-11 w-full items-center justify-end px-1 text-[15px] @max-[18rem]:text-[14px]";
 const INTERIOR_ANGOSTO_ULTIMA = "flex min-h-11 w-full items-center justify-end pl-1 pr-4 text-[15px] @max-[18rem]:text-[14px] lg:pr-5";
-const TH_ANGOSTO = "border-b border-line px-1 py-2 text-right align-bottom text-[13px] font-normal";
-const TH_ANGOSTO_ULTIMA = "border-b border-line py-2 pl-1 pr-4 text-right align-bottom text-[13px] font-normal lg:pr-5";
+const TH_ANGOSTO = "border-b border-line px-1 py-2 text-right align-bottom text-[13px] font-normal @md:text-[15px]";
+const TH_ANGOSTO_ULTIMA = "border-b border-line py-2 pl-1 pr-4 text-right align-bottom text-[13px] font-normal @md:text-[15px] lg:pr-5";
 const CONCEPTO =
-  "sticky left-0 z-10 border-b border-line pl-4 pr-1 py-1 text-left align-middle text-[13px] leading-tight @max-[18rem]:pr-0.5 @max-[18rem]:text-[12px] lg:pl-5";
+  "sticky left-0 z-10 border-b border-line pl-4 pr-1 py-1 text-left align-middle text-[13px] leading-tight @max-[18rem]:pr-0.5 @max-[18rem]:text-[12px] @md:text-[15px] lg:pl-5";
 
 type ClaveNumero = "entraron" | "entregas" | "ventas" | "devoluciones" | "otras";
 

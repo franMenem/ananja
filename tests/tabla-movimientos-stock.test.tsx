@@ -80,7 +80,8 @@ describe("TablaMovimientosStock en angosto", () => {
     const [{ angosto, ancho, visiblesAngosto }] = filasDeLista(html);
     expect(visiblesAngosto).toHaveLength(3);
     expect(angosto.classList.contains("@3xl:hidden")).toBe(true);
-    expect(texto(angosto)).toContain("Botella 500 ml ·Pedido 10 sep");
+    expect(texto(angosto)).toContain("Botella 500 mlPedido 10 sep");
+    expect(texto(angosto)).not.toContain("·");
     expect(texto(angosto)).toContain(texto(ancho.quien));
     for (const bloque of [angosto, ancho.pedido]) expect(bloque.querySelector('a[href="/stock/lotes/l1"]')).not.toBeNull();
     for (const bloque of [angosto, ancho.quien]) expect(bloque.querySelector('a[href="/revendedores/r1"]')).not.toBeNull();
@@ -92,7 +93,7 @@ describe("TablaMovimientosStock en angosto", () => {
     for (const { angosto, ancho } of filas) {
       expect(texto(angosto)).toContain("Botella 500 ml");
       expect(texto(angosto)).toContain(texto(ancho.quien));
-      expect(texto(angosto)).not.toContain("·"); // sin pedido no hay separador
+      expect(texto(angosto)).not.toContain("Pedido"); // sin pedido no hay link
     }
     const links = (e: Element) => [...e.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(filas.flatMap((f) => links(f.angosto))).toEqual(filas.flatMap((f) => links(f.ancho.quien)));

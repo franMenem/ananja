@@ -23,16 +23,19 @@ const LINK_ACCION = "inline-flex min-h-11 items-center text-[15px] font-medium t
 
 // Angosto (tarjeta de menos de 48rem): quedan Fecha | Qué pasó | Cantidad.
 // Cada fila es una grilla con anchos fijos (encabezado y cuerpo, a 0 px) y el
-// borde va en la fila. La celda de "Eliminar" cae debajo de "Qué pasó": así el
-// botón y su hoja se montan una sola vez. Los `role` explícitos mantienen la
+// borde va en la fila. "Qué pasó" llega hasta el borde derecho y la cantidad se
+// apoya sobre su primer renglón (el de la pastilla, sin nada a la derecha). La
+// celda de "Eliminar" cae debajo: así el botón y su hoja se montan una sola vez. Los `role` explícitos mantienen la
 // tabla para el lector de pantalla aunque cambie el `display`.
 const SOLO_ANCHO = "@max-3xl:hidden";
 const SOLO_ANGOSTO = "@3xl:hidden";
 const FILA_ANGOSTA =
   "@max-3xl:grid @max-3xl:grid-cols-[4.5rem_minmax(0,1fr)_4.75rem] @max-3xl:content-start @max-3xl:border-b @max-3xl:border-line";
-const FECHA_ANGOSTA = "@max-3xl:col-start-1 @max-3xl:row-start-1 @max-3xl:row-span-2 @max-3xl:border-0 @max-3xl:pr-0";
+const FECHA_ANGOSTA = "@max-3xl:col-start-1 @max-3xl:row-start-1 @max-3xl:row-span-2 @max-3xl:self-start @max-3xl:border-0 @max-3xl:pr-0";
 const QUE_PASO_ANGOSTA = "@max-3xl:col-start-2 @max-3xl:row-start-1 @max-3xl:min-w-0 @max-3xl:border-0 @max-3xl:px-2";
-const CANTIDAD_ANGOSTA = "@max-3xl:col-start-3 @max-3xl:row-start-1 @max-3xl:row-span-2 @max-3xl:border-0 @max-3xl:pr-4 @max-3xl:pl-0";
+// Solo en el cuerpo: en el encabezado "Qué pasó" y "Cantidad" van lado a lado.
+const DETALLE_ANGOSTO = "@max-3xl:col-end-4 @max-3xl:pr-4";
+const CANTIDAD_ANGOSTA = "@max-3xl:col-start-3 @max-3xl:row-start-1 @max-3xl:self-start @max-3xl:border-0 @max-3xl:pr-4 @max-3xl:pb-0 @max-3xl:pl-0";
 
 const VARIANTE: Record<TipoMovimientoStock, VariantePastilla> = {
   entrada: "ok",
@@ -194,23 +197,16 @@ export function TablaMovimientosStock({
                     >
                       {formatDiaMesAbrev(f.fecha)}
                     </th>
-                    <td role="cell" className={`${CELDA} ${QUE_PASO_ANGOSTA}`}>
+                    <td role="cell" className={`${CELDA} ${QUE_PASO_ANGOSTA} ${DETALLE_ANGOSTO}`}>
                       <div className="flex flex-col items-start gap-1">
                         <Pastilla variante={VARIANTE[f.clase]}>{etiquetaTipo(f.clase)}</Pastilla>
                         {f.deshecha && <span className="text-[13px] text-text-muted">Venta deshecha</span>}
                       </div>
                       {/* Lo que en ancho va en las columnas Tamaño, Pedido y Quién. */}
                       <div className={`flex min-w-0 flex-col items-start gap-2 pt-1 break-words ${SOLO_ANGOSTO}`}>
-                        <p className="flex flex-wrap items-center gap-x-1.5">
-                          <span>
-                            {nombre}
-                            {/* El punto va con el nombre: si el link baja de renglón, no queda suelto. */}
-                            {f.loteId && (
-                              <span aria-hidden className="text-text-muted">
-                                {" ·"}
-                              </span>
-                            )}
-                          </span>
+                        {/* Sin separador: si el pedido baja de renglón no queda nada suelto. */}
+                        <p className="flex flex-wrap items-center gap-x-3">
+                          <span>{nombre}</span>
                           {f.loteId && (
                             <Link prefetch={false} href={`/stock/lotes/${f.loteId}`} className={`${LINK_ACCION} whitespace-nowrap`}>
                               {fechaLote ? `Pedido ${formatDiaMesAbrev(fechaLote)}` : "Pedido"}
