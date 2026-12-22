@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -120,5 +121,74 @@ describe("ficha admin", () => {
     const html = renderToStaticMarkup(<EnPoderFicha tabla={tabla} anioActual="2026" />);
     expect(html).toContain("No tiene botellas ahora");
     expect(html).not.toContain("250 ml");
+  });
+
+  /** Tabla con 4 pedidos (tres con columna propia y "Anteriores") y sobrante sin pedido. */
+  const conPedidos = (tiene: number) =>
+    tablaEnManoDePersona({
+      productos: [
+        { id: "a", etiqueta: "250 ml" },
+        { id: "b", etiqueta: "500 ml" },
+      ],
+      stock: new Map([
+        ["a", tiene],
+        ["b", 2],
+      ]),
+      enManos: [
+        { loteId: "l1", productoId: "a", enPoder: 1 },
+        { loteId: "l2", productoId: "a", enPoder: 2 },
+        { loteId: "l3", productoId: "a", enPoder: 3 },
+        { loteId: "l4", productoId: "a", enPoder: 4 },
+        { loteId: "l3", productoId: "b", enPoder: 2 },
+      ],
+      lotes: [
+        { id: "l1", fecha: "2030-01-02" },
+        { id: "l2", fecha: "2030-02-03" },
+        { id: "l3", fecha: "2030-03-04" },
+        { id: "l4", fecha: "2030-04-05" },
+      ],
+      valor: new Map([
+        ["a", 500],
+        ["b", 700],
+      ]),
+    });
+  const sublineas = (html: string) => {
+    const caja = document.createElement("div");
+    caja.innerHTML = html;
+    return [...caja.querySelectorAll("tbody tr, tfoot tr")].map((tr) =>
+      [...tr.querySelectorAll('th [class~="@xl:hidden"] > span.block')].map((s) => s.textContent),
+    );
+  };
+
+  it("en angosto cada pedido con botellas va debajo del tamaño, y en el Total", () => {
+    const html = renderToStaticMarkup(<EnPoderFicha tabla={conPedidos(15)} anioActual="2030" />);
+    expect(sublineas(html)).toEqual([
+      ["Pedido 5 abr: 4", "Pedido 4 mar: 3", "Pedido 3 feb: 2", "Anteriores: 1", "Sin pedido: 5"],
+      ["Pedido 4 mar: 2"],
+      ["Pedido 5 abr: 4", "Pedido 4 mar: 5", "Pedido 3 feb: 2", "Anteriores: 1", "Sin pedido: 5"],
+    ]);
+    // En ancho siguen todas las columnas (y ocultas en angosto, no repetidas).
+    const caja = document.createElement("div");
+    caja.innerHTML = html;
+    const encabezados = [...caja.querySelectorAll("thead th")];
+    expect(encabezados.map((th) => th.textContent)).toEqual([
+      "Tamaño",
+      "Tiene",
+      "Pedido 5 abr",
+      "Pedido 4 mar",
+      "Pedido 3 feb",
+      "Anteriores",
+      "Sin pedido",
+      "Vale a costo",
+    ]);
+    expect(encabezados.filter((th) => th.classList.contains("hidden"))).toHaveLength(5);
+  });
+
+  it("si el reparto no coincide, no hay sublíneas", () => {
+    const tabla = conPedidos(1);
+    expect(tabla.repartoInconsistente).toBe(true);
+    const html = renderToStaticMarkup(<EnPoderFicha tabla={tabla} anioActual="2030" />);
+    expect(sublineas(html)).toEqual([[], [], []]);
+    expect(html).toContain("se muestra solo el total");
   });
 });

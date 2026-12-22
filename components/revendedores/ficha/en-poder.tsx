@@ -7,7 +7,7 @@ import {
   ContenedorTabla,
   FILA_ENCABEZADO,
   FILA_TOTAL,
-  TABLA,
+  TABLA_AJUSTADA,
   TH_NUMERO,
   TH_PRIMERA,
   TH_TOTAL,
@@ -21,6 +21,39 @@ function rotuloColumna(c: ColumnaEnMano, anioActual: string): string {
   if (c.tipo === "anteriores") return "Anteriores";
   if (c.tipo === "sin-pedido") return "Sin pedido";
   return c.fecha === null ? "Pedido sin fecha" : `Pedido ${fechaDeTabla(c.fecha, anioActual)}`;
+}
+
+/** Las columnas por pedido, solo en una tarjeta ancha: en angosto cada pedido
+ * va debajo del tamaño. */
+const SOLO_ANCHO = "hidden @xl:table-cell";
+/** Menos relleno entre columnas de números; en angosto, también menos letra. */
+const JUNTA =
+  "not-last:px-2 last:pl-2 @max-xl:text-[14px] @max-2xs:not-last:px-1 @max-2xs:last:pl-1 @max-2xs:last:pr-2 @max-2xs:text-[13px]";
+const PRIMERA_ANGOSTA = "@max-xl:max-w-none @max-xl:pl-3 @max-xl:pr-1 @max-xl:text-[14px]";
+
+/** En angosto: un renglón por pedido del que tiene botellas. */
+function PorPedido({
+  columnas,
+  cantidades,
+  anioActual,
+}: {
+  columnas: ColumnaEnMano[];
+  cantidades: number[];
+  anioActual: string;
+}) {
+  const conBotellas = columnas
+    .map((c, i) => ({ clave: c.clave, rotulo: rotuloColumna(c, anioActual), n: cantidades[i] }))
+    .filter((c) => c.n > 0);
+  if (conBotellas.length === 0) return null;
+  return (
+    <span className="block text-[13px] font-normal text-text-muted tabular-nums @xl:hidden">
+      {conBotellas.map((c) => (
+        <span key={c.clave} className="block">
+          <span className="whitespace-nowrap">{c.rotulo}:</span> {c.n}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 const Raya = () => <span className="text-text-muted">—</span>;
@@ -56,21 +89,21 @@ export function EnPoderFicha({
         <p className="py-2 text-[16px] text-text-muted">No tiene botellas ahora</p>
       ) : (
         <ContenedorTabla aria-labelledby="ficha-tiene">
-          <table className={TABLA}>
+          <table className={TABLA_AJUSTADA}>
             <thead>
               <tr className={FILA_ENCABEZADO}>
-                <th scope="col" className={TH_PRIMERA}>
+                <th scope="col" className={`${TH_PRIMERA} ${PRIMERA_ANGOSTA}`}>
                   Tamaño
                 </th>
-                <th scope="col" className={TH_NUMERO}>
+                <th scope="col" className={`${TH_NUMERO} ${JUNTA}`}>
                   Tiene
                 </th>
                 {tabla.columnas.map((c) => (
-                  <th key={c.clave} scope="col" className={TH_NUMERO}>
+                  <th key={c.clave} scope="col" className={`${TH_NUMERO} ${JUNTA} ${SOLO_ANCHO}`}>
                     {rotuloColumna(c, anioActual)}
                   </th>
                 ))}
-                <th scope="col" className={TH_NUMERO}>
+                <th scope="col" className={`${TH_NUMERO} ${JUNTA}`}>
                   Vale a costo
                 </th>
               </tr>
@@ -78,31 +111,33 @@ export function EnPoderFicha({
             <tbody>
               {tabla.filas.map((f) => (
                 <tr key={f.productoId}>
-                  <th scope="row" className={CELDA_PRIMERA}>
+                  <th scope="row" className={`${CELDA_PRIMERA} ${PRIMERA_ANGOSTA}`}>
                     {f.etiqueta}
+                    <PorPedido columnas={tabla.columnas} cantidades={f.porColumna} anioActual={anioActual} />
                   </th>
-                  <td className={`${CELDA_NUMERO} font-bold`}>{f.tiene ?? <Raya />}</td>
+                  <td className={`${CELDA_NUMERO} ${JUNTA} font-bold`}>{f.tiene ?? <Raya />}</td>
                   {f.porColumna.map((n, i) => (
-                    <td key={tabla.columnas[i].clave} className={CELDA_NUMERO}>
+                    <td key={tabla.columnas[i].clave} className={`${CELDA_NUMERO} ${JUNTA} ${SOLO_ANCHO}`}>
                       {n === 0 ? <Raya /> : n}
                     </td>
                   ))}
-                  <td className={`${CELDA_NUMERO} whitespace-nowrap`}>{plata(f.valeCentavos)}</td>
+                  <td className={`${CELDA_NUMERO} ${JUNTA} whitespace-nowrap`}>{plata(f.valeCentavos)}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr className={FILA_TOTAL}>
-                <th scope="row" className={TH_TOTAL}>
+                <th scope="row" className={`${TH_TOTAL} ${PRIMERA_ANGOSTA}`}>
                   Total
+                  <PorPedido columnas={tabla.columnas} cantidades={tabla.totalPorColumna} anioActual={anioActual} />
                 </th>
-                <td className={CELDA_TOTAL}>{tabla.totalTiene ?? "—"}</td>
+                <td className={`${CELDA_TOTAL} ${JUNTA}`}>{tabla.totalTiene ?? "—"}</td>
                 {tabla.totalPorColumna.map((n, i) => (
-                  <td key={tabla.columnas[i].clave} className={CELDA_TOTAL}>
+                  <td key={tabla.columnas[i].clave} className={`${CELDA_TOTAL} ${JUNTA} ${SOLO_ANCHO}`}>
                     {n}
                   </td>
                 ))}
-                <td className={`${CELDA_TOTAL} whitespace-nowrap`}>{plata(tabla.totalValeCentavos)}</td>
+                <td className={`${CELDA_TOTAL} ${JUNTA} whitespace-nowrap`}>{plata(tabla.totalValeCentavos)}</td>
               </tr>
             </tfoot>
           </table>
