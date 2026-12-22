@@ -31,6 +31,19 @@ export const UNIDAD_INSUMO_LABELS: Record<UnidadInsumo, string> = {
 };
 
 /**
+ * ¿Se lista y se ofrece este insumo? Los envases los pone el proveedor: solo
+ * se muestran si tienen stock distinto de 0 o algún movimiento, para no
+ * esconder datos. Un stock desconocido (`null`) también se muestra.
+ */
+export function esInsumoVisible(insumo: {
+  tipo: string | null;
+  stock: number | null;
+  tieneMovimientos: boolean;
+}): boolean {
+  return insumo.tipo !== "envase" || insumo.stock !== 0 || insumo.tieneMovimientos;
+}
+
+/**
  * Agrupa las filas de `v_stock_insumos` según `ORDEN_TIPO_INSUMO`,
  * alfabético por nombre dentro de cada grupo — un tipo sin ningún
  * insumo activo no aparece (se filtra, no se muestra un grupo vacío).

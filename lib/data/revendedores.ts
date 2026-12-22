@@ -40,29 +40,69 @@ export type EntregaRevendedorRow = Tables<"entregas_revendedor">;
 export type RendicionRow = Tables<"rendiciones">;
 export type EncargadoOpcion = { id: string; nombre: string };
 
-/** Un vendedor (cualquier rol) por id — usado por `/revendedores/[id]`,
- * `/revendedores/[id]/carga` y `/revendedores/[id]/devolucion`. `null` si
- * no existe o si la consulta falla (las tres pantallas ya trataban ambos
- * casos como "no encontrado"). */
-export async function obtenerVendedorPorId(supabase: Supa, id: string): Promise<VendedorRow | null> {
+/** Un vendedor (cualquier rol) por id. `data: null` sin `error` = no existe. */
+export async function leerVendedorPorId(
+  supabase: Supa,
+  id: string,
+): Promise<{ data: VendedorRow | null; error: string | null }> {
   const { data, error } = await supabase.from("vendedores").select("*").eq("id", id).maybeSingle();
-  if (error) console.error("obtenerVendedorPorId", error);
-  return data ?? null;
+  if (error) {
+    console.error("leerVendedorPorId", error);
+    return { data: null, error: "No se pudo cargar la persona." };
+  }
+  return { data: data ?? null, error: null };
+}
+
+/** Igual que {@link leerVendedorPorId}, sin distinguir: `null` si no existe o
+ * si la consulta falla — usado por `/revendedores/[id]/carga`,
+ * `/revendedores/[id]/devolucion` y otras, que tratan ambos casos como "no
+ * encontrado". */
+export async function obtenerVendedorPorId(supabase: Supa, id: string): Promise<VendedorRow | null> {
+  return (await leerVendedorPorId(supabase, id)).data;
 }
 
 /** Deuda vigente de un vendedor con Ananja (`v_deuda_vendedor.saldo_centavos`,
- * supabase/migrations/0037_plata_en_manos.sql) — mismo patrón que usan
- * `/revendedores/[id]`, `/revendedores/[id]/carga`, `/mi`, `/mi/ganancia` y
- * `/mi/pagar`. `null` tanto si no hay fila (sin deuda) como si la consulta
- * falla — los cinco callers ya lo trataban igual (`?? 0`). */
-export async function obtenerDeudaVendedor(supabase: Supa, vendedorId: string): Promise<number | null> {
+ * supabase/migrations/0037_plata_en_manos.sql). `data: null` sin `error` = no
+ * hay fila. */
+export async function leerDeudaVendedor(
+  supabase: Supa,
+  vendedorId: string,
+): Promise<{ data: number | null; error: string | null }> {
   const { data, error } = await supabase
     .from("v_deuda_vendedor")
     .select("saldo_centavos")
     .eq("vendedor_id", vendedorId)
     .maybeSingle();
-  if (error) console.error("obtenerDeudaVendedor", error);
-  return data?.saldo_centavos ?? null;
+  if (error) {
+    console.error("leerDeudaVendedor", error);
+    return { data: null, error: "No se pudo cargar la deuda." };
+  }
+  return { data: data?.saldo_centavos ?? null, error: null };
+}
+
+/** Igual que {@link leerDeudaVendedor}, sin distinguir: `null` tanto si no hay
+ * fila como si la consulta falla (los callers lo tratan con `?? 0`). */
+export async function obtenerDeudaVendedor(supabase: Supa, vendedorId: string): Promise<number | null> {
+  return (await leerDeudaVendedor(supabase, vendedorId)).data;
+}
+
+export type PersonaDeLista = Pick<VendedorRow, "id" | "nombre" | "activo" | "rol">;
+
+/** Nombre, `activo` y `rol` de personas puntuales — para las filas de
+ * `/revendedores` que entran por tener botellas y no por su rol. Lista vacía
+ * sin consultar si `ids` viene vacío. */
+export async function listarPersonasPorIds(
+  supabase: Supa,
+  ids: string[],
+): Promise<{ data: PersonaDeLista[]; error: string | null }> {
+  const unicos = [...new Set(ids)];
+  if (unicos.length === 0) return { data: [], error: null };
+  const { data, error } = await supabase.from("vendedores").select("id, nombre, activo, rol").in("id", unicos);
+  if (error) {
+    console.error("listarPersonasPorIds", error);
+    return { data: [], error: "No se pudo cargar las personas." };
+  }
+  return { data: data ?? [], error: null };
 }
 
 /** Admins y coordinadores activos, para elegir "Coordinador" de una

@@ -7,7 +7,7 @@ import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
 import { LinkBoton } from "@/components/ui/link-boton";
 import { listarEnManosConNombres } from "@/lib/data/botellas-por-pedido";
 import { obtenerDeposito } from "@/lib/data/stock";
-import { alcancePorPresentacion, repartoPorTamano, totalBotellas } from "@/lib/dominio/botellas";
+import { alcancePorPresentacion, litrosDeAceite, repartoPorTamano, totalBotellas } from "@/lib/dominio/botellas";
 import { armarTablaPorPedido } from "@/lib/dominio/botellas-por-pedido";
 import { leerFormasProveedor } from "@/lib/proveedor-servidor";
 import { createClient } from "@/lib/supabase/server";
@@ -66,12 +66,9 @@ export default async function StockPage() {
     .reduce((acc, s) => acc + (s.stock ?? 0), 0);
 
   // Tanque de aceite (v_tanque_aceite): litros restantes y su valor al costo
-  // promedio de las compras. Sin tanque, se suma el stock de materia prima.
-  const tanque = tanqueRows[0] ?? null;
-  const aceiteLitros =
-    tanque?.litros_restantes ??
-    stockInsumos.filter((s) => s.tipo === "materia_prima").reduce((acc, s) => acc + (s.stock ?? 0), 0);
-  const aceiteValorCentavos = tanque?.valor_restante_centavos ?? null;
+  // promedio de las compras.
+  const aceiteLitros = litrosDeAceite(tanqueRows, stockInsumos);
+  const aceiteValorCentavos = tanqueRows[0]?.valor_restante_centavos ?? null;
 
   const resumen =
     enManos === null
@@ -90,9 +87,6 @@ export default async function StockPage() {
             </LinkBoton>
             <LinkBoton prefetch={false} href="/stock/nuevo?tipo=egreso" className={`${BOTON_SECUNDARIO} flex px-4`}>
               − Sacar botellas
-            </LinkBoton>
-            <LinkBoton prefetch={false} href="/stock/movimientos" className={`${BOTON_SECUNDARIO} flex px-4`}>
-              Movimientos
             </LinkBoton>
           </div>
         }

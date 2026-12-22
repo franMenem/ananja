@@ -68,6 +68,21 @@ export function repartoPorTamano(deposito: FilaDeposito[], enManos: FilaEnManos[
     }));
 }
 
+/**
+ * Litros de aceite que quedan en el proveedor: los del tanque
+ * (`v_tanque_aceite`, primera fila); sin tanque, la suma del stock de los
+ * insumos de materia prima. La usan `/stock` e Inicio.
+ */
+export function litrosDeAceite(
+  tanqueRows: readonly { litros_restantes: number | null }[],
+  stockInsumos: readonly { tipo: string | null; stock: number | null }[],
+): number {
+  return (
+    tanqueRows[0]?.litros_restantes ??
+    stockInsumos.filter((s) => s.tipo === "materia_prima").reduce((acc, s) => acc + (s.stock ?? 0), 0)
+  );
+}
+
 export type AlcancePresentacion = { presentacionMl: number; unidades: number };
 
 /**

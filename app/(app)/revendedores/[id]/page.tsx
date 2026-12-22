@@ -196,7 +196,7 @@ export default async function RevendedorDetallePage({
       { data: entregaItems },
       { data: ventas },
       { data: rendiciones },
-      resumen,
+      { data: resumen },
       deuda,
       { data: pagos },
       { data: coordinadores },

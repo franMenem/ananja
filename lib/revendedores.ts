@@ -83,17 +83,26 @@ export async function listarPagosRevendedor(
   return { data: data ?? [], error: null };
 }
 
-/** Encargado (admin activo) del vendedor logueado, o `null` — vía RPC
- * porque la RLS de `vendedores` no le deja leer esa fila a una revendedora. */
+/** Encargado (admin activo) del vendedor logueado — vía RPC porque la RLS de
+ * `vendedores` no le deja leer esa fila a una revendedora. `data: null` sin
+ * `error` = no tiene encargado. */
+export async function leerMiEncargado(
+  supabase: SupabaseClient<Database>,
+): Promise<{ data: { id: string; nombre: string } | null; error: string | null }> {
+  const { data, error } = await supabase.rpc("mi_encargado_revendedor");
+  if (error) {
+    console.error("leerMiEncargado", error);
+    return { data: null, error: "No se pudo cargar tu encargado." };
+  }
+  return { data: data?.[0] ?? null, error: null };
+}
+
+/** Igual que {@link leerMiEncargado}, sin distinguir: `null` si no tiene o si
+ * la consulta falla. */
 export async function obtenerMiEncargado(
   supabase: SupabaseClient<Database>,
 ): Promise<{ id: string; nombre: string } | null> {
-  const { data, error } = await supabase.rpc("mi_encargado_revendedor");
-  if (error) {
-    console.error("obtenerMiEncargado", error);
-    return null;
-  }
-  return data?.[0] ?? null;
+  return (await leerMiEncargado(supabase)).data;
 }
 
 export type InformarPagoArgs = {
@@ -238,14 +247,13 @@ export async function listarPreciosRevendedor(
   return { data: data ?? [], error: null };
 }
 
-/** Fila de resumen del revendedor logueado (`v_resumen_revendedor`) —
- * `null` si el usuario no tiene ventas/rol asignado todavía. Usado por
- * `/mi/ganancia`. Filtro explícito por `vendedorId`, mismo motivo que
- * `listarStockRevendedor`. */
+/** Fila de resumen de un revendedor (`v_resumen_revendedor`) — usada por la
+ * ficha `/revendedores/[id]`. `data: null` sin `error` = no hay fila. Filtro
+ * explícito por `vendedorId`, mismo motivo que `listarStockRevendedor`. */
 export async function obtenerResumenRevendedor(
   supabase: SupabaseClient<Database>,
   vendedorId: string,
-): Promise<ResumenRevendedor | null> {
+): Promise<{ data: ResumenRevendedor | null; error: string | null }> {
   const { data, error } = await supabase
     .from("v_resumen_revendedor")
     .select("*")
@@ -254,10 +262,10 @@ export async function obtenerResumenRevendedor(
 
   if (error) {
     console.error("obtenerResumenRevendedor", error);
-    return null;
+    return { data: null, error: "No se pudo cargar el resumen." };
   }
 
-  return data ?? null;
+  return { data: data ?? null, error: null };
 }
 
 /** Ventas del revendedor logueado, más recientes primero — usado por

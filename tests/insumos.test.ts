@@ -14,6 +14,7 @@ import {
   alcanceDeInsumo,
   costoPorLitroDePedido,
   elegirUltimasComprasPorInsumo,
+  esInsumoVisible,
   historialConSaldo,
   nombreBaseEtiqueta,
   type MovimientoParaHistorial,
@@ -389,5 +390,21 @@ describe("costoPorLitroDePedido", () => {
   it("sin alguno de los datos: null", () => {
     expect(costoPorLitroDePedido({ precio_litro_aceite_usd_centavos: null, dolar_centavos: 140000 })).toBeNull();
     expect(costoPorLitroDePedido({ precio_litro_aceite_usd_centavos: 350, dolar_centavos: null })).toBeNull();
+  });
+});
+
+describe("esInsumoVisible", () => {
+  it("lo que no es envase se ve siempre", () => {
+    expect(esInsumoVisible({ tipo: "materia_prima", stock: 0, tieneMovimientos: false })).toBe(true);
+    expect(esInsumoVisible({ tipo: "etiqueta", stock: 0, tieneMovimientos: false })).toBe(true);
+  });
+  it("un envase sin stock ni movimientos se oculta", () => {
+    expect(esInsumoVisible({ tipo: "envase", stock: 0, tieneMovimientos: false })).toBe(false);
+  });
+  it("un envase con stock (también negativo), con movimientos o con stock desconocido se ve", () => {
+    expect(esInsumoVisible({ tipo: "envase", stock: 3, tieneMovimientos: false })).toBe(true);
+    expect(esInsumoVisible({ tipo: "envase", stock: -1, tieneMovimientos: false })).toBe(true);
+    expect(esInsumoVisible({ tipo: "envase", stock: 0, tieneMovimientos: true })).toBe(true);
+    expect(esInsumoVisible({ tipo: "envase", stock: null, tieneMovimientos: false })).toBe(true);
   });
 });

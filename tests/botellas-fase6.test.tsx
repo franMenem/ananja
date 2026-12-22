@@ -16,6 +16,7 @@ import { LoteLink } from "@/components/revendedores/ficha/lote-link";
 import { ParaProducir } from "@/components/stock/deposito/para-producir";
 import {
   alcancePorPresentacion,
+  litrosDeAceite,
   repartoPorTamano,
   totalBotellas,
 } from "@/lib/dominio/botellas";
@@ -38,6 +39,22 @@ describe("total de botellas", () => {
   });
   it("sin nada es 0", () => {
     expect(totalBotellas([], []).total).toBe(0);
+  });
+});
+
+describe("litros de aceite", () => {
+  const insumos = [
+    { tipo: "materia_prima", stock: 12.5 },
+    { tipo: "materia_prima", stock: null },
+    { tipo: "etiqueta", stock: 900 },
+  ];
+  it("manda el tanque, también si está en 0", () => {
+    expect(litrosDeAceite([{ litros_restantes: 40 }], insumos)).toBe(40);
+    expect(litrosDeAceite([{ litros_restantes: 0 }], insumos)).toBe(0);
+  });
+  it("sin tanque o sin dato suma la materia prima", () => {
+    expect(litrosDeAceite([], insumos)).toBe(12.5);
+    expect(litrosDeAceite([{ litros_restantes: null }], insumos)).toBe(12.5);
   });
 });
 
