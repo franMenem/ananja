@@ -47,30 +47,36 @@ export function MedioPagoChips({
   return (
     <div className={className} role="group" aria-label="Medio de pago">
       {!ocultarRotulo && <span className={CLASE_ETIQUETA}>Medio de pago</span>}
-      <div
-        className={`grid gap-px overflow-hidden rounded-xl border border-[#d0cec8] bg-border ${ocultarRotulo ? "" : "mt-1.5"}`}
-        style={{
-          gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
-        }}
-      >
-        {options.map((option) => {
-          const selected = value === option.value;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => onChange(option.value)}
-              aria-pressed={selected}
-              className={`min-h-12 px-2 text-[16px] font-medium transition-colors ${
-                selected
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-surface-raised text-text"
-              }`}
-            >
-              {option.label}
-            </button>
-          );
-        })}
+      {/*
+        `@container`: el apilado depende del ancho de ESTE bloque (no de la
+        pantalla), porque a veces va anidado en una tarjeta dentro de un
+        renglón desplegable y el ancho útil es mucho menor que el de la
+        página. Bajo ~`UMBRAL_FILA` los botones se apilan; desde ahí van en
+        fila y cada uno crece desde lo que mide su texto (sin partir
+        "Mercado Pago"). Sin `overflow-hidden`: el redondeo va en los
+        botones de los extremos para que nada quede recortado.
+      */}
+      <div className={`@container ${ocultarRotulo ? "" : "mt-1.5"}`}>
+        <div className="flex flex-col gap-px rounded-xl border border-[#d0cec8] bg-border @[18rem]:flex-row">
+          {options.map((option) => {
+            const selected = value === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => onChange(option.value)}
+                aria-pressed={selected}
+                className={`min-h-12 flex-auto whitespace-nowrap px-2 text-[16px] font-medium transition-colors first:rounded-t-[11px] last:rounded-b-[11px] @[18rem]:first:rounded-l-[11px] @[18rem]:first:rounded-tr-none @[18rem]:last:rounded-r-[11px] @[18rem]:last:rounded-bl-none ${
+                  selected
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-surface-raised text-text"
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
