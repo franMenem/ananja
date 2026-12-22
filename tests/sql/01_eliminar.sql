@@ -132,6 +132,33 @@ select t.error(t.q_eliminar(id), 'DEPOSITO_SIN_BOTELLAS',
   jsonb_build_object('disponible', 3, 'producto', 'Botella 250 ml', 'producto_id', t.id('b250'), 'lote_id', t.id('L1'))) from d;
 rollback;
 
+-- ── Devolución de dos pedidos: el chequeo por pedido ─────────────────────
+-- El total del depósito alcanza de sobra; lo que falta es en L1.
+begin;
+select t.lote('L1', 10, 10, 0);
+select t.lote('L2', 9, 20, 0);
+select t.entrega('rev', jsonb_build_array(t.r('b250','L1',8), t.r('b250','L2',4)), 3);
+create temp table d as select t.devolucion('rev', jsonb_build_array(t.r('b250','L1',5), t.r('b250','L2',2))) as id;
+select t.entrega('rev2', jsonb_build_array(t.r('b250','L1',4)));
+select t.ok(t.stock('L1','b250') = 3 and t.stock('L2','b250') = 18, 'falta solo en L1');
+select t.error(t.q_eliminar(id), 'DEPOSITO_SIN_BOTELLAS',
+  jsonb_build_object('disponible', 3, 'producto', 'Botella 250 ml', 'producto_id', t.id('b250'), 'lote_id', t.id('L1'))) from d;
+rollback;
+
+-- ── Devolución de dos pedidos: el chequeo del total ──────────────────────
+-- Cada pedido tiene lo suyo, pero otro sobregirado deja el total en 4 y la
+-- devolución son 6.
+begin;
+select t.lote('L1', 10, 10, 0);
+select t.lote('L2', 9, 10, 0);
+select t.lote('L3', 8, 2, 0);
+select t.entrega('rev', jsonb_build_array(t.r('b250','L1',5), t.r('b250','L2',5)), 3);
+create temp table d as select t.devolucion('rev', jsonb_build_array(t.r('b250','L1',3), t.r('b250','L2',3))) as id;
+select t.entrega('rev2', jsonb_build_array(t.r('b250','L3',14)), 0, 'entrega', null, true);
+select t.ok(t.stock('L1','b250') = 8 and t.stock('L2','b250') = 8, 'por pedido alcanza');
+select t.error(t.q_eliminar(id), 'DEPOSITO_SIN_BOTELLAS') from d;
+rollback;
+
 -- ── Lo automático: se corrige desde la venta ─────────────────────────────
 begin;
 select t.lote('L1', 10, 20, 0);
