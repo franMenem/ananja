@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { AccionDeTarea } from "@/components/tareas/fila-tarea";
+import { TablaTareas } from "@/components/tareas/tabla-tareas";
 import { BOTON_ACCION_TAREA } from "@/components/ui/boton";
 import { LinkBoton } from "@/components/ui/link-boton";
 import { Pastilla } from "@/components/ui/pastilla";
@@ -265,48 +265,6 @@ function LineaAceite({ aceite }: { aceite: AceiteInicio | null }) {
   );
 }
 
-function TablaParaHacer({ datos }: { datos: InicioDatos }) {
-  return (
-    <ContenedorTabla>
-      <table className={`${TABLA_AJUSTADA} @max-md:text-[15px] @max-md:[&_td]:px-2! @max-md:[&_th]:px-3!`}>
-        <thead>
-          <tr className={FILA_ENCABEZADO}>
-            <th scope="col" className={TH_PRIMERA}>
-              Qué
-            </th>
-            <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHA}`}>
-              Tipo
-            </th>
-            <th scope="col" className={TH_TEXTO}>
-              Acción
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {datos.tareasTop.map((t) => (
-            <tr key={t.id}>
-              <th scope="row" className={`${CELDA_PRIMERA} max-w-none!`}>
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="min-w-0 leading-snug [overflow-wrap:anywhere]">{t.titulo}</span>
-                  {t.urgencia === "urgente" && <Pastilla variante="debe">Urgente</Pastilla>}
-                </span>
-                <span className="mt-1 block text-[14px] font-normal text-text-muted">{t.detalle}</span>
-              </th>
-              <td className={`${CELDA_TEXTO} ${SOLO_ANCHA} text-text-muted`}>{t.etiqueta}</td>
-              <td className={`${CELDA_TEXTO} w-[40%] @xl:w-56`}>
-                {/* Apiladas: dos botones lado a lado no entran en la columna. */}
-                <div className="flex flex-col items-stretch gap-2 py-1 [&_a]:w-full [&_a]:px-2 [&_button]:w-full [&_button]:px-2">
-                  <AccionDeTarea tarea={t} medioDeposito={datos.medioDeposito} />
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </ContenedorTabla>
-  );
-}
-
 /**
  * Inicio del admin: cuánto queda, qué está por acabarse, qué hay que hacer y
  * la plata en una línea. Cada cifra sale de la misma función que la pantalla
@@ -358,7 +316,7 @@ export function InicioVista({ datos, ganancia = null }: { datos: InicioDatos; ga
           <p className="text-[16px] text-text">No hay nada pendiente.</p>
         ) : (
           <>
-            <TablaParaHacer datos={datos} />
+            <TablaTareas tareas={datos.tareasTop} medioDeposito={datos.medioDeposito} />
             <Link
               prefetch={false}
               href="/tareas"

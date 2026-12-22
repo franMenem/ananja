@@ -2,14 +2,24 @@ import Link from "next/link";
 
 import { NotificacionesBanner } from "@/components/notificaciones-banner";
 import { InformarTareasPendientes } from "@/components/tareas-badge";
-import { ListaTareas } from "@/components/tareas/lista-tareas";
+import { TablaTareas } from "@/components/tareas/tabla-tareas";
+import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
+import {
+  CELDA_PRIMERA,
+  CELDA_TEXTO,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  TABLA_AJUSTADA,
+  TH_PRIMERA,
+  TH_TEXTO,
+} from "@/components/ui/tabla";
 import { Tarjeta } from "@/components/ui/tarjeta";
 import { hoyISO } from "@/lib/fechas";
 import { cargarTareas, completarComprobantes } from "@/lib/data/tareas";
 import { obtenerDestinoEfectivo } from "@/lib/data/plata";
 import { DESTINO_EFECTIVO_DEFAULT } from "@/lib/dominio/transferencias";
-import { grupoDeFecha } from "@/lib/dominio/notificaciones";
-import { cargarAvisos } from "@/lib/notificaciones";
+import { cuandoAviso } from "@/lib/dominio/tareas-tabla";
+import { leerAvisos } from "@/lib/notificaciones";
 import { sesionActual } from "@/lib/sesion-actual";
 import { createClient } from "@/lib/supabase/server";
 import { contarTareasPendientes, type Tarea } from "@/lib/dominio/tareas";
@@ -18,12 +28,13 @@ import { contarTareasPendientes, type Tarea } from "@/lib/dominio/tareas";
 export const dynamic = "force-dynamic";
 
 /**
- * `/tareas` — una sola lista (sin grupos por sector, pedido del dueño),
- * ordenada por urgencia y después por antigüedad (`lib/tareas.ts`). Solo
- * aparecen las tareas que le tocan a quien mira. "Confirmar" pagos y "Pasar
- * a la cuenta" se resuelven en el lugar; el resto lleva a su pantalla.
+ * `/tareas` — una sola tabla (sin grupos por sector, pedido del dueño), la
+ * misma de Inicio (`TablaTareas`), ordenada por urgencia y después por
+ * antigüedad (`lib/dominio/tareas.ts`). Solo aparecen las tareas que le tocan
+ * a quien mira. "Confirmar" pagos y "Pasar a la cuenta" se resuelven en el
+ * lugar; el resto lleva a su pantalla.
  *
- * Debajo de la lista, el bloque "Avisos" (`stock_bajo`/`gasto_nuevo`,
+ * Aparte: la tabla "Avisos" (`stock_bajo`/`gasto_nuevo`,
  * `lib/notificaciones.ts`), el banner de permiso de push
  * (`NotificacionesBanner`) y el link discreto "Cambiar contraseña" —
  * pantalla `/notificaciones` retirada 2026-09-16, fundida acá (Avisos se
@@ -35,35 +46,23 @@ export default async function TareasPage() {
   const supabase = await createClient();
   const { vendedor: yo } = await sesionActual();
 
+  const hoy = hoyISO();
+
   const [resultado, destino, avisos] = await Promise.all([
-    cargarTareas(supabase, { miVendedorId: yo?.id ?? null, hoy: hoyISO() }).catch(
+    cargarTareas(supabase, { miVendedorId: yo?.id ?? null, hoy }).catch(
       (err: unknown) => {
         console.error("TareasPage", err);
         return null;
       },
     ),
     obtenerDestinoEfectivo(supabase),
-    cargarAvisos(supabase),
+    leerAvisos(supabase),
   ]);
   // Si falla, se muestra el error en vez de "Todo al día" sobre datos incompletos.
   const error = resultado ? null : "No se pudieron cargar las tareas.";
   const tareas: Tarea[] = resultado ? await completarComprobantes(supabase, resultado.tareas) : [];
 
   const urgentes = tareas.filter((t) => t.urgencia === "urgente").length;
-
-  // Agrupado "Hoy / Ayer / fecha" — misma función que usaba /notificaciones,
-  // preservando el orden (`cargarAvisos` ya devuelve más nuevo primero).
-  const ahora = new Date();
-  const gruposAvisos: { titulo: string; items: typeof avisos }[] = [];
-  for (const aviso of avisos) {
-    const titulo = grupoDeFecha(aviso.created_at, ahora);
-    const ultimo = gruposAvisos[gruposAvisos.length - 1];
-    if (ultimo?.titulo === titulo) {
-      ultimo.items.push(aviso);
-    } else {
-      gruposAvisos.push({ titulo, items: [aviso] });
-    }
-  }
 
   return (
     <div className="@container w-full">
@@ -72,35 +71,36 @@ export default async function TareasPage() {
       {/*
         Encabezado y contenido comparten el mismo contenedor (`max-w` +
         `mx-auto`) para que "N pendientes" quede alineado con el borde
-        derecho de la lista, no con el de la ventana (antes el encabezado
-        ocupaba el ancho completo de <main> mientras el resto topeaba a
-        960px). Desde `@3xl` (ancho real del contenido, no del viewport —
-        ahí entra el rail) se abre a dos columnas, mismo patrón que
-        `components/mi/ganancia-vista.tsx`: tareas como columna principal
-        (7fr) y Avisos + instalar app + cambiar contraseña como columna
-        lateral más angosta (5fr). Por debajo de `@3xl`, una sola columna
-        como antes.
+        derecho de la tabla, no con el de la ventana. Lo secundario (Avisos,
+        instalar app y cambiar contraseña) va debajo; recién desde `@6xl`
+        (ancho real del contenido, no del viewport — ahí entra el rail) va al
+        costado: con menos ancho la tabla perdería la columna "Tipo".
       */}
-      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5 pb-8 @3xl:grid @3xl:max-w-[1400px] @3xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] @3xl:items-start @3xl:gap-x-12 @6xl:gap-x-16">
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 @3xl:col-span-2">
-          <h1 className="font-display hidden text-[28px] leading-[1.1] text-text lg:block">Para hacer</h1>
-          {!error && tareas.length > 0 && (
-            <p className="text-[16px] text-text-muted">
-              {tareas.length} {tareas.length === 1 ? "pendiente" : "pendientes"}
-              {urgentes > 0 && (
-                <>
-                  {" · "}
-                  <span className="font-medium text-accent">
-                    {urgentes} {urgentes === 1 ? "urgente" : "urgentes"}
-                  </span>
-                </>
-              )}
-            </p>
-          )}
-        </div>
+      <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5 pb-8 @6xl:grid @6xl:max-w-[1400px] @6xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] @6xl:items-start @6xl:gap-x-16">
+        <EncabezadoPantalla
+          titulo="Para hacer"
+          pregunta="¿Qué te toca resolver?"
+          className="@6xl:col-span-2"
+          acciones={
+            !error &&
+            tareas.length > 0 && (
+              <p className="text-[16px] text-text-muted tabular-nums">
+                {tareas.length} {tareas.length === 1 ? "pendiente" : "pendientes"}
+                {urgentes > 0 && (
+                  <>
+                    {" · "}
+                    <span className="font-medium text-accent">
+                      {urgentes} {urgentes === 1 ? "urgente" : "urgentes"}
+                    </span>
+                  </>
+                )}
+              </p>
+            )
+          }
+        />
 
         {/* Columna principal: tareas */}
-        <div className="flex flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5">
           {error ? (
             <p role="alert" className="py-6 text-[16px] text-accent">
               {error}
@@ -123,32 +123,55 @@ export default async function TareasPage() {
               No hay nada pendiente.
             </Tarjeta>
           ) : (
-            <Tarjeta como="section" aria-label="Para hacer">
-              <ListaTareas tareas={tareas} medioDeposito={destino ?? DESTINO_EFECTIVO_DEFAULT} />
-            </Tarjeta>
+            <TablaTareas
+              tareas={tareas}
+              medioDeposito={destino ?? DESTINO_EFECTIVO_DEFAULT}
+              etiqueta="Para hacer"
+            />
           )}
         </div>
 
         {/* Columna lateral: avisos, instalar app y cambiar contraseña */}
-        <div className="mt-2 flex flex-col gap-5 @3xl:mt-0">
-          {gruposAvisos.length > 0 && (
-            <Tarjeta como="section" aria-labelledby="tareas-avisos" className="flex flex-col gap-3">
-              <h2 id="tareas-avisos" className="font-display text-[20px] leading-tight text-text">
-                Avisos
-              </h2>
-              {gruposAvisos.map((grupo) => (
-                <div key={grupo.titulo} className="flex flex-col gap-1.5">
-                  <span className="text-[14px] text-text-muted">
-                    {grupo.titulo}
-                  </span>
-                  {grupo.items.map((aviso) => (
-                    <p key={aviso.id} className="text-[16px] text-text">
-                      {aviso.frase}
-                    </p>
-                  ))}
-                </div>
-              ))}
-            </Tarjeta>
+        <div className="mt-2 flex min-w-0 flex-col gap-5 @6xl:mt-0">
+          {avisos.error ? (
+            <p role="alert" className="text-[16px] text-accent">
+              {avisos.error}
+            </p>
+          ) : (
+            avisos.data &&
+            avisos.data.length > 0 && (
+              <ContenedorTabla
+                aria-labelledby="tareas-avisos"
+                arriba={
+                  <h2 id="tareas-avisos" className="font-display text-[20px] leading-tight text-text">
+                    Avisos
+                  </h2>
+                }
+              >
+                <table className={TABLA_AJUSTADA}>
+                  <thead>
+                    <tr className={FILA_ENCABEZADO}>
+                      <th scope="col" className={TH_PRIMERA}>
+                        Cuándo
+                      </th>
+                      <th scope="col" className={TH_TEXTO}>
+                        Aviso
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {avisos.data.map((aviso) => (
+                      <tr key={aviso.id}>
+                        <th scope="row" className={`${CELDA_PRIMERA} w-px font-normal! whitespace-nowrap`}>
+                          {cuandoAviso(aviso.created_at, hoy)}
+                        </th>
+                        <td className={`${CELDA_TEXTO} text-text [overflow-wrap:anywhere]`}>{aviso.frase}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </ContenedorTabla>
+            )
           )}
 
           <NotificacionesBanner />

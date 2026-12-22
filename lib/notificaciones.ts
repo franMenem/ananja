@@ -12,11 +12,11 @@ type Supa = SupabaseClient<Database>;
 
 /**
  * Últimos 10 avisos de `gasto_nuevo`/`stock_bajo` con su frase ya armada,
- * más nuevo primero — para el bloque "Avisos" de `/tareas`. No lanza: un
- * fallo acá no debe tumbar la pantalla de Tareas, solo deja el bloque
- * vacío (se loguea para diagnóstico).
+ * más nuevo primero — para la tabla "Avisos" de `/tareas`. No lanza: un
+ * fallo acá no debe tumbar la pantalla. `data: null` + `error` si no se pudo
+ * leer (no es lo mismo que "no hay avisos").
  */
-export async function cargarAvisos(supabase: Supa): Promise<Aviso[]> {
+export async function leerAvisos(supabase: Supa): Promise<{ data: Aviso[] | null; error: string | null }> {
   const { data, error } = await supabase
     .from("notificaciones")
     .select("*")
@@ -25,8 +25,8 @@ export async function cargarAvisos(supabase: Supa): Promise<Aviso[]> {
     .limit(10);
 
   if (error || !data) {
-    console.error("cargarAvisos", error);
-    return [];
+    console.error("leerAvisos", error);
+    return { data: null, error: "No se pudieron cargar los avisos." };
   }
 
   // El `.in("tipo", ...)` de arriba ya filtra en la base — este guard solo
@@ -84,9 +84,12 @@ export async function cargarAvisos(supabase: Supa): Promise<Aviso[]> {
     ]),
   );
 
-  return filas.map((n) => ({
-    id: n.id,
-    created_at: n.created_at,
-    frase: fraseDeAviso(n, stockPorProducto, gastoPorId),
-  }));
+  return {
+    data: filas.map((n) => ({
+      id: n.id,
+      created_at: n.created_at,
+      frase: fraseDeAviso(n, stockPorProducto, gastoPorId),
+    })),
+    error: null,
+  };
 }

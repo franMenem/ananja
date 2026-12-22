@@ -17,7 +17,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { FilaTarea } from "@/components/tareas/fila-tarea";
+import { TablaTareas } from "@/components/tareas/tabla-tareas";
 import {
   EsqueletoGananciaInicio,
   InicioVista,
@@ -104,36 +104,30 @@ function seccion(html: string, id: string): string {
   return html.slice(desde, hasta === -1 ? undefined : hasta);
 }
 
-describe("FilaTarea", () => {
-  it("sin etiqueta de categoría ni borde de color; detalle con title", () => {
-    const html = renderToStaticMarkup(<FilaTarea tarea={tarea()} medioDeposito="banco" />);
+describe("TablaTareas", () => {
+  const render = (t: Tarea) => renderToStaticMarkup(<TablaTareas tareas={[t]} medioDeposito="banco" />);
+
+  it("columnas Qué, Tipo y Acción; el detalle entero, sin cortar", () => {
+    const html = render(tarea());
+    expect(texto(html)).toContain("Qué Tipo Acción");
     expect(html).toContain("Falta el precio de unas ventas");
-    expect(html).toContain('title="Ana vendió 3 botellas sin precio cargado"');
-    expect(html).not.toContain(">Revendedora<");
-    expect(html).not.toContain("border-l-");
+    expect(html).toContain("Ana vendió 3 botellas sin precio cargado");
+    expect(html).toContain(">Revendedora<");
+    expect(html).not.toContain("truncate");
     expect(html).not.toContain("Urgente");
+    expect(html).not.toContain("Total");
     expect(html).toContain(">Ver<");
   });
 
   it("urgente muestra la pastilla 'Urgente'", () => {
-    const html = renderToStaticMarkup(<FilaTarea tarea={tarea({ urgencia: "urgente" })} medioDeposito="banco" />);
+    const html = render(tarea({ urgencia: "urgente" }));
     expect(html).toContain("Urgente");
     expect(html).toContain("bg-accent-tint");
   });
 
   it("la acción rápida es un botón secundario de 44px", () => {
-    const html = renderToStaticMarkup(
-      <FilaTarea
-        tarea={tarea({
-          accion: {
-            tipo: "depositar",
-            tenedorId: "p1",
-            montoCentavos: 10000,
-            tenedorNombre: null,
-          },
-        })}
-        medioDeposito="banco"
-      />,
+    const html = render(
+      tarea({ accion: { tipo: "depositar", tenedorId: "p1", montoCentavos: 10000, tenedorNombre: null } }),
     );
     expect(html).toContain("Pasar a la cuenta");
     expect(html).toContain("min-h-11");
