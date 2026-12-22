@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 // Alta rápida de cliente en la venta: mientras se crea, la hoja no se cierra
 // de ninguna forma. Datos inventados.
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const rpc = vi.fn<() => Promise<{ data: unknown; error: unknown }>>();
+const listar = vi.fn<() => Promise<{ data: { id: string; nombre: string }[]; error: string | null }>>();
+const obtener = vi.fn<() => Promise<{ id: string; nombre: string } | null>>();
+const LISTA = { data: [{ id: "c1", nombre: "Persona Inventada" }], error: null };
 
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
 vi.mock("@/lib/data/clientes", () => ({
-  listarClientesActivosCompletos: async () => ({ data: [{ id: "c1", nombre: "Persona Inventada" }], error: null }),
-  obtenerCliente: async () => null,
+  listarClientesActivosCompletos: () => listar(),
+  obtenerCliente: () => obtener(),
 }));
 
 import { SeccionCliente } from "@/components/comprobante-form/seccion-cliente";
@@ -19,10 +22,15 @@ import { SeccionCliente } from "@/components/comprobante-form/seccion-cliente";
 
 let root: Root | null = null;
 let el: HTMLDivElement | null = null;
+beforeEach(() => {
+  listar.mockReset().mockResolvedValue(LISTA);
+  obtener.mockReset().mockResolvedValue(null);
+});
 afterEach(() => {
   act(() => root?.unmount());
   el?.remove();
   rpc.mockReset();
+  vi.useRealTimers();
 });
 
 const boton = (texto: string) =>
@@ -39,14 +47,30 @@ const tecla = (destino: Element, key: string) => {
   return evento;
 };
 
-async function empezarAlta(onClienteChange: (id: string | null) => void) {
+/** Como la venta: guarda el cliente que se elige. */
+function Venta({ inicial, avisar }: { inicial: string | null; avisar: (id: string | null) => void }) {
+  const [id, setId] = useState(inicial);
+  const cambiar = (nuevo: string | null) => {
+    setId(nuevo);
+    avisar(nuevo);
+  };
+  return <SeccionCliente clienteId={id} onClienteChange={cambiar} esVentaACredito={false} />;
+}
+
+async function montar(clienteId: string | null, onClienteChange: (id: string | null) => void = () => {}) {
   el = document.createElement("div");
   document.body.appendChild(el);
   root = createRoot(el);
-  await act(async () =>
-    root!.render(<SeccionCliente clienteId={null} onClienteChange={onClienteChange} esVentaACredito={false} />),
-  );
-  await act(async () => el!.querySelector("button")!.click());
+  await act(async () => root!.render(<Venta inicial={clienteId} avisar={onClienteChange} />));
+}
+const disparador = () => el!.querySelector("button")!;
+const abrir = () => act(async () => disparador().click());
+const buscador = () => document.querySelector<HTMLInputElement>('input[placeholder="Buscar cliente…"]')!;
+const enLaHoja = () => document.querySelector('[role="dialog"]')!.contains(document.activeElement);
+
+async function empezarAlta(onClienteChange: (id: string | null) => void) {
+  await montar(null, onClienteChange);
+  await abrir();
   await clic("Nuevo cliente");
   const nombre = document.querySelector<HTMLInputElement>('input[placeholder="Nombre o empresa"]')!;
   await act(async () => {
@@ -86,18 +110,90 @@ describe("alta rápida de cliente en vuelo", () => {
     expect(hojaAbierta()).toBe(false);
   });
 
-  it.each([
-    ["error", () => Promise.resolve({ data: null, error: { message: "x" } })],
-    ["excepción", () => Promise.reject(new Error("sin red"))],
-  ])("si falla por %s se libera todo", async (_, respuesta) => {
-    rpc.mockImplementation(respuesta);
+  it("con un error de la base se libera todo y el foco queda en la hoja", async () => {
+    let terminar!: (r: { data: unknown; error: unknown }) => void;
+    rpc.mockImplementation(() => new Promise((ok) => (terminar = ok)));
     await empezarAlta(() => {});
+    (document.activeElement as HTMLElement).blur(); // el navegador lo saca del botón bloqueado
+    await act(async () => terminar({ data: null, error: { message: "x", code: "XX000" } }));
 
     expect(document.body.textContent).toContain("No se pudo crear el cliente");
+    expect(enLaHoja()).toBe(true);
     for (const texto of ["Cerrar", "Sin cliente", "Cancelar", "Crear y usar"]) {
       expect(boton(texto).disabled, texto).toBe(false);
     }
     tecla(document.body, "Escape");
     expect(hojaAbierta()).toBe(false);
+  });
+
+  it.each([
+    ["corte sin código", () => Promise.resolve({ data: null, error: { message: "x", code: "" } })],
+    ["excepción", () => Promise.reject(new Error("sin red"))],
+  ])("%s: no sabemos si se creó y se vuelve a leer la lista", async (_, respuesta) => {
+    rpc.mockImplementation(respuesta);
+    await empezarAlta(() => {});
+
+    expect(document.body.textContent).toContain("No sabemos si se creó. Fijate en la lista antes de repetir.");
+    expect(listar).toHaveBeenCalledTimes(2);
+    expect(boton("Cerrar").disabled).toBe(false);
+  });
+
+  it("colgada: a los 20 s se libera; si llega después se suma sin elegirse", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let terminar!: (r: { data: unknown; error: unknown }) => void;
+    rpc.mockImplementation(() => new Promise((ok) => (terminar = ok)));
+    const onChange = vi.fn();
+    await empezarAlta(onChange);
+
+    await act(async () => vi.advanceTimersByTime(19_999));
+    expect(boton("Cerrar").disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(boton("Cerrar").disabled).toBe(false);
+    expect(document.body.textContent).toContain("No sabemos si se creó");
+    expect(listar).toHaveBeenCalledTimes(2);
+
+    await act(async () => terminar({ data: { id: "c2", nombre: "Alta Tardía" }, error: null }));
+    expect(boton("Alta Tardía")).toBeDefined();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("hoja de cliente", () => {
+  it("Enter en el buscador no guarda la venta", async () => {
+    await montar(null);
+    await abrir();
+    expect(tecla(buscador(), "Enter").defaultPrevented).toBe(true);
+  });
+
+  it("'Probar de nuevo' deja el foco en la hoja", async () => {
+    listar.mockResolvedValueOnce({ data: [], error: "No se pudo cargar." });
+    await montar(null);
+    await abrir();
+    boton("Probar de nuevo").focus();
+    await clic("Probar de nuevo");
+    expect(enLaHoja()).toBe(true);
+  });
+});
+
+describe("cliente que ya tenía la venta", () => {
+  it.each(["Sin cliente", "Persona Inventada"])("la lectura tardía no pisa «%s»", async (elegido) => {
+    let terminar!: (c: { id: string; nombre: string }) => void;
+    obtener.mockImplementation(() => new Promise((ok) => (terminar = ok)));
+    await montar("c9");
+    expect(disparador().textContent).not.toContain("Sin cliente");
+    await abrir();
+    await clic(elegido);
+    await act(async () => terminar({ id: "c9", nombre: "Original" }));
+    expect(disparador().textContent).toContain(elegido);
+  });
+
+  it("si no se puede leer lo dice y no cambia la venta", async () => {
+    obtener.mockRejectedValue(new Error("sin red"));
+    const onChange = vi.fn();
+    await montar("c9", onChange);
+    expect(disparador().textContent).toContain("No se pudo cargar el cliente");
+    expect(disparador().textContent).not.toContain("Sin cliente");
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
