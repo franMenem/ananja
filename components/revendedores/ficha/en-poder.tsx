@@ -26,7 +26,8 @@ function rotuloColumna(c: ColumnaEnMano, anioActual: string): string {
 const Raya = () => <span className="text-text-muted">—</span>;
 const plata = (n: number | null) => (n === null ? "—" : formatCentavos(n));
 
-/** "Lo que tiene en la mano": tamaño × pedido, con "Tiene" y lo que vale a costo de Ananja. */
+/** "Lo que tiene en la mano": tamaño × pedido, con "Tiene" y lo que vale a
+ * costo de Ananja. "Tiene" va pegado a Tamaño para que se vea sin deslizar. */
 export function EnPoderFicha({
   tabla,
   anioActual,
@@ -61,14 +62,14 @@ export function EnPoderFicha({
                 <th scope="col" className={TH_PRIMERA}>
                   Tamaño
                 </th>
+                <th scope="col" className={TH_NUMERO}>
+                  Tiene
+                </th>
                 {tabla.columnas.map((c) => (
                   <th key={c.clave} scope="col" className={TH_NUMERO}>
                     {rotuloColumna(c, anioActual)}
                   </th>
                 ))}
-                <th scope="col" className={TH_NUMERO}>
-                  Tiene
-                </th>
                 <th scope="col" className={TH_NUMERO}>
                   Vale a costo
                 </th>
@@ -80,12 +81,12 @@ export function EnPoderFicha({
                   <th scope="row" className={CELDA_PRIMERA}>
                     {f.etiqueta}
                   </th>
+                  <td className={`${CELDA_NUMERO} font-bold`}>{f.tiene ?? <Raya />}</td>
                   {f.porColumna.map((n, i) => (
                     <td key={tabla.columnas[i].clave} className={CELDA_NUMERO}>
                       {n === 0 ? <Raya /> : n}
                     </td>
                   ))}
-                  <td className={`${CELDA_NUMERO} font-bold`}>{f.tiene ?? <Raya />}</td>
                   <td className={`${CELDA_NUMERO} whitespace-nowrap`}>{plata(f.valeCentavos)}</td>
                 </tr>
               ))}
@@ -95,12 +96,12 @@ export function EnPoderFicha({
                 <th scope="row" className={TH_TOTAL}>
                   Total
                 </th>
+                <td className={CELDA_TOTAL}>{tabla.totalTiene ?? "—"}</td>
                 {tabla.totalPorColumna.map((n, i) => (
                   <td key={tabla.columnas[i].clave} className={CELDA_TOTAL}>
                     {n}
                   </td>
                 ))}
-                <td className={CELDA_TOTAL}>{tabla.totalTiene ?? "—"}</td>
                 <td className={`${CELDA_TOTAL} whitespace-nowrap`}>{plata(tabla.totalValeCentavos)}</td>
               </tr>
             </tfoot>

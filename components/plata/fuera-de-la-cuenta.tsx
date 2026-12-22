@@ -152,7 +152,6 @@ export function FueraDeLaCuenta({
       </h2>
 
       <ContenedorTabla
-        className="isolate"
         aria-labelledby="plata-en-manos"
         arriba={
           <Encabezado
@@ -234,7 +233,6 @@ export function FueraDeLaCuenta({
       </ContenedorTabla>
 
       <ContenedorTabla
-        className="isolate"
         aria-labelledby="plata-te-deben"
         arriba={
           <Encabezado
@@ -296,7 +294,6 @@ export function FueraDeLaCuenta({
       </ContenedorTabla>
 
       <ContenedorTabla
-        className="isolate"
         aria-labelledby="plata-ananja-debe"
         arriba={
           <Encabezado

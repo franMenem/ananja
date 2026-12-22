@@ -39,7 +39,7 @@ export function TablaInsumos({ filas }: { filas: FilaTablaInsumo[] }) {
       <p className="text-[14px] text-text-muted xl:hidden">Deslizá la tabla hacia los costados. El insumo queda fijo.</p>
       {/* `@container` evita que `min-w-max` ensanche la página: el scroll queda dentro de la tarjeta. */}
       <div className="@container">
-        <div className="-mx-4 overflow-x-auto lg:-mx-5">
+        <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">
           <table className="w-full min-w-[820px] border-separate border-spacing-0 text-[16px]">
             <thead>
               <tr className="text-[14px] text-text-muted">

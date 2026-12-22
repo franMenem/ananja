@@ -142,6 +142,7 @@ export function DetalleFeria({
             Participantes ({totales.cerradas} de {totales.participantes} cerraron)
           </h2>
         )}
+        {/* "Vendido $" va pegado al nombre: al final quedaba fuera de la vista en el celular. */}
         <ContenedorTabla
           abajo={
             suma.degustadas === 0 ? undefined : (
@@ -153,11 +154,11 @@ export function DetalleFeria({
             <thead>
               <tr className={FILA_ENCABEZADO}>
                 <th scope="col" className={TH_PRIMERA}>Participante</th>
+                <th scope="col" className={TH_NUMERO}>Vendido $</th>
                 <th scope="col" className={TH_NUMERO}>Llevó</th>
                 <th scope="col" className={TH_NUMERO}>Vendió</th>
                 <th scope="col" className={TH_NUMERO}>Devolvió</th>
                 <th scope="col" className={TH_NUMERO}>Falta</th>
-                <th scope="col" className={TH_NUMERO}>Vendido $</th>
               </tr>
             </thead>
             <tbody>
@@ -178,13 +179,13 @@ export function DetalleFeria({
             <tfoot>
               <tr className={FILA_TOTAL}>
                 <th scope="row" className={TH_TOTAL}>Total</th>
+                <td className={`${CELDA_TOTAL} whitespace-nowrap`}>
+                  {suma.totalVendidoCentavos === null ? "—" : formatCentavos(suma.totalVendidoCentavos)}
+                </td>
                 <td className={CELDA_TOTAL}>{suma.entregadas ?? "—"}</td>
                 <td className={CELDA_TOTAL}>{suma.vendidas ?? "—"}</td>
                 <td className={CELDA_TOTAL}>{suma.devueltas ?? "—"}</td>
                 <td className={CELDA_TOTAL}>{suma.faltan ?? "—"}</td>
-                <td className={`${CELDA_TOTAL} whitespace-nowrap`}>
-                  {suma.totalVendidoCentavos === null ? "—" : formatCentavos(suma.totalVendidoCentavos)}
-                </td>
               </tr>
             </tfoot>
           </table>

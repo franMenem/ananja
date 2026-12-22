@@ -39,7 +39,6 @@ export function DesgloseLotes({ desglose }: { desglose: DesglosePorLote | null }
     return (
       <ContenedorTabla
         aria-labelledby="desglose-lotes"
-      className="isolate"
         arriba={encabezado}
         abajo={
           <p role="alert" className="text-[14px] text-accent">
@@ -58,7 +57,6 @@ export function DesgloseLotes({ desglose }: { desglose: DesglosePorLote | null }
   return (
     <ContenedorTabla
       aria-labelledby="desglose-lotes"
-      className="isolate"
       arriba={encabezado}
       abajo={
         <p className="text-[14px] leading-relaxed text-text-muted">

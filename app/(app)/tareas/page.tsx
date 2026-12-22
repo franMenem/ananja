@@ -61,13 +61,16 @@ export default async function TareasPage() {
   // Si falla, se muestra el error en vez de "Todo al día" sobre datos incompletos.
   const error = resultado ? null : "No se pudieron cargar las tareas.";
   const tareas: Tarea[] = resultado ? await completarComprobantes(supabase, resultado.tareas) : [];
+  // Lectura parcial: se muestra lo que hay, con aviso y sin contarlo como total.
+  const aviso = resultado?.fuentes.aviso ?? null;
+  const completas = resultado?.fuentes.completas ?? false;
 
   const urgentes = tareas.filter((t) => t.urgencia === "urgente").length;
 
   return (
     <div className="@container w-full">
       {/* El número ya está calculado: el badge no lo pide de nuevo. */}
-      {resultado && <InformarTareasPendientes cantidad={contarTareasPendientes(resultado.tareas)} />}
+      {resultado && completas && <InformarTareasPendientes cantidad={contarTareasPendientes(resultado.tareas)} />}
       {/*
         Encabezado y contenido comparten el mismo contenedor (`max-w` +
         `mx-auto`) para que "N pendientes" quede alineado con el borde
@@ -82,7 +85,7 @@ export default async function TareasPage() {
           pregunta="¿Qué te toca resolver?"
           className="@6xl:col-span-2"
           acciones={
-            !error &&
+            completas &&
             tareas.length > 0 && (
               <p className="text-[16px] text-text-muted tabular-nums">
                 {tareas.length} {tareas.length === 1 ? "pendiente" : "pendientes"}
@@ -101,11 +104,17 @@ export default async function TareasPage() {
 
         {/* Columna principal: tareas */}
         <div className="flex min-w-0 flex-col gap-5">
+          {aviso && (
+            <p role="alert" className="text-[16px] text-accent">
+              {aviso}
+            </p>
+          )}
           {error ? (
             <p role="alert" className="py-6 text-[16px] text-accent">
               {error}
             </p>
           ) : tareas.length === 0 ? (
+            completas && (
             <Tarjeta className="flex items-center gap-2.5 text-[16px] text-text">
               <svg
                 viewBox="0 0 24 24"
@@ -122,6 +131,7 @@ export default async function TareasPage() {
               </svg>
               No hay nada pendiente.
             </Tarjeta>
+            )
           ) : (
             <TablaTareas
               tareas={tareas}

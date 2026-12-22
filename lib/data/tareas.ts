@@ -12,6 +12,7 @@ import { fechaArgentinaDeTimestamp } from "@/lib/fechas";
 import { listarStockInsumos } from "@/lib/data/insumos";
 import { leerTodasLasPaginas } from "@/lib/paginado";
 import { getSignedUrls } from "@/lib/storage";
+import { avisoDeTareasSinLeer } from "@/lib/dominio/tareas-tabla";
 import {
   agruparPedidosPorPagar,
   calcularTareas,
@@ -54,6 +55,11 @@ export interface FuentesTareas {
   deudaCliente: Tables<"v_deuda_cliente">[];
   /** `v_stock_insumos` completo (con envases). */
   insumos: Tables<"v_stock_insumos">[];
+  /** Qué mostrar si alguna lectura secundaria falló; `null` = se leyó todo. */
+  aviso: string | null;
+  /** `false` = puede faltar alguna tarea: el número de tareas no se puede
+   * informar como total (ni en la pantalla ni en el globito). */
+  completas: boolean;
 }
 
 /**
@@ -68,8 +74,9 @@ export interface FuentesTareas {
  * cortarse a las 1000 filas.
  *
  * Si falla una fuente principal, lanza (la pantalla muestra el error en vez
- * de "Todo al día" sobre datos incompletos). Los pagos por confirmar y la
- * segunda tanda solo loguean: sin ellas la lista sigue siendo útil.
+ * de "Todo al día" sobre datos incompletos). Si fallan los pagos por
+ * confirmar, los depósitos avisados o la segunda tanda, la lista sigue con
+ * lo demás y sale con `aviso` (y `completas: false` si faltan tareas).
  */
 export async function cargarFuentesTareas(supabase: Supa, opciones: OpcionesTareas): Promise<FuentesTareas> {
   const { miVendedorId, hoy } = opciones;
@@ -208,8 +215,15 @@ export async function cargarFuentesTareas(supabase: Supa, opciones: OpcionesTare
       : Promise.resolve([]),
     tenedoresConIngresos.length > 0
       ? listarIngresosEnMano(supabase, tenedoresConIngresos)
-      : Promise.resolve(null),
+      : Promise.resolve([]),
   ]);
+
+  const faltan = {
+    pagos: pagosPorConfirmar === null,
+    depositos: depositosInformados === null,
+    deudas: ventasDeudoras === null,
+    antiguedad: ingresosEnMano === null,
+  };
 
   const lotesConGastosViejos = new Set(
     (gastosViejosRes.data ?? []).map((g) => g.lote_id).filter((id): id is string => id !== null),
@@ -218,8 +232,8 @@ export async function cargarFuentesTareas(supabase: Supa, opciones: OpcionesTare
   const input: CalcularTareasInput = {
     hoy,
     miVendedorId,
-    pagosPorConfirmar,
-    depositosInformados,
+    pagosPorConfirmar: pagosPorConfirmar ?? [],
+    depositosInformados: depositosInformados ?? [],
     plataEnManos: filasPlata.map((p) => ({
       tenedor_id: p.tenedor_id,
       nombre: p.nombre ?? "Alguien",
@@ -264,7 +278,7 @@ export async function cargarFuentesTareas(supabase: Supa, opciones: OpcionesTare
       nombre: d.nombre ?? "Una revendedora",
       saldo_centavos: d.saldo_centavos ?? 0,
       venta_impaga_desde: fechaVentaImpagaMasVieja(
-        ventasDeudoras.filter((v) => v.vendedorId === d.vendedor_id),
+        (ventasDeudoras ?? []).filter((v) => v.vendedorId === d.vendedor_id),
         d.entregado_centavos ?? 0,
       ),
     })),
@@ -306,6 +320,8 @@ export async function cargarFuentesTareas(supabase: Supa, opciones: OpcionesTare
     stock,
     deudaCliente: deudaClienteRes.data ?? [],
     insumos: insumosRes.data ?? [],
+    aviso: avisoDeTareasSinLeer(faltan),
+    completas: !faltan.pagos && !faltan.depositos && !faltan.deudas,
   };
 }
 
@@ -342,7 +358,7 @@ function armarLotesCostos(
 async function listarVentasParaDeuda(
   supabase: Supa,
   vendedorIds: string[],
-): Promise<{ vendedorId: string; fecha: string; montoCentavos: number }[]> {
+): Promise<{ vendedorId: string; fecha: string; montoCentavos: number }[] | null> {
   const { data, error } = await leerTodasLasPaginas((desde, hasta) =>
     supabase
       .from("ventas_revendedor")
@@ -353,7 +369,7 @@ async function listarVentasParaDeuda(
   );
   if (error) {
     console.error("listarVentasParaDeuda", error);
-    return [];
+    return null;
   }
   return data.map((v) => ({
     vendedorId: v.vendedor_id,
@@ -377,7 +393,8 @@ async function listarVentasParaDeuda(
  * rendiciones, que se crean al confirmar un pago (su `fecha` es la del pago,
  * que puede ser de días antes); para las demás fuentes también se usa el
  * registro, así una venta cargada tarde no hace parecer más vieja la plata.
- * `null` si alguna consulta falla (la tarea sale igual, sin antigüedad).
+ * `null` si alguna consulta falla (la tarea sale igual, sin antigüedad, y la
+ * lista lleva aviso).
  */
 async function listarIngresosEnMano(
   supabase: Supa,
@@ -454,9 +471,9 @@ async function listarIngresosEnMano(
 /**
  * Pagos de revendedoras pendientes de confirmar
  * (0040_revendedores_pagos_precios.sql). Un error acá no tira abajo el
- * resto de las tareas: se loguea y se sigue sin esta fuente.
+ * resto de las tareas: devuelve `null` y la lista sale con aviso.
  */
-async function listarPagosPorConfirmar(supabase: Supa): Promise<PagoPorConfirmarTarea[]> {
+async function listarPagosPorConfirmar(supabase: Supa): Promise<PagoPorConfirmarTarea[] | null> {
   const { data, error } = await supabase
     .from("pagos_revendedor")
     .select(
@@ -466,7 +483,7 @@ async function listarPagosPorConfirmar(supabase: Supa): Promise<PagoPorConfirmar
 
   if (error) {
     console.error("listarPagosPorConfirmar", error);
-    return [];
+    return null;
   }
 
   return (data ?? []).map((p) => ({
@@ -492,9 +509,10 @@ async function listarPagosPorConfirmar(supabase: Supa): Promise<PagoPorConfirmar
  * Depósitos que un coordinador avisó y todavía nadie resolvió
  * (0057_coordinador_plata_stock.sql). A diferencia de
  * `listarPagosPorConfirmar` no hay destinatario que resolver: le toca a
- * cualquier admin. Un error acá tampoco tira abajo el resto de las tareas.
+ * cualquier admin. Un error acá tampoco tira abajo el resto de las tareas
+ * (`null`, igual que los pagos).
  */
-async function listarDepositosInformadosPorConfirmar(supabase: Supa): Promise<DepositoInformadoTarea[]> {
+async function listarDepositosInformadosPorConfirmar(supabase: Supa): Promise<DepositoInformadoTarea[] | null> {
   const { data, error } = await supabase
     .from("depositos_informados")
     .select(
@@ -504,7 +522,7 @@ async function listarDepositosInformadosPorConfirmar(supabase: Supa): Promise<De
 
   if (error) {
     console.error("listarDepositosInformadosPorConfirmar", error);
-    return [];
+    return null;
   }
 
   return (data ?? []).map((d) => ({

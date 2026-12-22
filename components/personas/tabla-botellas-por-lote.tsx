@@ -70,7 +70,7 @@ export function TablaBotellasPorLote({ tabla }: { tabla: TablaPorLote | null }) 
               ))}
             </div>
 
-            <div className="-mx-4 overflow-x-auto lg:-mx-5">
+            <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">
               <table className="w-full min-w-max border-separate border-spacing-0 text-[16px]">
                 <thead>
                   <tr className="text-[14px] text-text-muted">

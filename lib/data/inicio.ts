@@ -59,11 +59,13 @@ export interface InicioDatos {
   tareasTop: Tarea[];
   /** Mismo número que el badge y que "N pendientes" de `/tareas`: el total
    * de tareas que le tocan a quien mira (`contarTareasPendientes`). */
-  totalTareasBadge: number;
+  totalTareasBadge: number | null;
   /** Cuántas tareas hay en total, contando las informativas (las que
    * muestra `/tareas`). */
   totalTareas: number;
   errorTareas: boolean;
+  /** Alguna lectura secundaria de Tareas falló (`FuentesTareas.aviso`). */
+  avisoTareas: string | null;
   medioDeposito: MedioPago;
   /** `v_cuenta_ananja.total_centavos` — la cifra de `/plata`. */
   cuentaTotalCentavos: number | null;
@@ -179,9 +181,10 @@ export async function cargarInicio(supabase: SupabaseClient<Database>): Promise<
           })
         : null,
     tareasTop,
-    totalTareasBadge: contarTareasPendientes(tareas),
+    totalTareasBadge: fuentes?.completas ? contarTareasPendientes(tareas) : null,
     totalTareas: tareas.length,
     errorTareas: fuentes === null,
+    avisoTareas: fuentes?.aviso ?? null,
     medioDeposito: destinoEfectivo ?? DESTINO_EFECTIVO_DEFAULT,
     cuentaTotalCentavos: cuentaRes.error ? null : (cuentaRes.data?.total_centavos ?? null),
     enManosCentavos: fuentes ? resumirPlataEnManos(fuentes.plataEnManos).totalCentavos : null,

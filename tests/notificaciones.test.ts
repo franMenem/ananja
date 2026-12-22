@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fraseDeAviso, grupoDeFecha } from "@/lib/dominio/notificaciones";
+import { fraseDeAviso } from "@/lib/dominio/notificaciones";
 
 describe("fraseDeAviso", () => {
   it("stock_bajo con info completa: nombre + cantidad + mínimo", () => {
@@ -130,21 +130,5 @@ describe("fraseDeAviso", () => {
     );
 
     expect(frase).toBe("Gasto nuevo");
-  });
-});
-
-describe("grupoDeFecha", () => {
-  const ahora = new Date("2026-09-16T15:00:00");
-
-  it("una fecha de hoy agrupa como \"Hoy\"", () => {
-    expect(grupoDeFecha("2026-09-16T08:00:00", ahora)).toBe("Hoy");
-  });
-
-  it("una fecha de ayer agrupa como \"Ayer\"", () => {
-    expect(grupoDeFecha("2026-09-15T23:00:00", ahora)).toBe("Ayer");
-  });
-
-  it("una fecha más vieja agrupa por fecha larga en español, con mayúscula inicial", () => {
-    expect(grupoDeFecha("2026-09-10T12:00:00", ahora)).toBe("10 de septiembre");
   });
 });

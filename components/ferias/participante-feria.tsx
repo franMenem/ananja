@@ -151,7 +151,7 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
   return (
     <>
       <tr>
-        <th scope="row" className={CELDA_PRIMERA}>
+        <th scope="row" className={`${CELDA_PRIMERA} @max-[20rem]:max-w-[8rem]`}>
           <span className="block">{p.vendedor_nombre}</span>
           <Pastilla variante={cerrada ? "ok" : "aviso"}>{cerrada ? "Cerró" : "Pendiente"}</Pastilla>
           <button
@@ -165,11 +165,11 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
             Detalle
           </button>
         </th>
+        <td className={`${CELDA_NUMERO} whitespace-nowrap`}>{plata(p.total_vendido_centavos)}</td>
         <td className={CELDA_NUMERO}>{cantidad(p.entregadas)}</td>
         <td className={CELDA_NUMERO}>{cantidad(p.vendidas)}</td>
         <td className={CELDA_NUMERO}>{cantidad(p.devueltas)}</td>
         <td className={`${CELDA_NUMERO} ${(p.faltan ?? 0) > 0 ? "font-semibold text-accent" : ""}`}>{cantidad(p.faltan)}</td>
-        <td className={`${CELDA_NUMERO} whitespace-nowrap`}>{plata(p.total_vendido_centavos)}</td>
       </tr>
       <tr id={idDetalle} hidden={!abierto}>
         <td colSpan={COLUMNAS_PARTICIPANTES} className="border-b border-line p-0">

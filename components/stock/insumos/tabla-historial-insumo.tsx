@@ -66,7 +66,7 @@ export function TablaHistorialInsumo({
       </h2>
       <p className="text-[14px] text-text-muted xl:hidden">Deslizá la tabla hacia los costados. La fecha queda fija.</p>
       <div className="@container">
-        <div className="-mx-4 overflow-x-auto lg:-mx-5">
+        <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">
           <table className="w-full min-w-[640px] border-separate border-spacing-0 text-[16px]">
             <thead>
               <tr className="text-[14px] text-text-muted">

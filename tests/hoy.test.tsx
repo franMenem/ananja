@@ -75,6 +75,7 @@ function datosBase(extra: Partial<InicioDatos> = {}): InicioDatos {
     totalTareasBadge: 0,
     totalTareas: 0,
     errorTareas: false,
+    avisoTareas: null,
     medioDeposito: "mercado_pago",
     cuentaTotalCentavos: 123456789,
     enManosCentavos: 250000,
@@ -277,6 +278,12 @@ describe("InicioVista — lecturas fallidas", () => {
     const t = texto(render({ aceite: null }));
     expect(t).toContain("Aceite: —");
     expect(t).toContain("No se pudo calcular cuánto aceite queda.");
+  });
+
+  it("tareas leídas en parte: aviso, sin 'No hay nada pendiente' ni cantidad", () => {
+    const t = texto(render({ avisoTareas: "Aviso de prueba.", totalTareasBadge: null }));
+    expect(t).toContain("Aviso de prueba.");
+    expect(t).not.toContain("No hay nada pendiente");
   });
 
   it("tareas: aviso, nunca 'No hay nada pendiente.'", () => {

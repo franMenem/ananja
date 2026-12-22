@@ -154,7 +154,7 @@ export default async function EnManosPage({ params }: PageProps<"/plata/en-manos
       </Tarjeta>
 
       {desglose.length > 0 && (
-        <ContenedorTabla className="isolate" aria-label={`De dónde sale la plata de ${nombre}`}>
+        <ContenedorTabla aria-label={`De dónde sale la plata de ${nombre}`}>
           <table className={TABLA_AJUSTADA}>
             <thead>
               <tr className={FILA_ENCABEZADO}>

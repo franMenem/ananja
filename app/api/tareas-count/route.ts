@@ -38,10 +38,15 @@ export async function GET() {
 
   try {
     const supabase = await createClient();
-    const { tareas } = await cargarTareas(supabase, {
+    const { tareas, fuentes } = await cargarTareas(supabase, {
       miVendedorId: vendedor?.id ?? null,
       hoy: hoyISO(),
     });
+    // Si falta una lectura, el número sería menor que el real: se responde
+    // como error y el globito conserva el último número bueno.
+    if (!fuentes.completas) {
+      return NextResponse.json({ error: "ERROR_TAREAS" }, { status: 500 });
+    }
 
     return NextResponse.json(
       { count: contarTareasPendientes(tareas) },

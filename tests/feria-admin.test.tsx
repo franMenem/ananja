@@ -95,6 +95,23 @@ describe("lógica de feria-admin", () => {
 });
 
 describe("pantallas de ferias", () => {
+  it("el monto vendido va pegado al nombre, para que se vea en el celular", () => {
+    const html = renderToStaticMarkup(
+      <DetalleFeria
+        feria={{ id: "f1", nombre: "Feria", fecha: "2026-11-01", lugar: null, nota: null, estado: "abierta" } as never}
+        participantes={[part({ total_vendido_centavos: 1234500 }) as never]}
+        productosPorPersona={{}}
+        revendedoras={[]}
+      />,
+    );
+    const titulos = [...html.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+    expect(titulos.slice(0, 2)).toEqual(["Participante", "Vendido $"]);
+    for (const seccion of ["tbody", "tfoot"]) {
+      const primera = html.split(`<${seccion}>`)[1].match(/<td[^>]*>([^<]*)<\/td>/);
+      expect(primera?.[1].replace(/\s/g, " ")).toBe("$ 12.345,00");
+    }
+  });
+
   it("lista vacía", () => {
     expect(renderToStaticMarkup(<ListaFerias ferias={[]} />)).toContain("Todavía no armaste ninguna feria.");
   });

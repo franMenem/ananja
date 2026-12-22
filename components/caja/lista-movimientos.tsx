@@ -63,8 +63,8 @@ export function ListaMovimientos({
   }
 
   return (
-    <div className="@container isolate min-w-0">
-      <div className="-mx-4 overflow-x-auto lg:-mx-5">
+    <div className="@container min-w-0">
+      <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">
         <table className={TABLA_AJUSTADA}>
           <thead>
             <tr className={FILA_ENCABEZADO}>

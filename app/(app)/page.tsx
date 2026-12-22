@@ -34,7 +34,7 @@ export default async function HomePage() {
   return (
     <>
       {/* El número de tareas ya está calculado: el badge no lo pide de nuevo. */}
-      {!datos.errorTareas && <InformarTareasPendientes cantidad={datos.totalTareasBadge} />}
+      {datos.totalTareasBadge !== null && <InformarTareasPendientes cantidad={datos.totalTareasBadge} />}
       <InicioVista
         datos={datos}
         ganancia={

@@ -87,7 +87,7 @@ export function GananciaVendedores({
         <div className="flex flex-col gap-3 pt-2">
           {filas.length > 0 && (
             <div className="@container">
-             <div className="-mx-4 overflow-x-auto lg:-mx-5">
+             <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">
               <table className={TABLA}>
                 <thead>
                   <tr className={FILA_ENCABEZADO}>

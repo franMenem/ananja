@@ -7,7 +7,7 @@ import type { Database, Tables } from "@/lib/types";
 type Supa = SupabaseClient<Database>;
 
 // Los tipos (`TipoAviso`, `Aviso`) y las funciones puras (`fraseDeAviso`,
-// `grupoDeFecha`, `esTipoAviso`) viven en `lib/dominio/notificaciones.ts`.
+// `esTipoAviso`) viven en `lib/dominio/notificaciones.ts`.
 // Este archivo se queda con la lectura.
 
 /**

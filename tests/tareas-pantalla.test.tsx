@@ -10,6 +10,7 @@ import type { Database } from "@/lib/types";
 const datos = vi.hoisted(() => ({
   tareas: [] as Tarea[],
   fallanTareas: false,
+  fuentes: { aviso: null as string | null, completas: true },
   avisos: { data: [] as unknown[] | null, error: null as unknown },
 }));
 
@@ -38,7 +39,7 @@ vi.mock("@/lib/data/plata", () => ({ obtenerDestinoEfectivo: async () => "banco"
 vi.mock("@/lib/data/tareas", () => ({
   cargarTareas: async () => {
     if (datos.fallanTareas) throw new Error("falla de prueba");
-    return { tareas: datos.tareas };
+    return { tareas: datos.tareas, fuentes: datos.fuentes };
   },
   completarComprobantes: async (_: unknown, tareas: Tarea[]) => tareas,
 }));
@@ -76,6 +77,7 @@ const texto = (html: string) => html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g
 beforeEach(() => {
   datos.tareas = [];
   datos.fallanTareas = false;
+  datos.fuentes = { aviso: null, completas: true };
   datos.avisos = { data: [], error: null };
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -107,6 +109,21 @@ describe("/tareas", () => {
     expect(t).toContain("No se pudieron cargar las tareas.");
     expect(t).not.toContain("No hay nada pendiente");
     expect(t).not.toContain("pendiente");
+  });
+
+  it("lectura parcial: aviso y las demás tareas, sin contador ni 'No hay nada pendiente'", async () => {
+    datos.fuentes = { aviso: "No se pudieron leer los pagos por confirmar.", completas: false };
+    datos.tareas = [tarea()];
+    let html = await pagina();
+    expect(html).toContain('role="alert"');
+    expect(texto(html)).toContain("No se pudieron leer los pagos por confirmar.");
+    expect(texto(html)).toContain("Falta el precio de unas ventas");
+    expect(texto(html)).not.toContain("1 pendiente");
+
+    datos.tareas = [];
+    html = await pagina();
+    expect(html).toContain('role="alert"');
+    expect(texto(html)).not.toContain("No hay nada pendiente");
   });
 
   it("avisos en tabla Cuándo | Aviso", async () => {

@@ -62,7 +62,7 @@ export function TablaTarjeta({
       </h2>
       {/* `@container` evita que `min-w-*` de la tabla ensanche la página: el scroll queda dentro de la tarjeta. */}
       <div className="@container">
-        <div className="-mx-4 overflow-x-auto lg:-mx-5">
+        <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">
           <table className={`w-full ${minWidth} border-separate border-spacing-0 text-[16px]`}>{children}</table>
         </div>
       </div>

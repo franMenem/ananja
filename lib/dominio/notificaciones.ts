@@ -104,26 +104,6 @@ export function fraseDeAviso(
   return `${vendedor} registró $ ${monto} en ${categoria}, ${medioFrase}.`.trim();
 }
 
-function inicioDeDia(fecha: Date): Date {
-  const copia = new Date(fecha);
-  copia.setHours(0, 0, 0, 0);
-  return copia;
-}
-
-/** "Hoy" / "Ayer" / fecha larga — mismo agrupado por día que usaba
- * `/notificaciones`. Pura, para poder testearla con fechas fijas. */
-export function grupoDeFecha(iso: string, ahora: Date): string {
-  const fecha = new Date(iso);
-  const hoy = inicioDeDia(ahora);
-  const ayer = new Date(hoy);
-  ayer.setDate(ayer.getDate() - 1);
-
-  if (fecha >= hoy) return "Hoy";
-  if (fecha >= ayer) return "Ayer";
-  const texto = fecha.toLocaleDateString("es-AR", { day: "numeric", month: "long" });
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
-}
-
 /** Chequea si un `tipo` crudo de `notificaciones` es uno de los que
  * muestra "Avisos" — usado por `cargarAvisos` (`lib/notificaciones.ts`)
  * para angostar el tipo de TypeScript sin un `as`. */

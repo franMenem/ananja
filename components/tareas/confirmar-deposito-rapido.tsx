@@ -59,10 +59,15 @@ export function ConfirmarDepositoRapido(props: ConfirmarDepositoRapidoProps) {
   const [rechazando, setRechazando] = useState(false);
   const [motivo, setMotivo] = useState("");
 
-  function cerrarYRefrescar() {
+  /** Cerrar (también con Escape) deja la hoja en el primer paso. */
+  function cerrarHoja() {
     cerrar();
     setRechazando(false);
     setMotivo("");
+  }
+
+  function cerrarYRefrescar() {
+    cerrarHoja();
     refrescarTareas();
     router.refresh();
   }
@@ -105,7 +110,7 @@ export function ConfirmarDepositoRapido(props: ConfirmarDepositoRapidoProps) {
   }
 
   return (
-    <AccionRapida triggerLabel="Confirmar" ariaLabel="Confirmar depósito" abierto={abierto} onAbrir={abrir} onCerrar={cerrar} guardando={guardando}>
+    <AccionRapida triggerLabel="Confirmar" ariaLabel="Confirmar depósito" abierto={abierto} onAbrir={abrir} onCerrar={cerrarHoja} guardando={guardando}>
       <span className="text-[13px] text-text-muted">
         Depósito de {props.tenedorNombre}
       </span>

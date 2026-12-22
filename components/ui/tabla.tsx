@@ -72,14 +72,16 @@ type ContenedorTablaProps = Omit<HTMLAttributes<HTMLElement>, "children"> & {
 
 /**
  * Tarjeta + `@container` + scroll horizontal de borde a borde. La contención de
- * ancho evita que `min-w-max` de la tabla ensanche la página.
+ * ancho evita que `min-w-max` de la tabla ensanche la página. El `isolate`
+ * encierra el `z-10` de la primera columna fija: si no, se pinta encima del
+ * encabezado sticky de la app al bajar.
  */
 export function ContenedorTabla({ children, arriba, abajo, className = "", ...rest }: ContenedorTablaProps) {
   return (
     <Tarjeta como="section" {...rest} className={`flex min-w-0 flex-col gap-3 ${className}`}>
       {arriba}
       <div className="@container">
-        <div className="-mx-4 overflow-x-auto lg:-mx-5">{children}</div>
+        <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">{children}</div>
       </div>
       {abajo}
     </Tarjeta>

@@ -118,7 +118,7 @@ export function TablaDeudasPendientes({ deudas }: { deudas: DeudaConSaldo[] }) {
   const hoy = hoyISO();
 
   return (
-    <ContenedorTabla className="isolate" aria-labelledby="deudas-pendientes" arriba={<Titulo id="deudas-pendientes">Pendientes</Titulo>}>
+    <ContenedorTabla aria-labelledby="deudas-pendientes" arriba={<Titulo id="deudas-pendientes">Pendientes</Titulo>}>
       {deudas.length === 0 ? (
         <p className="px-4 py-2 text-[16px] text-text-muted lg:px-5">No hay deudas pendientes.</p>
       ) : (
@@ -252,7 +252,7 @@ export function TablaDeudasSaldadas({ deudas }: { deudas: DeudaConSaldo[] }) {
   const hoy = hoyISO();
 
   return (
-    <ContenedorTabla className="isolate" aria-labelledby="deudas-saldadas" arriba={<Titulo id="deudas-saldadas">Saldadas</Titulo>}>
+    <ContenedorTabla aria-labelledby="deudas-saldadas" arriba={<Titulo id="deudas-saldadas">Saldadas</Titulo>}>
       {deudas.length === 0 ? (
         <p className="px-4 py-2 text-[16px] text-text-muted lg:px-5">Todavía no hay ninguna.</p>
       ) : (

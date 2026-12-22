@@ -141,7 +141,7 @@ export function CuadreStock({
       <h2 className="text-[20px] leading-tight font-semibold text-text">Cuadre</h2>
       {/* `@container` evita que el `min-w` de la tabla ensanche la página: el scroll queda dentro de la tarjeta. */}
       <div className="@container">
-        <div className="-mx-4 overflow-x-auto lg:-mx-5">
+        <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">
           <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[16px]">
             <thead>
               <tr className="text-[14px] text-text-muted">

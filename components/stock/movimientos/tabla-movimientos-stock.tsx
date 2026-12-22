@@ -115,7 +115,7 @@ export function TablaMovimientosStock({
   return (
     <section aria-label="Movimientos de botellas" className="overflow-hidden rounded-2xl border border-border bg-surface">
       <div className="@container">
-        <div className="overflow-x-auto">
+        <div className="isolate overflow-x-auto">
           <table className="w-full min-w-[720px] border-separate border-spacing-0 text-[16px]">
             <thead>
               <tr className="text-left text-[14px] text-text-muted">

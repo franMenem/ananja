@@ -310,10 +310,12 @@ export function InicioVista({ datos, ganancia = null }: { datos: InicioDatos; ga
       </Seccion>
 
       <Seccion id="inicio-para-hacer" titulo="Para hacer">
+        {datos.avisoTareas && <Alerta>{datos.avisoTareas}</Alerta>}
         {datos.errorTareas ? (
           <Alerta>No se pudieron cargar las tareas.</Alerta>
         ) : datos.tareasTop.length === 0 ? (
-          <p className="text-[16px] text-text">No hay nada pendiente.</p>
+          // Con una lectura caída no se sabe si queda algo.
+          datos.totalTareasBadge !== null && <p className="text-[16px] text-text">No hay nada pendiente.</p>
         ) : (
           <>
             <TablaTareas tareas={datos.tareasTop} medioDeposito={datos.medioDeposito} />
@@ -322,7 +324,7 @@ export function InicioVista({ datos, ganancia = null }: { datos: InicioDatos; ga
               href="/tareas"
               className="inline-flex min-h-11 w-fit items-center text-[16px] font-semibold text-primary"
             >
-              Ver las {datos.totalTareas} cosas ›
+              {datos.totalTareasBadge === null ? "Ver todo" : `Ver las ${datos.totalTareas} cosas`} ›
             </Link>
           </>
         )}
