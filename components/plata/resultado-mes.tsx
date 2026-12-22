@@ -48,11 +48,11 @@ export function FilasResultado({
       />
       <FilaCuenta etiqueta="Gastos" valor={`− ${formatCentavos(desglose.gastosCentavos)}`} />
       {mostrarTotal && (
-        <div className="mt-1 flex min-h-12 items-center justify-between gap-4 border-t border-border pt-2">
+        <div className="mt-1 flex min-h-12 flex-wrap items-center justify-between gap-x-4 border-t border-border pt-2">
           <span className="text-[17px] font-semibold text-text">Ganaste</span>
           <span
-            className={`text-right text-[22px] leading-tight font-bold tabular-nums ${
-              sinCostos ? "text-text-muted" : claseGanaste(desglose.gananciaCentavos)
+            className={`ml-auto text-right text-[22px] leading-tight font-bold tabular-nums ${
+              sinCostos ? "text-text-muted" : `whitespace-nowrap ${claseGanaste(desglose.gananciaCentavos)}`
             }`}
           >
             {sinCostos ? "Sin costos cargados" : formatCentavos(desglose.gananciaCentavos)}
