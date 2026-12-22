@@ -107,3 +107,45 @@ describe("mensajeErrorFeria", () => {
     expect(mensajeErrorFeria(null)).toBe("No se pudo guardar. Probá de nuevo.");
   });
 });
+
+describe("mensajeErrorFeria: DEPOSITO_SIN_BOTELLAS", () => {
+  const msg = (extra: Record<string, unknown>) =>
+    mensajeErrorFeria(
+      "DEPOSITO_SIN_BOTELLAS",
+      JSON.stringify({ producto: "Aceite 250", producto_id: "a", lote_id: null, disponible: 2, sale: 6, ...extra }),
+    );
+  const sinNumeros =
+    "No se puede reabrir: no alcanzan las botellas de Aceite 250 en el depósito. Corregí o eliminá antes la salida que las usó.";
+
+  it("sin pedido habla del depósito", () => {
+    expect(msg({})).toBe(
+      "No se puede reabrir: saca 6 botellas de Aceite 250 del depósito y quedan 2. Corregí o eliminá antes la salida que las usó.",
+    );
+  });
+  it("con pedido habla de ese pedido", () => {
+    expect(msg({ lote_id: "l1" })).toBe(
+      "No se puede reabrir: saca 6 botellas de Aceite 250 de ese pedido y quedan 2. Corregí o eliminá antes la salida que las usó.",
+    );
+  });
+  it("singular y cero", () => {
+    expect(msg({ sale: 1, disponible: 0 })).toContain("saca 1 botella de Aceite 250 del depósito y quedan 0.");
+    expect(msg({ sale: 1, disponible: 0 })).toContain("la salida que la usó.");
+    expect(msg({ sale: 3, disponible: 1 })).toContain("saca 3 botellas de Aceite 250 del depósito y queda 1.");
+  });
+  it("sin números no inventa cifras", () => {
+    expect(msg({ sale: undefined })).toBe(sinNumeros);
+    expect(msg({ disponible: null })).toBe(sinNumeros);
+    expect(msg({ sale: "6" })).toBe(sinNumeros);
+    expect(msg({ lote_id: "l1", sale: undefined })).toContain("en ese pedido.");
+  });
+  it("detalle ausente o ilegible", () => {
+    const generico =
+      "No se puede reabrir: no alcanzan las botellas en el depósito. Corregí o eliminá antes la salida que las usó.";
+    for (const detalle of [undefined, null, "", "no es JSON", "null", "7"]) {
+      expect(mensajeErrorFeria("DEPOSITO_SIN_BOTELLAS", detalle)).toBe(generico);
+    }
+  });
+  it("el detalle no cambia los otros mensajes", () => {
+    expect(mensajeErrorFeria("FERIA_CERRADA", '{"sale":6}')).toBe("Esta feria ya está cerrada.");
+  });
+});

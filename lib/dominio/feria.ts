@@ -177,6 +177,39 @@ export const ERRORES_FERIA_EN_VENTA_PROPIA: Record<string, string> = {
   VENTA_DE_FERIA: ERRORES_FERIA.VENTA_DE_FERIA,
 };
 
-export function mensajeErrorFeria(codigo: string | null | undefined): string {
+/** Lo que viene en `error.details` (texto JSON) al rechazar una reapertura.
+ * Ausente o ilegible = `{}`. */
+function leerDetalle(detalle: string | null | undefined): Record<string, unknown> {
+  try {
+    const d: unknown = JSON.parse(detalle ?? "");
+    return typeof d === "object" && d !== null ? (d as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const esCantidad = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
+
+/** `DEPOSITO_SIN_BOTELLAS` (0100): reabrir sacaría botellas que ya salieron del
+ * depósito o de un pedido (`lote_id`). Sin los dos números no se inventa ninguno. */
+function mensajeDepositoSinBotellas(detalle: string | null | undefined): string {
+  const { producto, lote_id, disponible, sale } = leerDetalle(detalle);
+  const de = typeof producto === "string" && producto ? ` de ${producto}` : "";
+  const enPedido = typeof lote_id === "string" && lote_id !== "";
+  const arreglo = "Corregí o eliminá antes la salida que";
+
+  if (!esCantidad(sale) || sale === 0 || !esCantidad(disponible)) {
+    const lugar = enPedido ? "en ese pedido" : "en el depósito";
+    return `No se puede reabrir: no alcanzan las botellas${de} ${lugar}. ${arreglo} las usó.`;
+  }
+
+  const botellas = sale === 1 ? "botella" : "botellas";
+  const lugar = enPedido ? "de ese pedido" : "del depósito";
+  const quedan = disponible === 1 ? "queda" : "quedan";
+  return `No se puede reabrir: saca ${sale} ${botellas}${de} ${lugar} y ${quedan} ${disponible}. ${arreglo} ${sale === 1 ? "la" : "las"} usó.`;
+}
+
+export function mensajeErrorFeria(codigo: string | null | undefined, detalle?: string | null): string {
+  if (codigo === "DEPOSITO_SIN_BOTELLAS") return mensajeDepositoSinBotellas(detalle);
   return traducirErrorRpc(codigo, ERRORES_FERIA, "No se pudo guardar. Probá de nuevo.");
 }
