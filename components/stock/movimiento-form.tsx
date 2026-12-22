@@ -1,15 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { useCargar } from "@/components/cargar/cargar-provider";
 import { FormHeaderDesktop } from "@/components/app/form-header-desktop";
 import { BotonAccion } from "@/components/boton-accion";
 import { CantidadStepper } from "@/components/cantidad-stepper";
 import { SelectorLote, type FilaLote } from "@/components/lotes/selector-lote";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { Aviso } from "@/components/ui/aviso";
+import { BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { CLASE_ETIQUETA, Campo, Entrada, MensajeError, Selector } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import { Segmentos } from "@/components/ui/segmentos";
@@ -41,9 +42,9 @@ type MovimientoFormProps = {
   productos: Producto[];
   /** Lotes con stock del producto elegido — ver `lib/lotes-disponibles.ts`. */
   lotesConStock: LoteConStockDeProducto[];
-  /** Motivo con el que arranca el selector — "degustacion" por default, salvo que
-   * venga de un atajo tipo "registrar degustación" (`?motivo=degustacion`
-   * en `/stock/nuevo`). */
+  /** Motivo con el que arranca el selector. Sin atajo no hay nada elegido
+   * (hay que elegir uno a propósito); el atajo `?motivo=degustacion` en
+   * `/stock/nuevo` lo preselecciona. */
   motivoInicial?: MotivoEgreso;
 };
 
@@ -72,14 +73,15 @@ const ERRORES: Record<string, string> = {
 export function MovimientoForm({
   productos,
   lotesConStock,
-  motivoInicial = "degustacion",
+  motivoInicial,
 }: MovimientoFormProps) {
   const router = useRouter();
   const { vendedor, loading: vendedorLoading } = useVendedorActual();
+  const { abrir: abrirQuePaso } = useCargar();
 
   const [productoId, setProductoId] = useState(productos[0]?.id ?? "");
   const [cantidad, setCantidad] = useState(1);
-  const [motivo, setMotivo] = useState<MotivoEgreso>(motivoInicial);
+  const [motivo, setMotivo] = useState<MotivoEgreso | "">(motivoInicial ?? "");
   const [nota, setNota] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +110,7 @@ export function MovimientoForm({
       .map((fila) => ({ cantidad: fila.cantidad, lote_id: fila.loteId ?? undefined }));
   }
 
-  async function guardarMovimiento() {
+  async function guardarMovimiento(motivo: MotivoEgreso) {
     setSaving(true);
     setError(null);
 
@@ -138,6 +140,10 @@ export function MovimientoForm({
       setError("Elegí un producto.");
       return;
     }
+    if (motivo === "") {
+      setError("Elegí por qué salieron las botellas.");
+      return;
+    }
     if (!Number.isFinite(cantidad) || cantidad <= 0) {
       setError("La cantidad debe ser mayor a cero.");
       return;
@@ -163,7 +169,7 @@ export function MovimientoForm({
       return;
     }
 
-    await guardarMovimiento();
+    await guardarMovimiento(motivo);
   }
 
   const productoSeleccionado = productos.find((p) => p.id === productoId);
@@ -204,7 +210,10 @@ export function MovimientoForm({
 
         <SeccionForm titulo="¿Por qué salieron?">
           <Campo id="motivo" etiqueta="Motivo">
-            <Selector value={motivo} onChange={(event) => setMotivo(event.target.value as MotivoEgreso)}>
+            <Selector value={motivo} onChange={(event) => setMotivo(event.target.value as MotivoEgreso | "")}>
+              <option value="" disabled>
+                Elegí un motivo
+              </option>
               {MOTIVOS_EGRESO_MANUAL.map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.label}
@@ -213,17 +222,19 @@ export function MovimientoForm({
             </Selector>
           </Campo>
 
-          <p className="text-[14px] text-text-muted">
-            ¿La vendiste? Cargala como venta así queda quién la vendió y a cuánto:{" "}
-            <Link href="/comprobantes/nuevo" prefetch={false} className="font-semibold text-primary underline">
-              venta a un cliente
-            </Link>{" "}
-            o{" "}
-            <Link href="/revendedores" prefetch={false} className="font-semibold text-primary underline">
-              venta de una revendedora
-            </Link>
-            .
-          </p>
+          <div className="flex flex-col gap-2">
+            <p className="text-[14px] text-text-muted">
+              ¿La vendiste? No se carga acá: cargala como venta, así queda quién la vendió y a cuánto.
+            </p>
+            <button
+              type="button"
+              onClick={(event) => abrirQuePaso(event.currentTarget)}
+              className={`inline-flex px-4 ${BOTON_SECUNDARIO}`}
+            >
+              Cargarla como venta
+            </button>
+            <p className="text-[13px] text-text-muted">Abre las opciones de carga.</p>
+          </div>
 
           <Campo id="nota" etiqueta="Nota" opcional>
             <Entrada
@@ -262,7 +273,7 @@ export function MovimientoForm({
                 Corregir cantidad
               </button>
               <BotonAccion
-                onClick={guardarMovimiento}
+                onClick={() => (motivo === "" ? undefined : guardarMovimiento(motivo))}
                 cargando={saving}
                 textoCargando="Guardando…"
                 className="min-h-12 flex-1 rounded-xl bg-accent px-3 text-[16px] font-semibold text-primary-foreground disabled:opacity-45"

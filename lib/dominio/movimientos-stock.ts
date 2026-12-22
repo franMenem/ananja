@@ -53,9 +53,9 @@ export interface MovimientoStockParaBorrar {
 /**
  * ¿Es un movimiento MANUAL que se puede eliminar? Espejo exacto de la regla
  * de `eliminar_movimiento_stock` (0072, sin la condición de feria desde la
- * 0094): un egreso sin comprobante (venta) y sin entrega (revendedora).
- * Ninguna RPC genera un egreso así, así que solo puede venir del formulario
- * de egreso manual.
+ * 0094): un egreso sin comprobante y sin entrega (los manuales: degustación,
+ * rotura, regalo y, en filas viejas, venta u otro). Ninguna RPC genera un
+ * egreso así, así que solo puede venir del formulario de egreso manual.
  *
  * Los ingresos nunca se pueden borrar desde acá: no se distinguen con
  * certeza de los de producción (ver la cabecera de 0072).

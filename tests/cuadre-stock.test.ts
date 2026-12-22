@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  CLASE_EGRESO_MANUAL_MOTIVO_VENTA,
   TIPOS_MOVIMIENTO_STOCK,
   armarCuadre,
   clasificarMovimiento,
@@ -37,9 +36,8 @@ describe("clasificarMovimiento", () => {
     expect(clasificarMovimiento({ ...base, tipo: "egreso", motivo: "ajuste" }, AUTO).tipo).toBe("salida");
   });
 
-  it("egreso manual con motivo 'venta' sin comprobante: va donde dice la constante (default Otras salidas)", () => {
-    expect(CLASE_EGRESO_MANUAL_MOTIVO_VENTA).toBe("salida");
-    expect(clasificarMovimiento({ ...base, tipo: "egreso", motivo: "venta" }, AUTO).tipo).toBe(CLASE_EGRESO_MANUAL_MOTIVO_VENTA);
+  it("egreso manual viejo con motivo 'venta' sin comprobante: queda en Otras salidas (decisión de Fran 2026-12-21)", () => {
+    expect(clasificarMovimiento({ ...base, tipo: "egreso", motivo: "venta" }, AUTO).tipo).toBe("salida");
   });
 
   it("es total: cada combinación cae en exactamente una de las 5 clases", () => {

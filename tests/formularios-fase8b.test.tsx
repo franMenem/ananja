@@ -14,7 +14,11 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
+const { abrirQuePaso, rpcMock } = vi.hoisted(() => ({ abrirQuePaso: vi.fn(), rpcMock: vi.fn() }));
+vi.mock("@/components/cargar/cargar-provider", () => ({
+  useCargar: () => ({ abrir: abrirQuePaso, invalidar: () => {} }),
+}));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc: rpcMock }) }));
 vi.mock("@/lib/vendedor-actual", () => ({
   useVendedorActual: () => ({ vendedor: null, loading: false }),
 }));
@@ -180,15 +184,40 @@ describe("Ningún formulario toca las palabras caja ni lote", () => {
 });
 
 describe("Sacar botellas: motivos", () => {
-  it("ofrece solo degustación, rotura y regalo, y manda a cargar la venta", async () => {
+  it("el motivo no viene elegido: pide elegir y ofrece degustación, rotura y regalo", async () => {
     const c = await montar(<MovimientoForm productos={PRODUCTOS} lotesConStock={[]} />);
     const opciones = Array.from(c.querySelectorAll("select option")).map((o) => o.textContent);
-    expect(opciones).toEqual(["Degustación", "Rotura", "Regalo"]);
-    expect((c.querySelector("select") as HTMLSelectElement).value).toBe("degustacion");
-    expect(c.textContent).toContain("¿La vendiste? Cargala como venta");
+    expect(opciones).toEqual(["Elegí un motivo", "Degustación", "Rotura", "Regalo"]);
+    expect((c.querySelector("select") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("no hay links a venta: hay un botón que abre la hoja ¿Qué pasó?", async () => {
+    abrirQuePaso.mockClear();
+    const c = await montar(<MovimientoForm productos={PRODUCTOS} lotesConStock={[]} />);
+    expect(c.textContent).toContain("¿La vendiste? No se carga acá");
     const hrefs = Array.from(c.querySelectorAll("a")).map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain("/comprobantes/nuevo");
-    expect(hrefs).toContain("/revendedores");
+    expect(hrefs).not.toContain("/comprobantes/nuevo");
+    expect(hrefs).not.toContain("/revendedores");
+    const boton = Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Cargarla como venta")!;
+    expect(boton.getAttribute("type")).toBe("button");
+    await act(async () => boton.click());
+    expect(abrirQuePaso).toHaveBeenCalledTimes(1);
+    expect(abrirQuePaso.mock.calls[0][0]).toBe(boton);
+  });
+
+  it("guardar sin motivo muestra el error y no llama a la RPC", async () => {
+    rpcMock.mockClear();
+    const c = await montar(<MovimientoForm productos={PRODUCTOS} lotesConStock={[]} />);
+    await act(async () => {
+      c.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(c.textContent).toContain("Elegí por qué salieron las botellas.");
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("con motivoInicial arranca en ese motivo", async () => {
+    const c = await montar(<MovimientoForm productos={PRODUCTOS} lotesConStock={[]} motivoInicial="rotura" />);
+    expect((c.querySelector("select") as HTMLSelectElement).value).toBe("rotura");
   });
 });
 

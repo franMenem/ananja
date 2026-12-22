@@ -36,14 +36,6 @@ export function etiquetaTipo(t: TipoMovimientoStock): string {
   return ETIQUETA_TIPO[t];
 }
 
-/**
- * Decisión de Fran (2026-12-21): las salidas manuales viejas con motivo
- * "Venta" (sin comprobante) quedan en "Otras salidas". Desde esa fecha el
- * formulario de egreso manual ya no ofrece ese motivo: si se vendió, se carga
- * como venta con quién la vendió y a cuánto.
- */
-export const CLASE_EGRESO_MANUAL_MOTIVO_VENTA: TipoMovimientoStock = "salida";
-
 /** Lo mínimo de una fila de `movimientos_stock` para clasificarla. */
 export interface MovimientoParaClasificar {
   tipo: string;
@@ -63,8 +55,10 @@ export interface ClaseMovimiento {
  * 1 ingreso sin entrega → Entrada; 2 ingreso con entrega automática → Venta
  * deshecha; 3 ingreso con entrega → Devolución; 4 egreso con comprobante →
  * Venta; 5 egreso con entrega automática ("agarra directo") → Venta; 6
- * egreso con entrega → Entrega; 7 cualquier otro egreso → Salida (o la clase
- * de {@link CLASE_EGRESO_MANUAL_MOTIVO_VENTA} si tiene motivo "venta").
+ * egreso con entrega → Entrega; 7 cualquier otro egreso → Salida. Regla fija
+ * (decisión de Fran, 2026-12-21, no hay decisión pendiente): un egreso manual
+ * viejo con motivo "venta" y sin comprobante queda en Salida ("Otras
+ * salidas"); el formulario de egreso manual ya no ofrece ese motivo.
  * Siempre devuelve una de las 5: total.
  */
 export function clasificarMovimiento(
@@ -79,7 +73,6 @@ export function clasificarMovimiento(
   }
   if (m.comprobante_id !== null) return { tipo: "venta", deshecha: false };
   if (m.entrega_id !== null) return { tipo: automatica ? "venta" : "entrega", deshecha: false };
-  if (m.motivo === "venta") return { tipo: CLASE_EGRESO_MANUAL_MOTIVO_VENTA, deshecha: false };
   return { tipo: "salida", deshecha: false };
 }
 
