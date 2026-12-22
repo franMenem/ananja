@@ -12,20 +12,26 @@ import { unirVendedores } from "@/lib/dominio/gastos-ganancia-tabla";
 import { formatMargen, notaUnidadesSinCosto, type ResumenMargenVendedor } from "@/lib/dominio/margen";
 import { labelDePeriodo } from "@/lib/fechas";
 
+/** Menos relleno y letra más chica en angosto, para que el nombre y "Este mes"
+ * se vean sin deslizar. */
+const COMPACTA = "@max-3xl:px-1.5 @max-3xl:text-[14px]";
+const PRIMERA_ANGOSTA = "@max-3xl:pl-3 @max-3xl:pr-1.5 @max-3xl:text-[14px]";
+const NUMERO = `${CELDA_NUMERO} ${COMPACTA}`;
+
 /** La ganancia de un vendedor en un período: "*" si el costo es estimado y la
  * nota de botellas sin costo de ESE período. "—" si no tiene nada en él. */
 function Celda({ resumen }: { resumen: ResumenMargenVendedor | null }) {
-  if (!resumen) return <td className={`${CELDA_NUMERO} text-text-muted`}>—</td>;
+  if (!resumen) return <td className={`${NUMERO} text-text-muted`}>—</td>;
   const nota = notaUnidadesSinCosto(resumen.unidadesSinCosto);
   return (
-    <td className={CELDA_NUMERO}>
+    <td className={NUMERO}>
       <span
         className={`font-semibold whitespace-nowrap ${resumen.algunCostoCargado ? claseGanaste(resumen.margenVendedorCentavos) : "text-text-muted"}`}
       >
         {formatMargen(resumen.margenVendedorCentavos, resumen.algunCostoCargado)}
       </span>
       {resumen.algunCostoEstimado && <span className="ml-1.5 text-[14px] text-text-muted">*</span>}
-      {nota && <span className="ml-auto block max-w-[9rem] text-[14px] text-text-muted">{nota}</span>}
+      {nota && <span className="ml-auto block max-w-[9rem] text-[14px] text-text-muted @max-3xl:max-w-[7.5rem] @max-3xl:text-[13px]">{nota}</span>}
     </td>
   );
 }
@@ -80,15 +86,16 @@ export function GananciaVendedores({
         </summary>
         <div className="flex flex-col gap-3 pt-2">
           {filas.length > 0 && (
-            <div className="-mx-4 overflow-x-auto lg:-mx-5">
+            <div className="@container">
+             <div className="-mx-4 overflow-x-auto lg:-mx-5">
               <table className={TABLA}>
                 <thead>
                   <tr className={FILA_ENCABEZADO}>
-                    <th scope="col" className={TH_PRIMERA}>
+                    <th scope="col" className={`${TH_PRIMERA} ${PRIMERA_ANGOSTA}`}>
                       Vendedor
                     </th>
                     {periodos.map((p) => (
-                      <th key={p.columna} scope="col" className={TH_NUMERO}>
+                      <th key={p.columna} scope="col" className={`${TH_NUMERO} ${COMPACTA}`}>
                         {p.columna}
                         <span className="block">{p.detalle}</span>
                       </th>
@@ -98,8 +105,10 @@ export function GananciaVendedores({
                 <tbody>
                   {filas.map((fila) => (
                     <tr key={fila.vendedorId}>
-                      <th scope="row" className={`${CELDA_PRIMERA} h-11 min-w-[7rem]`}>
-                        {nombreDe(fila.vendedorId)}
+                      <th scope="row" className={`${CELDA_PRIMERA} ${PRIMERA_ANGOSTA} h-11`}>
+                        <span className="block w-[7rem] whitespace-normal [overflow-wrap:anywhere] @max-3xl:w-[6rem]">
+                          {nombreDe(fila.vendedorId)}
+                        </span>
                       </th>
                       <Celda resumen={fila.mes} />
                       <Celda resumen={fila.anio} />
@@ -107,6 +116,7 @@ export function GananciaVendedores({
                   ))}
                 </tbody>
               </table>
+             </div>
             </div>
           )}
           {periodos.map(

@@ -11,7 +11,7 @@ import {
   FILA_TOTAL,
   LINK_CELDA,
   LINK_PRIMERA,
-  TABLA,
+  TABLA_AJUSTADA,
   TH_NUMERO,
   TH_PRIMERA,
   TH_TEXTO,
@@ -22,15 +22,33 @@ import { etiquetaMedioPago } from "@/lib/etiquetas/medio-pago";
 import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 
+/** En angosto quedan Fecha, Concepto y Monto: el resto va en la sublínea. */
+const SOLO_ANCHO = "hidden @3xl:table-cell";
+/** Menos relleno y letra más chica en angosto, para que el monto entre sin deslizar. */
+const PRIMERA_ANGOSTA = "@max-3xl:pl-2 @max-3xl:pr-1 @max-3xl:text-[14px] @max-xs:text-[13px]";
+const ANGOSTA = "@max-3xl:px-1 @max-3xl:text-[14px] @max-xs:text-[13px]";
+const ULTIMA_ANGOSTA = "@max-3xl:pl-1 @max-3xl:pr-2 @max-3xl:text-[14px] @max-xs:text-[13px]";
+const GRUPO = "border-b border-line bg-background py-2";
+
 /** Las celdas miden 1px para que el link de adentro (`h-full`) llene la fila. */
 const CELDA = `${CELDA_CON_LINK} h-px`;
 const LINK = `${LINK_CELDA} h-full`;
 
 /** Celda que lleva al gasto. El link de la fecha es el único en el orden del
  * teclado; los demás repiten el destino para que tocar la fila entera abra. */
-function Celda({ href, children, className = "" }: { href: string; children: ReactNode; className?: string }) {
+function Celda({
+  href,
+  children,
+  className = "",
+  celda = "",
+}: {
+  href: string;
+  children: ReactNode;
+  className?: string;
+  celda?: string;
+}) {
   return (
-    <td className={CELDA}>
+    <td className={`${CELDA} ${celda}`}>
       <Link prefetch={false} href={href} tabIndex={-1} className={`${LINK} ${className}`}>
         {children}
       </Link>
@@ -57,25 +75,25 @@ export function TablaGastos({
 }) {
   return (
     <ContenedorTabla aria-label="Lista de gastos">
-      <table className={TABLA}>
+      <table className={TABLA_AJUSTADA}>
         <thead>
           <tr className={FILA_ENCABEZADO}>
-            <th scope="col" className={TH_PRIMERA}>
+            <th scope="col" className={`${TH_PRIMERA} ${PRIMERA_ANGOSTA}`}>
               Fecha
             </th>
-            <th scope="col" className={TH_TEXTO}>
+            <th scope="col" className={`${TH_TEXTO} ${ANGOSTA}`}>
               Concepto
             </th>
-            <th scope="col" className={TH_TEXTO}>
+            <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
               Medio
             </th>
-            <th scope="col" className={TH_TEXTO}>
+            <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
               Quién
             </th>
-            <th scope="col" className={TH_TEXTO}>
+            <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
               Factura
             </th>
-            <th scope="col" className={TH_NUMERO}>
+            <th scope="col" className={`${TH_NUMERO} @max-3xl:pl-1 @max-3xl:pr-2`}>
               Monto
             </th>
           </tr>
@@ -83,14 +101,20 @@ export function TablaGastos({
         <tbody>
           {grupos.map(([mes, gastos]) => (
             <Fragment key={mes}>
+              {/* Sin un solo `colSpan` sobre las columnas ocultas: le daría ancho
+                  a columnas que en angosto no están. */}
               <tr>
                 <th
                   scope="colgroup"
-                  colSpan={6}
-                  className="border-b border-line bg-background px-4 py-2 text-left text-[15px] font-semibold text-text-muted lg:px-5"
+                  colSpan={2}
+                  className={`${GRUPO} px-4 text-left text-[15px] font-semibold text-text-muted lg:px-5 @max-3xl:pl-2`}
                 >
-                  <span className="sticky left-4 lg:left-5">{mes}</span>
+                  {mes}
                 </th>
+                <td className={`${GRUPO} ${SOLO_ANCHO}`} />
+                <td className={`${GRUPO} ${SOLO_ANCHO}`} />
+                <td className={`${GRUPO} ${SOLO_ANCHO}`} />
+                <td className={GRUPO} />
               </tr>
               {gastos.map((gasto) => {
                 const { titulo, categoria } = tituloGasto({
@@ -100,31 +124,55 @@ export function TablaGastos({
                   insumoNombre: insumoDeMovimientos(gasto.movimientos_insumo),
                 });
                 const href = `/gastos/${gasto.id}`;
+                const [dia, nombreMes, anio] = fechaDeTabla(gasto.fecha, hoy).split(" ");
+                const medio = etiquetaMedioPago(gasto.medio_pago);
+                const quien = gasto.vendedores?.nombre ?? "—";
+                const sinFactura = !gasto.imagen_path && <Pastilla variante="aviso">Sin factura</Pastilla>;
                 return (
                   <tr key={gasto.id}>
                     <th scope="row" className={`${CELDA_PRIMERA_CON_LINK} h-px`}>
                       <Link
                         prefetch={false}
                         href={href}
-                        className={`${LINK_PRIMERA} h-full min-w-11 font-normal whitespace-nowrap text-text-muted`}
+                        className={`${LINK_PRIMERA} ${PRIMERA_ANGOSTA} h-full min-w-11 font-normal text-text-muted`}
                       >
-                        {fechaDeTabla(gasto.fecha, hoy)}
+                        <span>
+                          <span className="whitespace-nowrap">
+                            {dia} {nombreMes}
+                          </span>
+                          {anio && ` ${anio}`}
+                        </span>
                       </Link>
                     </th>
-                    <Celda href={href}>
-                      <span className="flex max-w-[14rem] min-w-[9rem] flex-col break-words">
+                    <Celda href={href} className={ANGOSTA}>
+                      <span className="flex min-w-0 flex-col [overflow-wrap:anywhere] @3xl:min-w-[9rem]">
                         <span className="font-semibold text-text">{titulo}</span>
-                        {categoria && <span className="text-[14px] text-text-muted">{categoria}</span>}
+                        {categoria && <span className="text-[14px] text-text-muted @max-xs:text-[13px]">{categoria}</span>}
+                        <span className="flex flex-col items-start gap-0.5 text-[13px] text-text-muted @3xl:hidden">
+                          <span>
+                            {medio} · {quien}
+                          </span>
+                          {!gasto.imagen_path && (
+                            <Pastilla variante="aviso" className="@max-3xl:px-1.5 @max-3xl:text-[12px]">
+                              Sin factura
+                            </Pastilla>
+                          )}
+                        </span>
                       </span>
                     </Celda>
-                    <Celda href={href} className="whitespace-nowrap text-text-muted">
-                      {etiquetaMedioPago(gasto.medio_pago)}
+                    <Celda href={href} celda={SOLO_ANCHO} className="whitespace-nowrap text-text-muted">
+                      {medio}
                     </Celda>
-                    <Celda href={href} className="text-text-muted">
-                      <span className="max-w-[10rem] min-w-[6rem] break-words">{gasto.vendedores?.nombre ?? "—"}</span>
+                    <Celda href={href} celda={SOLO_ANCHO} className="text-text-muted">
+                      <span className="max-w-[10rem] min-w-[6rem] break-words">{quien}</span>
                     </Celda>
-                    <Celda href={href}>{!gasto.imagen_path && <Pastilla variante="aviso">Sin factura</Pastilla>}</Celda>
-                    <Celda href={href} className="justify-end pr-4 font-semibold whitespace-nowrap text-text tabular-nums lg:pr-5">
+                    <Celda href={href} celda={SOLO_ANCHO}>
+                      {sinFactura}
+                    </Celda>
+                    <Celda
+                      href={href}
+                      className={`${ULTIMA_ANGOSTA} justify-end pr-4 font-semibold whitespace-nowrap text-text tabular-nums lg:pr-5`}
+                    >
                       {formatCentavos(gasto.monto_centavos)}
                     </Celda>
                   </tr>
@@ -135,10 +183,19 @@ export function TablaGastos({
         </tbody>
         <tfoot>
           <tr className={FILA_TOTAL}>
-            <th scope="row" colSpan={5} className="px-4 py-2 text-left font-semibold text-text lg:px-5">
-              <span className="sticky left-4 lg:left-5">{etiquetaTotal}</span>
+            <th
+              scope="row"
+              colSpan={2}
+              className="px-4 py-2 text-left font-semibold text-text lg:px-5 @max-3xl:pl-2 @max-3xl:pr-1 @max-3xl:text-[14px]"
+            >
+              {etiquetaTotal}
             </th>
-            <td className={`${CELDA_TOTAL} whitespace-nowrap`}>{formatCentavos(totalCentavos)}</td>
+            <td className={SOLO_ANCHO} />
+            <td className={SOLO_ANCHO} />
+            <td className={SOLO_ANCHO} />
+            <td className={`${CELDA_TOTAL} ${ULTIMA_ANGOSTA} whitespace-nowrap`}>
+              {formatCentavos(totalCentavos)}
+            </td>
           </tr>
         </tfoot>
       </table>

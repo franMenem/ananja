@@ -190,7 +190,8 @@ describe("/gastos", () => {
     const links = [...document.querySelectorAll('tbody a[href="/gastos/g1"]')];
     expect(links).toHaveLength(6);
     expect(links.filter((a) => a.getAttribute("tabindex") !== "-1")).toHaveLength(1);
-    expect(texto().match(/Sin factura/g)).toHaveLength(1);
+    // Una vez en su columna y otra en la sublínea de angosto (se ve una sola).
+    expect(texto().match(/Sin factura/g)).toHaveLength(2);
     expect(document.querySelector("tfoot")!.textContent).toBe(`Total (todos los meses)${formatCentavos(152500)}`);
   });
 

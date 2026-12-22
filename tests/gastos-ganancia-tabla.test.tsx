@@ -109,8 +109,8 @@ describe("/ganancia: número de arriba y 'Por mes'", () => {
     gastos.mockReturnValue([gasto("01", 700)]);
     await montar();
     expect(numero()).toBe(formatCentavos(-700));
-    expect(filasTabla()).toEqual([[`Enero ${ANIO}`, formatCentavos(0), formatCentavos(700), formatCentavos(-700)]]);
-    expect(pie()).toEqual(["Total de estos meses", formatCentavos(0), formatCentavos(700), formatCentavos(-700)]);
+    expect(filasTabla()).toEqual([[`Enero ${ANIO}`, formatCentavos(-700), formatCentavos(0), formatCentavos(700)]]);
+    expect(pie()).toEqual(["Total de estos meses", formatCentavos(-700), formatCentavos(0), formatCentavos(700)]);
     expect(document.body.textContent).not.toContain("Sin costos cargados");
   });
 
@@ -121,10 +121,10 @@ describe("/ganancia: número de arriba y 'Por mes'", () => {
     expect(numero()).toBe(formatCentavos(4000));
     const nota = "3 botellas sin costo cargado, no contadas";
     expect(filasTabla()).toEqual([
-      [`Febrero ${ANIO}`, formatCentavos(5000), formatCentavos(300), formatCentavos(4700)],
-      [`Enero ${ANIO}`, `—${nota}`, formatCentavos(700), "—"],
+      [`Febrero ${ANIO}`, formatCentavos(4700), formatCentavos(5000), formatCentavos(300)],
+      [`Enero ${ANIO}`, "—", `—${nota}`, formatCentavos(700)],
     ]);
-    expect(pie()).toEqual(["Total de estos meses", `${formatCentavos(5000)}${nota}`, formatCentavos(1000), formatCentavos(4000)]);
+    expect(pie()).toEqual(["Total de estos meses", formatCentavos(4000), `${formatCentavos(5000)}${nota}`, formatCentavos(1000)]);
   });
 
   it("período entero sin costos: arriba 'Sin costos cargados', filas y Total con '—'", async () => {
@@ -132,8 +132,8 @@ describe("/ganancia: número de arriba y 'Por mes'", () => {
     gastos.mockReturnValue([gasto("01", 700)]);
     await montar();
     expect(numero()).toBe("Sin costos cargados");
-    expect(filasTabla()[0]).toEqual([`Enero ${ANIO}`, "—1 botella sin costo cargado, no contada", formatCentavos(700), "—"]);
-    expect(pie()[3]).toBe("—");
+    expect(filasTabla()[0]).toEqual([`Enero ${ANIO}`, "—", "—1 botella sin costo cargado, no contada", formatCentavos(700)]);
+    expect(pie()[1]).toBe("—");
   });
 });
 
