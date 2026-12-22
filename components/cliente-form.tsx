@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { useEnvio } from "@/components/ui/use-envio";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { AreaTexto, Campo, Entrada, MensajeError } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
@@ -36,7 +37,7 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
   const [email, setEmail] = useState(initial?.email ?? "");
   const [nota, setNota] = useState(initial?.nota ?? "");
 
-  const [submitting, setSubmitting] = useState(false);
+  const envio = useEnvio();
   const [formError, setFormError] = useState<string | null>(null);
 
   async function handleSubmit(event: React.FormEvent) {
@@ -49,7 +50,7 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
       return;
     }
 
-    setSubmitting(true);
+    if (!envio.empezar()) return;
 
     try {
       const supabase = createClient();
@@ -79,18 +80,18 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
               p_nota: payload.nota ?? undefined,
             });
 
-      setSubmitting(false);
-
       if (error || !data) {
+        envio.liberar();
         setFormError("No se pudo guardar. Probá de nuevo.");
         return;
       }
 
       // crear_cliente devuelve la fila y editar_cliente `{ id }`: ambas traen `id`.
+      envio.completar();
       router.push(`/clientes/${(data as { id: string }).id}`);
       router.refresh();
     } catch {
-      setSubmitting(false);
+      envio.liberar();
       setFormError("No se pudo guardar. Probá de nuevo.");
     }
   }
@@ -148,7 +149,7 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
 
       <AccionesForm
         etiqueta="Guardar cliente"
-        cargando={submitting}
+        cargando={envio.ocupado}
         cancelarHref={mode === "editar" && clienteId ? `/clientes/${clienteId}` : "/clientes"}
       />
     </form>

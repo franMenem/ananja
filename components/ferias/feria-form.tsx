@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { MontoInput } from "@/components/monto-input";
+import { useEnvio } from "@/components/ui/use-envio";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { AreaTexto, Campo, Entrada, MensajeError } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
@@ -45,7 +46,7 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
       productos.map((p) => [p.id, inicial?.precios[p.id] != null ? formatMontoDisplay(inicial.precios[p.id]) : ""]),
     ),
   );
-  const [guardando, setGuardando] = useState(false);
+  const envio = useEnvio();
   const [error, setError] = useState<string | null>(null);
 
   async function guardar(event: React.FormEvent) {
@@ -76,23 +77,23 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
       precios: lista,
     };
 
-    setGuardando(true);
+    if (!envio.empezar()) return;
     try {
       const supabase = createClient();
       const { data, error: rpcError } = feriaId
         ? await feriaEditar(supabase, feriaId, datos)
         : await feriaCrear(supabase, datos);
-      setGuardando(false);
-
       if (rpcError) {
+        envio.liberar();
         setError(mensajeErrorFeria(rpcError.message));
         return;
       }
+      envio.completar();
       const id = (data as { feria_id?: string } | null)?.feria_id ?? feriaId;
       router.push(id ? `/ferias/${id}` : "/ferias");
       router.refresh();
     } catch {
-      setGuardando(false);
+      envio.liberar();
       setError(mensajeErrorFeria(null));
     }
   }
@@ -155,7 +156,7 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
 
       <AccionesForm
         etiqueta={feriaId ? "Guardar cambios" : "Crear feria"}
-        cargando={guardando}
+        cargando={envio.ocupado}
         cancelarHref={feriaId ? `/ferias/${feriaId}` : "/ferias"}
       />
     </form>
