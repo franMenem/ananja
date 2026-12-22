@@ -60,6 +60,7 @@ export function TablaPedidos({ tabla, hoy, enManosError }: { tabla: TablaListaPe
   return (
     <TablaTarjeta
       titulo="Pedidos"
+      tituloOculto
       id="lista-pedidos"
       minWidth="min-w-[880px]"
       pie={

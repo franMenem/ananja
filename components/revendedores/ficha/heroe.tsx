@@ -48,7 +48,7 @@ export function HeroeRevendedora({
     >
       <p className="text-text">
         {aQuien}{" "}
-        <span className={`font-display text-[24px] leading-tight font-bold tabular-nums ${rojo ? "text-accent" : "text-text"}`}>
+        <span className={`font-display text-[24px] leading-tight font-bold whitespace-nowrap tabular-nums ${rojo ? "text-accent" : "text-text"}`}>
           {debe === null ? "—" : formatCentavos(Math.max(debe, 0))}
         </span>
       </p>

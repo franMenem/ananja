@@ -128,7 +128,8 @@ export async function VistaMovimientosStock({
       )}
 
       <div className="flex flex-col gap-3">
-        <h2 className="text-[20px] leading-tight font-semibold text-text">Movimientos</h2>
+        {/* Oculto: el título de la pantalla ya dice "Movimientos". */}
+        <h2 className="sr-only">Movimientos</h2>
         <ChipFiltroMovimientos filtro={filtro} nombreTamano={nombreTamano} />
         {lista.length === 0 ? (
           <div className="flex flex-col items-start gap-1">

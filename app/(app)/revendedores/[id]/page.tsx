@@ -293,7 +293,7 @@ export default async function RevendedorDetallePage({
 
     return (
       <div className="flex flex-col gap-6 pb-8">
-        <VolverLink href="/revendedores" label="revendedores" corto />
+        <VolverLink href="/revendedores" label="revendedoras" corto />
 
         <CabeceraFicha
           vendedorId={id}
@@ -476,7 +476,7 @@ export default async function RevendedorDetallePage({
 
   return (
     <div className="flex flex-col gap-4 pb-8">
-      <VolverLink href="/revendedores" label="revendedores" corto />
+      <VolverLink href="/revendedores" label="revendedoras" corto />
 
       <CabeceraFicha
         vendedorId={id}
@@ -564,7 +564,7 @@ export default async function RevendedorDetallePage({
 function FichaSinPersona({ mensaje, esError = false }: { mensaje: string; esError?: boolean }) {
   return (
     <div className="flex flex-col gap-6 pb-8">
-      <VolverLink href="/revendedores" label="revendedores" corto />
+      <VolverLink href="/revendedores" label="revendedoras" corto />
       {esError ? (
         <Aviso role="alert">{mensaje}</Aviso>
       ) : (

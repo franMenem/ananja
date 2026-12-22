@@ -167,7 +167,7 @@ export function ListaRevendedores({
                             <span className="text-primary">
                               {f.nombre}
                               {f.dadaDeBaja && (
-                                <span className="ml-2 hidden align-middle @3xl:inline">
+                                <span className="hidden @3xl:block">
                                   <Pastilla variante="neutra">Dada de baja</Pastilla>
                                 </span>
                               )}

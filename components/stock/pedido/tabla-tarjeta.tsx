@@ -38,6 +38,7 @@ export function tonoFalta(centavos: number): string {
 
 export function TablaTarjeta({
   titulo,
+  tituloOculto = false,
   id,
   minWidth,
   conPista = true,
@@ -45,6 +46,8 @@ export function TablaTarjeta({
   pie,
 }: {
   titulo: string;
+  /** El título queda solo para lectores de pantalla (la pantalla ya lo muestra arriba). */
+  tituloOculto?: boolean;
   id: string;
   /** Clase de ancho mínimo de la tabla, p. ej. `min-w-[820px]`. */
   minWidth: string;
@@ -54,7 +57,7 @@ export function TablaTarjeta({
 }) {
   return (
     <Tarjeta como="section" aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-[20px] leading-tight font-semibold text-text">
+      <h2 id={id} className={tituloOculto ? "sr-only" : "text-[20px] leading-tight font-semibold text-text"}>
         {titulo}
       </h2>
       {/* `@container` evita que `min-w-*` de la tabla ensanche la página: el scroll queda dentro de la tarjeta. */}
