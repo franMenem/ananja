@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -7,8 +8,12 @@ vi.mock("@/components/stock/eliminar-movimiento-stock-accion", () => ({
 vi.mock("next/link", async () => {
   const React = await import("react");
   return {
-    default: ({ href, children, className }: Record<string, unknown>) =>
-      React.createElement("a", { href, className }, children as never),
+    default: ({ children, ...props }: Record<string, unknown>) => {
+      const rest = { ...props };
+      delete rest.prefetch;
+      delete rest.scroll;
+      return React.createElement("a", rest, children as never);
+    },
     useLinkStatus: () => ({ pending: false }),
   };
 });
@@ -50,6 +55,57 @@ const render = (crudas: MovimientoCrudo[]) =>
       quien={quien}
     />,
   );
+
+const dom = (html: string) => new DOMParser().parseFromString(html, "text/html");
+const texto = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+/** Las filas del cuerpo, con las celdas que se ven a cada ancho (CSS: `@max-3xl:hidden` y `@3xl:hidden`). */
+function filasDeLista(html: string) {
+  return [...dom(html).querySelectorAll("tbody tr")].map((tr) => {
+    const celdas = [...tr.children];
+    const [, quePaso, tamano, pedido, , quien] = celdas;
+    return {
+      fila: tr,
+      angosto: quePaso.lastElementChild as Element,
+      ancho: { tamano, pedido, quien },
+      visiblesAngosto: celdas.filter((c) => !c.classList.contains("@max-3xl:hidden")),
+    };
+  });
+}
+
+describe("TablaMovimientosStock en angosto", () => {
+  it("tres columnas, y Tamaño, Pedido y Quién pasan adentro de 'Qué pasó'", () => {
+    const html = render([fila("a", { entrega_id: "e1", lote_id: "l1" })]);
+    const encabezado = [...dom(html).querySelectorAll("thead th")];
+    expect(encabezado.filter((th) => !th.classList.contains("@max-3xl:hidden")).map(texto)).toEqual(["Fecha", "Qué pasó", "Cantidad"]);
+    const [{ angosto, ancho, visiblesAngosto }] = filasDeLista(html);
+    expect(visiblesAngosto).toHaveLength(3);
+    expect(angosto.classList.contains("@3xl:hidden")).toBe(true);
+    expect(texto(angosto)).toContain("Botella 500 mlPedido 10 sep");
+    expect(texto(angosto)).not.toContain("·");
+    expect(texto(angosto)).toContain(texto(ancho.quien));
+    for (const bloque of [angosto, ancho.pedido]) expect(bloque.querySelector('a[href="/stock/lotes/l1"]')).not.toBeNull();
+    for (const bloque of [angosto, ancho.quien]) expect(bloque.querySelector('a[href="/revendedores/r1"]')).not.toBeNull();
+  });
+  it("venta y salida: en las dos versiones, los mismos links y textos de 'Quién'", () => {
+    const filas = filasDeLista(
+      render([fila("a", { comprobante_id: "c1" }), fila("b", { motivo: "rotura", nota: "se cayó", vendedor_id: "admin" })]),
+    );
+    for (const { angosto, ancho } of filas) {
+      expect(texto(angosto)).toContain("Botella 500 ml");
+      expect(texto(angosto)).toContain(texto(ancho.quien));
+      expect(texto(angosto)).not.toContain("Pedido"); // sin pedido no hay link
+    }
+    const links = (e: Element) => [...e.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(filas.flatMap((f) => links(f.angosto))).toEqual(filas.flatMap((f) => links(f.ancho.quien)));
+  });
+  it("Eliminar se monta una sola vez por fila, y solo esa celda se ve en angosto cuando se puede", () => {
+    const filas = filasDeLista(render([fila("a", { motivo: "rotura" }), fila("b", { entrega_id: "e1" })]));
+    const botones = filas.map((f) => f.fila.querySelectorAll("button").length);
+    expect(botones).toEqual([1, 0]);
+    expect(filas.map((f) => f.visiblesAngosto.length)).toEqual([4, 3]);
+    expect(filas[0].visiblesAngosto[3].querySelector("button")).not.toBeNull();
+  });
+});
 
 describe("TablaMovimientosStock", () => {
   it("entrega: pastilla, − rojo/normal, persona con link, pedido con link y fecha de la entrega en el title", () => {
@@ -120,6 +176,51 @@ describe("CuadreStock", () => {
   const html = renderToStaticMarkup(
     <CuadreStock cuadre={armarCuadre(filas, ["p2", "p5"], rango)} presentaciones={pres} rango={rango} filtro={FILTRO_MOVIMIENTOS_POR_DEFECTO} />,
   );
+  const tablas = (h: string) => [...dom(h).querySelectorAll("table")];
+  const links = (t: Element) =>
+    [...t.querySelectorAll("a")].map((a) => `${a.getAttribute("aria-label")} -> ${a.getAttribute("href")}`).sort();
+  const celdas = (t: Element) => [...t.querySelectorAll("tr")].map((tr) => [...tr.children].map(texto));
+
+  it("dos versiones, se ve una sola: la ancha desde @3xl y la angosta por debajo", () => {
+    const [ancha, angosta] = tablas(html);
+    expect(tablas(html)).toHaveLength(2);
+    expect([...ancha.classList]).toEqual(expect.arrayContaining(["hidden", "@3xl:table"]));
+    expect(angosta.classList.contains("@3xl:hidden")).toBe(true);
+    expect(links(angosta)).toEqual(links(ancha));
+    expect(links(angosta).length).toBeGreaterThan(0);
+  });
+  it("angosta: la tabla dada vuelta, se lee como una cuenta", () => {
+    expect(celdas(tablas(html)[1])).toEqual([
+      ["Concepto", "250 ml", "500 ml", "Total"],
+      ["Había el 1/12", "0", "100", "100"],
+      ["Entraron", "0", "0", "0"],
+      ["Entregas a revendedoras", "0", "−30", "−30"],
+      ["Ventas directas (neto)", "0", "0", "0"],
+      ["Devoluciones", "0", "0", "0"],
+      ["Otras salidas", "0", "0", "0"],
+      ["Hay hoy", "0", "70", "70"],
+    ]);
+  });
+  it("angosta: tres tamaños, sin presentación usa el nombre, 'Había' ilegible y stock negativo", () => {
+    const rangoTodo = rangoPeriodo("todo", "2026-12-21");
+    const h = renderToStaticMarkup(
+      <CuadreStock
+        cuadre={armarCuadre(prepararFilas([fila("1", { producto_id: "b", cantidad: 3 })], new Set()), ["p2", "p5", "b"], rangoTodo)}
+        presentaciones={[...pres, { productoId: "b", nombre: "Bidón", presentacionMl: null }]}
+        rango={rangoTodo}
+        filtro={{ ...FILTRO_MOVIMIENTOS_POR_DEFECTO, productoId: "b", tipo: "salida" }}
+      />,
+    );
+    const [ancha, angosta] = tablas(h);
+    const filas = celdas(angosta);
+    expect(filas[0]).toEqual(["Concepto", "250 ml", "500 ml", "Bidón", "Total"]);
+    expect(filas[1].slice(1)).toEqual(["—", "—", "—", "—"]);
+    expect(filas.at(-1)?.slice(1)).toEqual(["0", "0", "-3", "-3"]);
+    for (const t of [ancha, angosta]) {
+      const elegidas = [...t.querySelectorAll('a[aria-current="true"]')];
+      expect(elegidas.map((a) => a.getAttribute("aria-label"))).toEqual(["Bidón, Salida: −3. Ver los movimientos"]);
+    }
+  });
   it("celdas con valor son links con tamaño y tipo; los 0 no", () => {
     expect(html).toContain("/stock/movimientos?t=p5&amp;k=entrega");
     expect(html).toContain("−30");
