@@ -18,6 +18,7 @@ import { NEGOCIO } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
 import { validarMontoDeposito } from "@/lib/dominio/tareas";
 import { MEDIOS_DESTINO_TRANSFERENCIA } from "@/lib/dominio/transferencias";
+import { Aviso } from "@/components/ui/aviso";
 import { CLASE_CAJA_MONTO, CLASE_INPUT_MONTO_GRANDE } from "@/components/ui/campo";
 
 const ERRORES: Record<string, string> = {
@@ -35,8 +36,9 @@ type DepositarRapidoProps = {
   /** Nombre de quien tiene la plata si NO es quien mira (otro admin registra
    * que la pasó); `null`/sin definir = es mi plata. */
   tenedorNombre?: string | null;
-  /** Cuenta preseleccionada (`cajas.destino_efectivo`). */
-  medioInicial: MedioPago;
+  /** Cuenta preseleccionada (`cajas.destino_efectivo`); `null` = no se pudo
+   * leer: no se marca ninguna y se avisa. */
+  medioInicial: MedioPago | null;
 };
 
 /**
@@ -63,7 +65,7 @@ export function DepositarRapido({
   const router = useRouter();
   const refrescarTareas = useRefrescarTareas();
   const [medio, setMedio] = useState<MedioPago | null>(
-    MEDIOS_DESTINO_TRANSFERENCIA.includes(medioInicial) ? medioInicial : null,
+    medioInicial !== null && MEDIOS_DESTINO_TRANSFERENCIA.includes(medioInicial) ? medioInicial : null,
   );
 
   const {
@@ -150,6 +152,11 @@ export function DepositarRapido({
         />
         <div>
           <span className="text-[15px] font-semibold text-text">Cuenta destino</span>
+          {medioInicial === null && (
+            <Aviso role="alert" className="mt-1.5">
+              No pudimos leer la cuenta del efectivo. Elegí dónde la pasaste.
+            </Aviso>
+          )}
           <MedioPagoChips
             value={medio}
             onChange={setMedio}

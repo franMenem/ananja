@@ -35,7 +35,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => supabaseFalso() }));
 vi.mock("@/lib/sesion-actual", () => ({ sesionActual: async () => ({ vendedor: { id: "yo" } }) }));
-vi.mock("@/lib/data/plata", () => ({ obtenerDestinoEfectivo: async () => "banco" }));
+vi.mock("@/lib/data/plata", () => ({ leerDestinoEfectivo: async () => ({ data: "banco", error: null }) }));
 vi.mock("@/lib/data/tareas", () => ({
   cargarTareas: async () => {
     if (datos.fallanTareas) throw new Error("falla de prueba");

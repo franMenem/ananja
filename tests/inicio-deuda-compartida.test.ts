@@ -178,3 +178,20 @@ describe("cargarInicio — stock, insumos y aceite", () => {
     },
   );
 });
+
+describe("cargarInicio — cuenta destino del efectivo", () => {
+  it("usa la cuenta marcada", async () => {
+    const { supabase } = fakeSupabase({ cajas: [{ medio_pago: "banco" }] });
+    expect((await cargarInicio(supabase)).medioDeposito).toBe("banco");
+  });
+
+  it("sin ninguna marcada cae en Mercado Pago", async () => {
+    const { supabase } = fakeSupabase({});
+    expect((await cargarInicio(supabase)).medioDeposito).toBe("mercado_pago");
+  });
+
+  it("si la lectura falla es null: no se preselecciona nada", async () => {
+    const { supabase } = fakeSupabase({}, ["cajas"]);
+    expect((await cargarInicio(supabase)).medioDeposito).toBeNull();
+  });
+});

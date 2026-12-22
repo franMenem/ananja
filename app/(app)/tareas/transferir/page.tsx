@@ -3,8 +3,8 @@ import { redirect } from "next/navigation";
 /**
  * `/tareas/transferir` — ruta vieja de la tarea agregada "efectivo" (una
  * sola caja "efectivo" con un único destino configurado, ver
- * `DESTINO_EFECTIVO_DEFAULT`/`obtenerDestinoEfectivo` en
- * `lib/transferencias.ts`). Con "Plata en manos de personas"
+ * `DESTINO_EFECTIVO_DEFAULT`/`leerDestinoEfectivo` en
+ * `lib/data/plata.ts`). Con "Plata en manos de personas"
  * (`supabase/migrations/0037_plata_en_manos.sql`, ver memoria "Plata:
  * rediseño") ese modelo dejó de existir: la plata en efectivo ya no es un
  * pozo agregado sino que está en mano de cada persona, y cada una tiene su

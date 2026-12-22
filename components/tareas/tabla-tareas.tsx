@@ -26,8 +26,8 @@ export function TablaTareas({
   etiqueta,
 }: {
   tareas: Tarea[];
-  /** Cuenta preseleccionada en "Pasar a la cuenta". */
-  medioDeposito: MedioPago;
+  /** Cuenta preseleccionada en "Pasar a la cuenta"; `null` = no se pudo leer. */
+  medioDeposito: MedioPago | null;
   /** `aria-label` de la tarjeta, si no hay un título que la nombre. */
   etiqueta?: string;
 }) {

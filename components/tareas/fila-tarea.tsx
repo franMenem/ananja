@@ -15,7 +15,7 @@ import { LinkBoton } from "@/components/ui/link-boton";
  * su pantalla con "Ver". Server Component: a los botones de acción solo les
  * pasa datos planos.
  */
-export function AccionDeTarea({ tarea, medioDeposito }: { tarea: Tarea; medioDeposito: MedioPago }) {
+export function AccionDeTarea({ tarea, medioDeposito }: { tarea: Tarea; medioDeposito: MedioPago | null }) {
   const { accion } = tarea;
   return accion?.tipo === "confirmar_pago" ? (
     <ConfirmarPagoRapido

@@ -12,7 +12,7 @@ import { listarGastosConCategoria, listarMargenVentas } from "@/lib/data/gananci
 import {
   listarDeudaClienteMontos,
   listarDeudaVendedor,
-  obtenerDestinoEfectivo,
+  leerDestinoEfectivo,
 } from "@/lib/data/plata";
 import { cargarFuentesTareas, completarComprobantes, type FuentesTareas } from "@/lib/data/tareas";
 import { DESTINO_EFECTIVO_DEFAULT } from "@/lib/dominio/transferencias";
@@ -66,7 +66,8 @@ export interface InicioDatos {
   errorTareas: boolean;
   /** Alguna lectura secundaria de Tareas falló (`FuentesTareas.aviso`). */
   avisoTareas: string | null;
-  medioDeposito: MedioPago;
+  /** Cuenta preseleccionada en "Pasar a la cuenta"; `null` = no se pudo leer. */
+  medioDeposito: MedioPago | null;
   /** `v_cuenta_ananja.total_centavos` — la cifra de `/plata`. */
   cuentaTotalCentavos: number | null;
   /** Plata en manos de personas, con el criterio de `/plata`. */
@@ -124,7 +125,7 @@ export async function cargarInicio(supabase: SupabaseClient<Database>): Promise<
     supabase.from("v_stock_actual").select("*").order("presentacion_ml", { ascending: true }),
   );
 
-  const [fuentes, stockRes, enManosRes, recetasRes, tanqueRes, cuentaRes, destinoEfectivo] = await Promise.all([
+  const [fuentes, stockRes, enManosRes, recetasRes, tanqueRes, cuentaRes, destinoRes] = await Promise.all([
     cargarFuentesTareas(supabase, { miVendedorId, hoy, stockActual }).catch(
       (error: unknown): FuentesTareas | null => {
         console.error("cargarInicio: tareas", error);
@@ -136,7 +137,7 @@ export async function cargarInicio(supabase: SupabaseClient<Database>): Promise<
     supabase.from("recetas").select("producto_id, insumo_id, cantidad, insumos(tipo)"),
     supabase.from("v_tanque_aceite").select("*"),
     supabase.from("v_cuenta_ananja").select("*").maybeSingle(),
-    obtenerDestinoEfectivo(supabase),
+    leerDestinoEfectivo(supabase),
   ]);
 
   if (stockRes.error) console.error("cargarInicio: stock", stockRes.error);
@@ -185,7 +186,7 @@ export async function cargarInicio(supabase: SupabaseClient<Database>): Promise<
     totalTareas: tareas.length,
     errorTareas: fuentes === null,
     avisoTareas: fuentes?.aviso ?? null,
-    medioDeposito: destinoEfectivo ?? DESTINO_EFECTIVO_DEFAULT,
+    medioDeposito: destinoRes.error ? null : (destinoRes.data ?? DESTINO_EFECTIVO_DEFAULT),
     cuentaTotalCentavos: cuentaRes.error ? null : (cuentaRes.data?.total_centavos ?? null),
     enManosCentavos: fuentes ? resumirPlataEnManos(fuentes.plataEnManos).totalCentavos : null,
     leDebenCentavos,

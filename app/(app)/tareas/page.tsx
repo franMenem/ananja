@@ -16,7 +16,7 @@ import {
 import { Tarjeta } from "@/components/ui/tarjeta";
 import { hoyISO } from "@/lib/fechas";
 import { cargarTareas, completarComprobantes } from "@/lib/data/tareas";
-import { obtenerDestinoEfectivo } from "@/lib/data/plata";
+import { leerDestinoEfectivo } from "@/lib/data/plata";
 import { DESTINO_EFECTIVO_DEFAULT } from "@/lib/dominio/transferencias";
 import { cuandoAviso } from "@/lib/dominio/tareas-tabla";
 import { leerAvisos } from "@/lib/notificaciones";
@@ -55,7 +55,7 @@ export default async function TareasPage() {
         return null;
       },
     ),
-    obtenerDestinoEfectivo(supabase),
+    leerDestinoEfectivo(supabase),
     leerAvisos(supabase),
   ]);
   // Si falla, se muestra el error en vez de "Todo al día" sobre datos incompletos.
@@ -135,7 +135,7 @@ export default async function TareasPage() {
           ) : (
             <TablaTareas
               tareas={tareas}
-              medioDeposito={destino ?? DESTINO_EFECTIVO_DEFAULT}
+              medioDeposito={destino.error ? null : (destino.data ?? DESTINO_EFECTIVO_DEFAULT)}
               etiqueta="Para hacer"
             />
           )}

@@ -235,12 +235,6 @@ export async function leerDestinoEfectivo(supabase: Supa): Promise<Leido<MedioPa
   return { data: (data?.medio_pago as MedioPago | undefined) ?? null, error: null };
 }
 
-/** Como {@link leerDestinoEfectivo}, sin el error (Inicio y Tareas, que
- * preseleccionan la cuenta en "Pasar a la cuenta"). */
-export async function obtenerDestinoEfectivo(supabase: Supa): Promise<MedioPago | null> {
-  return (await leerDestinoEfectivo(supabase)).data;
-}
-
 /** Lo que Ananja debe, de las dos fuentes que arma este archivo para el
  * bloque "Lo que debe Ananja" de Inicio/Plata. */
 export interface DeudaAnanja {

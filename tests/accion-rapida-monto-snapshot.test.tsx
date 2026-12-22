@@ -43,6 +43,9 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+const rpc = vi.fn(async () => ({ error: null }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+
 import { DepositarRapido } from "@/components/tareas/depositar-rapido";
 
 let mounted: { root: Root; container: HTMLDivElement }[] = [];
@@ -99,5 +102,27 @@ describe("DepositarRapido / PagarDiferenciaRapido — snapshot antes de useAccio
       />,
     );
     expect(html).toMatchSnapshot();
+  });
+});
+
+describe("DepositarRapido sin poder leer la cuenta del efectivo", () => {
+  it("no marca ninguna, avisa y no guarda hasta elegir", () => {
+    montarYAbrir(<DepositarRapido tenedorId="tenedor-3" montoCentavos={150000} medioInicial={null} />);
+    const hoja = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(hoja.textContent).toContain("No pudimos leer la cuenta del efectivo. Elegí dónde la pasaste.");
+    expect(hoja.querySelectorAll('[aria-pressed="false"]')).toHaveLength(2);
+    expect(hoja.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0);
+
+    const guardar = [...hoja.querySelectorAll("button")].find((b) => b.textContent?.includes("Guardar depósito"))!;
+    act(() => {
+      guardar.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(hoja.textContent).toContain("Elegí Mercado Pago o Banco.");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("con la cuenta leída no hay aviso", () => {
+    montarYAbrir(<DepositarRapido tenedorId="tenedor-4" montoCentavos={150000} medioInicial="banco" />);
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain("No pudimos leer");
   });
 });
