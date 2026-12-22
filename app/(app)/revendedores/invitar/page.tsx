@@ -48,7 +48,7 @@ export default async function InvitarPage() {
       title="Sumar persona"
       pregunta="¿A quién sumamos al equipo?"
       backHref="/revendedores"
-      backLabel="Volver a revendedores"
+      backLabel="Volver a revendedoras"
       gap={8}
       pb
     >

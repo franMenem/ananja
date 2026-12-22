@@ -22,12 +22,16 @@ export default async function MisVentasPage() {
   // `app/(mi)/layout.tsx` ya garantiza acceso — `revendedor` nunca
   // debería ser `null` acá, pero se cubre igual (lista vacía) en vez de
   // asumirlo con `!`.
-  const [{ data: ventas }, { data: productos }] = await Promise.all([
+  const [{ data: ventas, error: errorVentas }, { data: productos, error: errorProductos }] = await Promise.all([
     revendedor
       ? listarVentasRevendedor(supabase, revendedor.id)
       : Promise.resolve({ data: [], error: null }),
     listarProductosPublicos(supabase),
   ]);
+
+  // Con la lectura caída no se usan filas parciales: ni resumen, ni totales,
+  // ni "no hay ventas".
+  if (errorVentas) return <MisVentasVista meses={null} />;
 
   const nombrePorProducto = new Map((productos ?? []).map((p) => [p.id, p.nombre]));
 
@@ -65,5 +69,5 @@ export default async function MisVentasPage() {
     }
   }
 
-  return <MisVentasVista meses={meses} />;
+  return <MisVentasVista meses={meses} sinProductos={errorProductos !== null} />;
 }

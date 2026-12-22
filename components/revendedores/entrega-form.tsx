@@ -109,7 +109,7 @@ export function EntregaForm({
               : `Registrar devolución de ${vendedorNombre}`
         }
         backHref={volverHref ?? `/revendedores/${vendedorId}`}
-        backLabel={volverLabel ?? "Volver al revendedor"}
+        backLabel={volverLabel ?? "Volver a la ficha"}
       />
 
       <FormularioEntrega

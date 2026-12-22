@@ -33,8 +33,8 @@ export default async function DevolucionRevendedorPage({
   if (!revendedor) {
     return (
       <div className="flex flex-col gap-6 pb-8">
-        <VolverLink href="/revendedores" label="revendedores" />
-        <p className="text-[16px] text-text-muted">No encontramos este revendedor.</p>
+        <VolverLink href="/revendedores" label="revendedoras" />
+        <p className="text-[16px] text-text-muted">No encontramos esta revendedora.</p>
       </div>
     );
   }

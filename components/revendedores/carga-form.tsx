@@ -286,7 +286,7 @@ export function CargaForm({
       <SetFormHeader
         title={guardado.revisando ? "Revisá todo" : titulo}
         backHref={`/revendedores/${vendedorId}`}
-        backLabel="Volver al revendedor"
+        backLabel="Volver a la ficha"
       />
 
       {/* Se oculta (no se desmonta) durante la revisión: "Volver a editar"

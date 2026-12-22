@@ -36,8 +36,11 @@ type PagoFormProps = {
   vendedorId: string;
   /** Su encargado (admin activo), o `null` = paga directo a la Cuenta Ananja. */
   encargado: EncargadoPago | null;
-  debeCentavos: number;
-  pendienteCentavos: number;
+  /** `null` = no se pudo leer la deuda (se puede informar el pago igual). */
+  debeCentavos: number | null;
+  /** `null` = no se pudieron leer los pagos anteriores. */
+  pendienteCentavos: number | null;
+  /** Precarga del monto; solo se usa si se leyeron la deuda y los pagos. */
   sugeridoCentavos: number;
 };
 
@@ -68,7 +71,10 @@ export function PagoForm({
   const opciones = mediosPermitidosPago(encargado);
   const destino = encargado?.nombre ?? NEGOCIO.nombre;
 
-  const [monto, setMonto] = useState(sugeridoCentavos > 0 ? formatMontoDisplay(sugeridoCentavos) : "");
+  const sabeCuanto = debeCentavos !== null && pendienteCentavos !== null;
+  const [monto, setMonto] = useState(
+    sabeCuanto && sugeridoCentavos > 0 ? formatMontoDisplay(sugeridoCentavos) : "",
+  );
   const [medioPago, setMedioPago] = useState<MedioPago | null>(null);
   const [fecha, setFecha] = useState(hoyISO());
   const [archivo, setArchivo] = useState<File | null>(null);
@@ -140,9 +146,17 @@ export function PagoForm({
         <div className="flex flex-col gap-1 text-[16px]">
           <span className="text-text">
             Le debés a {NEGOCIO.nombre}{" "}
-            <span className="font-semibold tabular-nums text-accent">{formatCentavos(debeCentavos)}</span>
+            <span className="font-semibold tabular-nums text-accent">
+              {debeCentavos === null ? "—" : formatCentavos(debeCentavos)}
+            </span>
           </span>
-          {pendienteCentavos > 0 && (
+          {debeCentavos === null && (
+            <MensajeError>No se pudo cargar tu deuda. Podés informar el pago igual.</MensajeError>
+          )}
+          {pendienteCentavos === null && (
+            <MensajeError>No se pudieron cargar tus pagos anteriores: si ya avisaste este pago, no lo repitas.</MensajeError>
+          )}
+          {pendienteCentavos !== null && pendienteCentavos > 0 && (
             <span className="text-text-muted">
               Ya informaste{" "}
               <span className="font-semibold tabular-nums text-text">

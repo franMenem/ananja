@@ -1,10 +1,10 @@
 import { MiGananciaVista } from "@/components/mi/ganancia-vista";
-import { obtenerDeudaVendedor } from "@/lib/data/revendedores";
+import { leerDeudaVendedor } from "@/lib/data/revendedores";
 import { calcularDeudaConPendientes, historialPagos, ponerTextoDestino } from "@/lib/dominio/pagos-revendedor";
 import { pagoComoHistorial, rendicionComoHistorial } from "@/lib/dominio/revendedores";
 import {
   listarPagosRevendedor,
-  obtenerMiEncargado,
+  leerMiEncargado,
   listarRendicionesRevendedor,
   listarVentasRevendedor,
 } from "@/lib/revendedores";
@@ -28,37 +28,54 @@ export default async function MiGananciaPage() {
   // debería ser `null` acá, pero se cubre igual (todo en 0) en vez de
   // asumirlo con `!`.
   const vacio = Promise.resolve({ data: [], error: null });
-  const [{ data: ventas }, { data: pagos }, { data: rendiciones }, deuda, encargado] = await Promise.all([
+  const sinDato = Promise.resolve({ data: null, error: null });
+  // Cada lectura conserva su `error`: la vista muestra "—" o un aviso, nunca
+  // $0, "Al día" ni "Todavía no…".
+  const [ventas, pagos, rendiciones, deuda, encargado] = await Promise.all([
     revendedor ? listarVentasRevendedor(supabase, revendedor.id) : vacio,
     revendedor ? listarPagosRevendedor(supabase, revendedor.id) : vacio,
     revendedor ? listarRendicionesRevendedor(supabase, revendedor.id) : vacio,
-    revendedor ? obtenerDeudaVendedor(supabase, revendedor.id) : Promise.resolve(null),
-    revendedor ? obtenerMiEncargado(supabase) : Promise.resolve(null),
+    revendedor ? leerDeudaVendedor(supabase, revendedor.id) : sinDato,
+    revendedor ? leerMiEncargado(supabase) : sinDato,
   ]);
 
-  const historial = pagos.map(pagoComoHistorial);
+  const historial = pagos.data.map(pagoComoHistorial);
   const resumenDeuda = calcularDeudaConPendientes(
-    deuda ?? 0,
+    deuda.data ?? 0,
     historial.map((p) => ({ montoCentavos: p.montoCentavos, estado: p.estado })),
   );
   // A quién se lo dio: solo se conoce al encargado actual (RLS); cualquier
   // otro destinatario figura como "Un encargado de Ananja".
   const movimientos = ponerTextoDestino(
-    historialPagos(historial, rendiciones.map(rendicionComoHistorial)),
-    { nombrePorId: new Map(encargado ? [[encargado.id, encargado.nombre]] : []), contexto: "revendedora" },
+    historialPagos(historial, rendiciones.data.map(rendicionComoHistorial)),
+    {
+      nombrePorId: new Map(encargado.data ? [[encargado.data.id, encargado.data.nombre]] : []),
+      contexto: "revendedora",
+    },
   );
 
   return (
     <MiGananciaVista
-      ventas={ventas.map((v) => ({
-        fecha: v.fecha,
-        cantidad: v.cantidad,
-        precioVentaCentavos: v.precio_venta_centavos,
-        precioCostoCentavos: v.precio_costo_centavos,
-      }))}
-      debeCentavos={resumenDeuda.debeCentavos}
-      pendienteCentavos={resumenDeuda.pendienteCentavos}
-      movimientos={movimientos}
+      ventas={
+        ventas.error
+          ? null
+          : ventas.data.map((v) => ({
+              fecha: v.fecha,
+              cantidad: v.cantidad,
+              precioVentaCentavos: v.precio_venta_centavos,
+              precioCostoCentavos: v.precio_costo_centavos,
+            }))
+      }
+      debeCentavos={deuda.error ? null : resumenDeuda.debeCentavos}
+      pendienteCentavos={pagos.error ? null : resumenDeuda.pendienteCentavos}
+      // Sin encargado leído no se nombra a quién fue la plata (como en `/mi`).
+      movimientos={
+        pagos.error || rendiciones.error
+          ? null
+          : encargado.error
+            ? movimientos.map((m) => ({ ...m, destinoTexto: null }))
+            : movimientos
+      }
     />
   );
 }

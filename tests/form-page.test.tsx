@@ -193,7 +193,7 @@ const COMBOS: Combo[] = [
     nombre: "720/gap-8/pb-8/sin leading-none (revendedores/invitar)",
     title: "Sumar persona",
     backHref: "/revendedores",
-    backLabel: "Volver a revendedores",
+    backLabel: "Volver a revendedoras",
     leadingNone: false,
     maxWidth: 720,
     gap: 8,
@@ -264,7 +264,7 @@ describe("FormHeaderDesktop leído desde un SetFormHeader de un componente hijo 
         <SetFormHeader
           title={revisando ? "Revisá todo" : "Cargar movimiento"}
           backHref="/revendedores/1"
-          backLabel="Volver al revendedor"
+          backLabel="Volver a la ficha"
         />
       );
     }

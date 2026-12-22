@@ -87,7 +87,7 @@ export default async function CargaUnificadaPage({
   if (!revendedor || !esRevendedora) {
     return (
       <div className="flex flex-col gap-6 pb-8">
-        <VolverLink href="/revendedores" label="revendedores" />
+        <VolverLink href="/revendedores" label="revendedoras" />
         <p className="text-[16px] text-text-muted">No encontramos esta revendedora.</p>
       </div>
     );
