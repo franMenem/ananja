@@ -136,6 +136,26 @@ describe("ParticipanteFeria: errores dentro de la hoja", () => {
     expect(alertas().length).toBe(0);
   });
 
+  it("reabrir sin botellas en el depósito: la hoja queda abierta con los números del detalle", async () => {
+    reabrir.mockResolvedValueOnce({
+      error: {
+        message: "DEPOSITO_SIN_BOTELLAS",
+        code: "P0001",
+        details: JSON.stringify({ producto: "Aceite 250", producto_id: "a", lote_id: "l1", disponible: 1, sale: 4 }),
+      },
+    });
+    montar({ estado: "cerrada" });
+    await clic("Reabrir");
+    await clic("Sí, reabrir");
+    expect(hoja()).not.toBeNull();
+    expect(alertas().length).toBe(1);
+    expect(hoja()!.contains(alertas()[0])).toBe(true);
+    expect(alertas()[0].textContent).toBe(
+      "No se puede reabrir: saca 4 botellas de Aceite 250 de ese pedido y queda 1. Corregí o eliminá antes la salida que las usó.",
+    );
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("cargar degustación sin producto: aviso dentro de la hoja; con error del servidor queda abierta y conserva lo elegido", async () => {
     cargarDeg.mockResolvedValueOnce({ error: { message: "ALGO_RARO" } });
     montar({ estado: "pendiente" });

@@ -96,7 +96,7 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
   /** Corre la acción de la hoja abierta: con error la hoja queda abierta con el mensaje; sin error se cierra. */
   async function ejecutar(
     tipo: HojaAbierta["tipo"],
-    accion: () => PromiseLike<{ error: { message: string } | null }>,
+    accion: () => PromiseLike<{ error: { message: string; details?: string | null } | null }>,
   ): Promise<boolean> {
     if (trabajando !== null) return false;
     setTrabajando(tipo);
@@ -104,7 +104,7 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
     const { error: rpcError } = await accion();
     setTrabajando(null);
     if (rpcError) {
-      setError(mensajeErrorFeria(rpcError.message));
+      setError(mensajeErrorFeria(rpcError.message, rpcError.details));
       return false;
     }
     setHoja(null);
