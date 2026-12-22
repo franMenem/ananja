@@ -351,18 +351,38 @@ describe("mesesEjeX", () => {
 
 describe("mesesConEtiqueta", () => {
   const v = [0, 150, 500, 320, 780, 420, 0, 0, 0, 0, 0, 0];
-  it("ancho: todos los meses con venta", () => {
-    expect(mesesConEtiqueta(v, false)).toEqual([1, 2, 3, 4, 5]);
+  it("máximo y último con dato", () => {
+    expect(mesesConEtiqueta([0, 100, 0, 0, 500, 0, 0, 0, 0, 300, 0, 0])).toEqual([4, 9]);
   });
-  it("angosto: máximo y último con dato", () => {
-    expect(mesesConEtiqueta([0, 100, 0, 0, 500, 0, 0, 0, 0, 300, 0, 0], true)).toEqual([4, 9]);
+  it("máximo pegado al último deja solo el máximo", () => {
+    expect(mesesConEtiqueta(v)).toEqual([4]);
   });
-  it("angosto: máximo pegado al último deja solo el máximo", () => {
-    expect(mesesConEtiqueta(v, true)).toEqual([4]);
+  const conMeses = (montos: Record<number, number>) =>
+    Array.from({ length: 12 }, (_, m) => montos[m] ?? 0);
+
+  it("máximo octubre y diciembre alto, solo octubre", () => {
+    expect(mesesConEtiqueta(conMeses({ 9: 900, 11: 800 }))).toEqual([9]);
   });
-  it("angosto: un solo mes o ninguno", () => {
-    expect(mesesConEtiqueta([0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0], true)).toEqual([5]);
-    expect(mesesConEtiqueta(new Array(12).fill(0), true)).toEqual([]);
+  it("máximo mayo y último octubre o diciembre, los dos", () => {
+    expect(mesesConEtiqueta(conMeses({ 4: 900, 9: 800 }))).toEqual([4, 9]);
+    expect(mesesConEtiqueta(conMeses({ 4: 900, 11: 800 }))).toEqual([4, 11]);
+  });
+  it("máximo mayo y último septiembre, solo mayo", () => {
+    expect(mesesConEtiqueta(conMeses({ 4: 900, 8: 800 }))).toEqual([4]);
+  });
+  it("máximo repetido toma el primero; enero reserva hacia adentro", () => {
+    expect(mesesConEtiqueta(conMeses({ 0: 900, 7: 900 }))).toEqual([0, 7]);
+    expect(mesesConEtiqueta(conMeses({ 0: 900, 6: 800 }))).toEqual([0]);
+  });
+  it("febrero reserva como enero y noviembre como diciembre", () => {
+    expect(mesesConEtiqueta(conMeses({ 1: 900, 8: 800 }))).toEqual([1, 8]);
+    expect(mesesConEtiqueta(conMeses({ 1: 900, 7: 800 }))).toEqual([1]);
+    expect(mesesConEtiqueta(conMeses({ 3: 900, 10: 800 }))).toEqual([3, 10]);
+    expect(mesesConEtiqueta(conMeses({ 4: 900, 10: 800 }))).toEqual([4]);
+  });
+  it("un solo mes o ninguno", () => {
+    expect(mesesConEtiqueta([0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0])).toEqual([5]);
+    expect(mesesConEtiqueta(new Array(12).fill(0))).toEqual([]);
   });
 });
 

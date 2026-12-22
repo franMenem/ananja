@@ -149,24 +149,38 @@ export function mesesEjeX(angosto: boolean): number[] {
   return angosto ? todos.filter((m) => m % 2 === 0) : todos;
 }
 
+/** Lo que reserva cada etiqueta de valor, en meses: unos 80 px con el área
+ * de trazado más angosta, lo que ocupa "$ 999,9 mil". */
+const MESES_POR_ETIQUETA = 4.5;
+
+/** Tramo del eje (en meses, 0 a 11) que ocupa la etiqueta de un mes, según
+ * cómo la ancla `translateXDeValor` en `grafico-lineas.tsx`: enero y
+ * febrero hacia adelante, noviembre y diciembre hacia atrás, el resto
+ * centrado. */
+function tramoEtiqueta(mes: number): [number, number] {
+  if (mes <= 1) return [mes, mes + MESES_POR_ETIQUETA];
+  if (mes >= 10) return [mes - MESES_POR_ETIQUETA, mes];
+  return [mes - MESES_POR_ETIQUETA / 2, mes + MESES_POR_ETIQUETA / 2];
+}
+
 /**
- * Qué meses (con valor > 0) llevan la etiqueta de valor sobre el punto.
- * Ancho: todos. Angosto no hay lugar para todas sin pisarse, así que solo
- * se rotulan el mes de mayor valor y el último mes con dato (el resto se ve
- * tocando el punto, que abre el tooltip); si quedan a menos de 2 meses de
- * distancia se deja uno solo, el máximo (un pico siempre tiene el espacio de
- * arriba libre; el mes en curso ya se distingue por el aro del punto).
+ * Qué meses (con valor > 0) llevan la etiqueta de valor sobre el punto. No
+ * hay ancho en el que entren las 12 sin pisarse, así que se rotula el mes de
+ * mayor valor (el primero, si se repite) y, si sus tramos no se cruzan,
+ * también el último mes con dato. El resto se lee en la tabla o la lista de
+ * abajo y tocando el mes. No mira la altura de los puntos.
  */
-export function mesesConEtiqueta(valores: number[], angosto: boolean): number[] {
+export function mesesConEtiqueta(valores: number[]): number[] {
   const conVenta: number[] = [];
   valores.forEach((valor, mes) => {
     if (valor > 0) conVenta.push(mes);
   });
-  if (!angosto || conVenta.length <= 1) return conVenta;
+  if (conVenta.length <= 1) return conVenta;
 
   const ultimo = conVenta[conVenta.length - 1];
   const maximo = conVenta.reduce((mejor, mes) => (valores[mes] > valores[mejor] ? mes : mejor));
-  return Math.abs(ultimo - maximo) < 2 ? [maximo] : [maximo, ultimo].sort((a, b) => a - b);
+  if (maximo === ultimo) return [maximo];
+  return tramoEtiqueta(maximo)[1] <= tramoEtiqueta(ultimo)[0] ? [maximo, ultimo] : [maximo];
 }
 
 /** Alto aproximado, en px, que ocupa una etiqueta de valor + su separación

@@ -69,8 +69,7 @@ const PAD_ABAJO = 32;
  * resultado puede tener uno más o uno menos. */
 const INTERVALOS_EJE_Y = 3;
 /** Ancho mínimo, en px reales de pantalla (no unidades de `viewBox`), para
- * el que asumimos que entran los 12 meses y todas las etiquetas de valor
- * sin amontonarse. Por debajo, se muestra un mes de cada dos (siempre
+ * el que asumimos que entran los 12 meses del eje X sin amontonarse. Por debajo, se muestra un mes de cada dos (siempre
  * incluyendo el actual) — spec del 2026-09-11 "on narrow widths it's OK to
  * show every other label, but never overlap". */
 const ANCHO_ANGOSTO_PX = 480;
@@ -126,12 +125,27 @@ function translateXDeMes(mes: number, angosto = false): string {
   return "translateX(-50%)";
 }
 
+/** Lo mismo para las etiquetas de valor, que son más anchas que el nombre
+ * del mes: febrero se ancla como enero y noviembre como diciembre (centradas,
+ * en celular tapaban los números del eje Y). */
+function translateXDeValor(mes: number): string {
+  if (mes <= 1) return translateXDeMes(0);
+  if (mes >= 10) return translateXDeMes(11);
+  return translateXDeMes(mes);
+}
+
 /** Borde entre los "carriles" de hit-area de cada mes (mitad de camino
  * entre un mes y el siguiente) — el hit-area de enero llega hasta el borde
  * izquierdo del gráfico, el de diciembre hasta el derecho. */
 function bordeMes(mes: number, lado: "izq" | "der"): number {
   if (lado === "izq") return mes === 0 ? 0 : (xDeMes(mes - 1) + xDeMes(mes)) / 2;
   return mes === 11 ? ANCHO : (xDeMes(mes) + xDeMes(mes + 1)) / 2;
+}
+
+/** En la tabla visible, las columnas de los años anteriores (todas menos la
+ * primera) solo aparecen con lugar. */
+function claseColumna(compacto: boolean, indice: number): string {
+  return !compacto && indice > 0 ? " hidden pl-3 @xl:table-cell" : "";
 }
 
 /**
@@ -263,7 +277,7 @@ export function GraficoLineas({
                   onClick={() => alternar(serie.etiqueta)}
                   disabled={deshabilitado}
                   aria-pressed={activo}
-                  className={`flex items-center gap-1.5 border border-border px-2.5 py-1.5 text-[14px] disabled:opacity-40 ${
+                  className={`flex min-h-11 items-center gap-1.5 rounded-full border border-border px-2.5 py-1.5 text-[14px] disabled:opacity-40 ${
                     activo ? "bg-primary text-primary-foreground" : "bg-surface-raised text-text"
                   }`}
                 >
@@ -437,7 +451,7 @@ export function GraficoLineas({
               return (
                 <span
                   key={nombre}
-                  className="absolute text-[13px] text-text-muted"
+                  className="absolute text-[13px] whitespace-nowrap text-text-muted"
                   style={{
                     left: `${pctX(mesEtiqueta)}%`,
                     top: `${((alto - PAD_ABAJO + 8) / alto) * 100}%`,
@@ -449,19 +463,20 @@ export function GraficoLineas({
               );
             })}
 
-            {/* Números sobre los puntos del año en curso — solo los meses
-                con venta, adelgazado en angosto (ver `mesesConEtiqueta`). */}
+            {/* Números sobre los puntos del año en curso — solo el máximo y,
+                si entra, el último (ver `mesesConEtiqueta`). */}
             {serieActual &&
-              mesesConEtiqueta(serieActual.valores, angosto).map((mesEtiqueta) => {
+              mesesConEtiqueta(serieActual.valores).map((mesEtiqueta) => {
                 const abajo = ladoEtiqueta(serieActual.valores, mesEtiqueta, graphMax, alto) === "abajo";
                 return (
                   <span
                     key={mesEtiqueta}
-                    className="absolute bg-background px-0.5 text-[13px] font-medium text-text tabular-nums"
+                    data-etiqueta-valor={mesEtiqueta}
+                    className="absolute bg-background px-0.5 text-[13px] font-medium whitespace-nowrap text-text tabular-nums"
                     style={{
                       left: `${pctX(mesEtiqueta)}%`,
                       top: `${pctY(serieActual.valores[mesEtiqueta], graphMax, alto)}%`,
-                      transform: `${translateXDeMes(mesEtiqueta)} ${
+                      transform: `${translateXDeValor(mesEtiqueta)} ${
                         abajo ? "translateY(6px)" : "translateY(calc(-100% - 6px))"
                       }`,
                     }}
@@ -537,18 +552,25 @@ export function GraficoLineas({
           compacto (detalle completo de /ganancia); en compacto queda
           `sr-only` (el resumen embebido ya tiene el número grande arriba,
           pero un lector de pantalla igual debe poder acceder al detalle
-          mes a mes — spec 2026-09-11 punto 5). */}
+          mes a mes — spec 2026-09-11 punto 5). En angosto, la tabla visible
+          deja una sola columna de año (el más reciente) y los demás van
+          debajo de ese monto; lo oculto es `display:none`, así cada monto
+          se lee una sola vez. */}
       {seriesActivas.length > 0 && (
-        <div className={compacto ? "sr-only" : "overflow-x-auto"}>
-          <table className={compacto ? undefined : "min-w-[480px] w-full text-[16px]"}>
-            <caption className="sr-only">Ventas por mes, un año por columna</caption>
+        <div className={compacto ? "sr-only" : "@container overflow-x-auto"}>
+          <table className={compacto ? undefined : "w-full text-[16px]"}>
+            <caption className="sr-only">{leyenda}</caption>
             <thead>
               <tr className="border-b border-border text-[13px] text-text-muted">
                 <th scope="col" className="py-2 text-left font-normal">
                   Mes
                 </th>
-                {seriesActivas.map((serie) => (
-                  <th key={serie.etiqueta} scope="col" className="py-2 text-right font-normal">
+                {seriesActivas.map((serie, i) => (
+                  <th
+                    key={serie.etiqueta}
+                    scope="col"
+                    className={`py-2 text-right font-normal${claseColumna(compacto, i)}`}
+                  >
                     {serie.etiqueta}
                   </th>
                 ))}
@@ -557,12 +579,22 @@ export function GraficoLineas({
             <tbody>
               {NOMBRES_MES.map((nombre, mesFila) => (
                 <tr key={nombre} className="border-b border-border">
-                  <th scope="row" className="py-2 text-left font-normal text-text">
+                  <th scope="row" className="py-2 text-left align-top font-normal text-text">
                     {nombre}
                   </th>
-                  {seriesActivas.map((serie) => (
-                    <td key={serie.etiqueta} className="py-2 text-right tabular-nums text-text-muted">
+                  {seriesActivas.map((serie, i) => (
+                    <td
+                      key={serie.etiqueta}
+                      className={`py-2 text-right align-top whitespace-nowrap tabular-nums text-text-muted${claseColumna(compacto, i)}`}
+                    >
                       {formatCentavos(serie.valores[mesFila])}
+                      {!compacto &&
+                        i === 0 &&
+                        seriesActivas.slice(1).map((otra) => (
+                          <span key={otra.etiqueta} className="block text-[13px] @xl:hidden">
+                            {otra.etiqueta} {formatCentavos(otra.valores[mesFila])}
+                          </span>
+                        ))}
                     </td>
                   ))}
                 </tr>
