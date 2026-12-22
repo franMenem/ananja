@@ -34,6 +34,16 @@ const INTERIOR_LINK = "transition-colors hover:bg-background";
 const SELECCIONADA = "bg-primary-2 shadow-[inset_0_0_0_2px_var(--color-primary)] hover:bg-primary-2";
 const TH = "border-b border-line py-2 pl-3 pr-3 text-right align-bottom font-normal whitespace-normal";
 
+// Angosto (tarjeta de menos de 48rem): la tabla dada vuelta, una columna por
+// tamaño. Mismo criterio de `p-0` + padding en el hijo; `th` y `td` de una
+// columna usan el mismo padding lateral para quedar alineados.
+const INTERIOR_ANGOSTO = "flex min-h-11 w-full items-center justify-end px-1 text-[15px] @max-[18rem]:text-[14px]";
+const INTERIOR_ANGOSTO_ULTIMA = "flex min-h-11 w-full items-center justify-end pl-1 pr-4 text-[15px] @max-[18rem]:text-[14px] lg:pr-5";
+const TH_ANGOSTO = "border-b border-line px-1 py-2 text-right align-bottom text-[13px] font-normal";
+const TH_ANGOSTO_ULTIMA = "border-b border-line py-2 pl-1 pr-4 text-right align-bottom text-[13px] font-normal lg:pr-5";
+const CONCEPTO =
+  "sticky left-0 z-10 border-b border-line pl-4 pr-1 py-1 text-left align-middle text-[13px] leading-tight @max-[18rem]:pr-0.5 @max-[18rem]:text-[12px] lg:pl-5";
+
 type ClaveNumero = "entraron" | "entregas" | "ventas" | "devoluciones" | "otras";
 
 const COLUMNAS: { clave: ClaveNumero; titulo: string; tipo: TipoMovimientoStock; signo: 1 | -1 }[] = [
@@ -57,26 +67,57 @@ function Numero({
   href,
   elegida,
   aria,
+  interior = INTERIOR,
 }: {
   valor: number;
   signo: 1 | -1;
   href: string;
   elegida: boolean;
   aria: string;
+  interior?: string;
 }) {
   const color = signo === 1 && valor !== 0 ? "text-secondary" : "text-text";
   if (valor === 0) {
-    return <div className={`${INTERIOR} text-text-muted tabular-nums`}>0</div>;
+    return <div className={`${interior} text-text-muted tabular-nums`}>0</div>;
   }
   return (
     <LinkFiltro
       href={href}
       aria-label={aria}
       aria-current={elegida ? "true" : undefined}
-      className={`${INTERIOR} ${INTERIOR_LINK} ${elegida ? SELECCIONADA : ""}`}
+      className={`${interior} ${INTERIOR_LINK} ${elegida ? SELECCIONADA : ""}`}
     >
       <span className={`font-semibold tabular-nums ${color}`}>{conSigno(valor, signo)}</span>
     </LinkFiltro>
+  );
+}
+
+/** Número tocable de un concepto: mismo link, `aria-label` y resaltado en las dos versiones. */
+function NumeroDeConcepto({
+  columna,
+  n,
+  filtro,
+  productoId,
+  nombre,
+  interior,
+}: {
+  columna: (typeof COLUMNAS)[number];
+  n: NumerosCuadre;
+  filtro: FiltroMovimientos;
+  /** "" = columna o fila Total. */
+  productoId: string;
+  nombre: string;
+  interior?: string;
+}) {
+  return (
+    <Numero
+      valor={n[columna.clave]}
+      signo={columna.signo}
+      href={hrefMovimientos({ productoId, tipo: columna.tipo }, filtro)}
+      elegida={filtro.productoId === productoId && filtro.tipo === columna.tipo}
+      aria={`${nombre}, ${etiquetaTipo(columna.tipo)}: ${conSigno(n[columna.clave], columna.signo)}. Ver los movimientos`}
+      interior={interior}
+    />
   );
 }
 
@@ -98,13 +139,7 @@ function Fila({
       </td>
       {COLUMNAS.map((c) => (
         <td key={c.clave} className={CELDA_CON_BOTON}>
-          <Numero
-            valor={n[c.clave]}
-            signo={c.signo}
-            href={hrefMovimientos({ productoId, tipo: c.tipo }, filtro)}
-            elegida={filtro.productoId === productoId && filtro.tipo === c.tipo}
-            aria={`${nombre}, ${etiquetaTipo(c.tipo)}: ${conSigno(n[c.clave], c.signo)}. Ver los movimientos`}
-          />
+          <NumeroDeConcepto columna={c} n={n} filtro={filtro} productoId={productoId} nombre={nombre} />
         </td>
       ))}
     </>
@@ -112,9 +147,109 @@ function Fila({
 }
 
 /**
+ * El cuadre para la tarjeta angosta: la misma información dada vuelta (una
+ * fila por concepto, una columna por tamaño y Total), así se lee como una
+ * cuenta y entra sin deslizar.
+ */
+function CuadreAngosto({
+  cuadre,
+  presentaciones,
+  nombres,
+  rango,
+  filtro,
+}: {
+  cuadre: Cuadre;
+  presentaciones: PresentacionCuadre[];
+  nombres: ReadonlyMap<string, string>;
+  rango: RangoPeriodo;
+  filtro: FiltroMovimientos;
+}) {
+  const rotulos = rotulosCuadre(rango);
+  const cortos = new Map(
+    presentaciones.map((p) => [
+      p.productoId,
+      p.presentacionMl === null ? nombreDePresentacion(p) : formatPresentacion(p.presentacionMl),
+    ]),
+  );
+  const columnas = [
+    ...cuadre.filas.map((n) => ({
+      productoId: n.productoId,
+      n: n as NumerosCuadre,
+      nombre: nombres.get(n.productoId) ?? "Producto",
+      titulo: cortos.get(n.productoId) ?? "Producto",
+      // La presentación corta no se parte ("500 ml"); un nombre sí puede.
+      corto: presentaciones.some((p) => p.productoId === n.productoId && p.presentacionMl !== null),
+      interior: INTERIOR_ANGOSTO,
+    })),
+    { productoId: "", n: cuadre.total, nombre: "Total", titulo: "Total", corto: true, interior: INTERIOR_ANGOSTO_ULTIMA },
+  ];
+  return (
+    <table className="w-full border-separate border-spacing-0 text-[16px] @3xl:hidden">
+      <thead>
+        <tr className="text-[14px] text-text-muted">
+          <th scope="col" className={`${CONCEPTO} bg-surface`}>
+            <span className="sr-only">Concepto</span>
+          </th>
+          {columnas.map((col) => (
+            <th key={col.productoId} scope="col" className={`${col.productoId ? TH_ANGOSTO : TH_ANGOSTO_ULTIMA} ${col.corto ? "whitespace-nowrap" : ""}`}>
+              {col.titulo}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row" className={`${CONCEPTO} bg-surface font-normal text-text`}>
+            {rotulos.habia}
+          </th>
+          {columnas.map((col) => (
+            <td key={col.productoId} className={CELDA_CON_BOTON}>
+              <div className={`${col.interior} text-text-muted tabular-nums`}>{col.n.habia === null ? "—" : col.n.habia}</div>
+            </td>
+          ))}
+        </tr>
+        {COLUMNAS.map((c) => (
+          <tr key={c.clave}>
+            <th scope="row" className={`${CONCEPTO} bg-surface font-normal text-text`}>
+              {c.titulo}
+            </th>
+            {columnas.map((col) => (
+              <td key={col.productoId} className={CELDA_CON_BOTON}>
+                <NumeroDeConcepto
+                  columna={c}
+                  n={col.n}
+                  filtro={filtro}
+                  productoId={col.productoId}
+                  nombre={col.nombre}
+                  interior={col.interior}
+                />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr className="bg-background">
+          <th scope="row" className={`${CONCEPTO} bg-background font-bold text-text`}>
+            {rotulos.hay}
+          </th>
+          {columnas.map((col) => (
+            <td key={col.productoId} className={CELDA_PIE}>
+              <div className={`${col.interior} font-bold tabular-nums text-text`}>{col.n.hay}</div>
+            </td>
+          ))}
+        </tr>
+      </tfoot>
+    </table>
+  );
+}
+
+/**
  * Tarjeta "Cuadre": una fila por tamaño + Total. Había + Entraron − Entregas
  * − Ventas (neto) + Devoluciones − Otras salidas = Hay. Tocar un número del
  * medio filtra la lista de abajo (por tamaño y tipo; en Total, solo por tipo).
+ * Con la tarjeta angosta se muestra dada vuelta (`CuadreAngosto`): la otra
+ * queda en `display: none`, así un lector de pantalla lee una sola.
  */
 export function CuadreStock({
   cuadre,
@@ -142,7 +277,7 @@ export function CuadreStock({
       {/* `@container` evita que el `min-w` de la tabla ensanche la página: el scroll queda dentro de la tarjeta. */}
       <div className="@container">
         <div className="isolate -mx-4 overflow-x-auto lg:-mx-5">
-          <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[16px]">
+          <table className="hidden w-full min-w-[760px] border-separate border-spacing-0 text-[16px] @3xl:table">
             <thead>
               <tr className="text-[14px] text-text-muted">
                 <th
@@ -199,13 +334,7 @@ export function CuadreStock({
                 </td>
                 {COLUMNAS.map((c) => (
                   <td key={c.clave} className={CELDA_PIE}>
-                    <Numero
-                      valor={cuadre.total[c.clave]}
-                      signo={c.signo}
-                      href={hrefMovimientos({ productoId: "", tipo: c.tipo }, filtro)}
-                      elegida={filtro.productoId === "" && filtro.tipo === c.tipo}
-                      aria={`Total, ${etiquetaTipo(c.tipo)}: ${conSigno(cuadre.total[c.clave], c.signo)}. Ver los movimientos`}
-                    />
+                    <NumeroDeConcepto columna={c} n={cuadre.total} filtro={filtro} productoId="" nombre="Total" />
                   </td>
                 ))}
                 <td className={CELDA_PIE}>
@@ -214,6 +343,13 @@ export function CuadreStock({
               </tr>
             </tfoot>
           </table>
+          <CuadreAngosto
+            cuadre={cuadre}
+            presentaciones={presentaciones}
+            nombres={nombres}
+            rango={rango}
+            filtro={filtro}
+          />
         </div>
       </div>
       <p className="text-[13px] text-text-muted">

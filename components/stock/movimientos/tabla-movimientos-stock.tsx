@@ -21,6 +21,19 @@ const TH = "border-b border-line px-3 py-2 font-normal whitespace-normal";
 const LINK = "inline-flex min-h-11 items-center text-text underline decoration-[#d0cec8] underline-offset-4";
 const LINK_ACCION = "inline-flex min-h-11 items-center text-[15px] font-medium text-primary underline underline-offset-4";
 
+// Angosto (tarjeta de menos de 48rem): quedan Fecha | Qué pasó | Cantidad.
+// Cada fila es una grilla con anchos fijos (encabezado y cuerpo, a 0 px) y el
+// borde va en la fila. La celda de "Eliminar" cae debajo de "Qué pasó": así el
+// botón y su hoja se montan una sola vez. Los `role` explícitos mantienen la
+// tabla para el lector de pantalla aunque cambie el `display`.
+const SOLO_ANCHO = "@max-3xl:hidden";
+const SOLO_ANGOSTO = "@3xl:hidden";
+const FILA_ANGOSTA =
+  "@max-3xl:grid @max-3xl:grid-cols-[4.5rem_minmax(0,1fr)_4.75rem] @max-3xl:content-start @max-3xl:border-b @max-3xl:border-line";
+const FECHA_ANGOSTA = "@max-3xl:col-start-1 @max-3xl:row-start-1 @max-3xl:row-span-2 @max-3xl:border-0 @max-3xl:pr-0";
+const QUE_PASO_ANGOSTA = "@max-3xl:col-start-2 @max-3xl:row-start-1 @max-3xl:min-w-0 @max-3xl:border-0 @max-3xl:px-2";
+const CANTIDAD_ANGOSTA = "@max-3xl:col-start-3 @max-3xl:row-start-1 @max-3xl:row-span-2 @max-3xl:border-0 @max-3xl:pr-4 @max-3xl:pl-0";
+
 const VARIANTE: Record<TipoMovimientoStock, VariantePastilla> = {
   entrada: "ok",
   entrega: "aviso",
@@ -101,7 +114,8 @@ function Quien({
 
 /**
  * Lista de movimientos de `/stock/movimientos`: Fecha | Qué pasó | Tamaño |
- * Pedido | Cantidad | Quién | acciones. Recibe las filas ya filtradas y
+ * Pedido | Cantidad | Quién | acciones; con la tarjeta angosta, Fecha | Qué
+ * pasó (con lo demás adentro) | Cantidad. Recibe las filas ya filtradas y
  * recortadas; los nombres vienen resueltos (`resolverQuien`).
  */
 export function TablaMovimientosStock({
@@ -119,36 +133,44 @@ export function TablaMovimientosStock({
     <section aria-label="Movimientos de botellas" className="overflow-hidden rounded-2xl border border-border bg-surface">
       <div className="@container">
         <div className="isolate overflow-x-auto">
-          <table className="w-full min-w-[720px] border-separate border-spacing-0 text-[16px]">
-            <thead>
-              <tr className="text-left text-[14px] text-text-muted">
+          <table
+            role="table"
+            className="w-full border-separate border-spacing-0 text-[16px] @max-3xl:block @3xl:min-w-[720px]"
+          >
+            <thead role="rowgroup" className="@max-3xl:block">
+              <tr role="row" className={`text-left text-[14px] text-text-muted ${FILA_ANGOSTA}`}>
                 <th
                   scope="col"
-                  className="sticky left-0 z-10 border-b border-line bg-surface px-4 py-2 text-left font-normal lg:px-5"
+                  role="columnheader"
+                  className={`sticky left-0 z-10 border-b border-line bg-surface px-4 py-2 text-left font-normal lg:px-5 ${FECHA_ANGOSTA}`}
                 >
                   Fecha
                 </th>
-                <th scope="col" className={`${TH} text-left`}>
+                <th scope="col" role="columnheader" className={`${TH} text-left ${QUE_PASO_ANGOSTA}`}>
                   Qué pasó
                 </th>
-                <th scope="col" className={`${TH} text-left`}>
+                <th scope="col" role="columnheader" className={`${TH} text-left ${SOLO_ANCHO}`}>
                   Tamaño
                 </th>
-                <th scope="col" className={`${TH} text-left`}>
+                <th scope="col" role="columnheader" className={`${TH} text-left ${SOLO_ANCHO}`}>
                   Pedido
                 </th>
-                <th scope="col" className={`${TH} text-right`}>
+                <th scope="col" role="columnheader" className={`${TH} text-right ${CANTIDAD_ANGOSTA}`}>
                   Cantidad
                 </th>
-                <th scope="col" className={`${TH} text-left`}>
+                <th scope="col" role="columnheader" className={`${TH} text-left ${SOLO_ANCHO}`}>
                   Quién
                 </th>
-                <th scope="col" className="relative border-b border-line py-2 pl-3 pr-4 text-right font-normal lg:pr-5">
+                <th
+                  scope="col"
+                  role="columnheader"
+                  className={`relative border-b border-line py-2 pl-3 pr-4 text-right font-normal lg:pr-5 ${SOLO_ANCHO}`}
+                >
                   <span className="sr-only">Acciones</span>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup" className="@max-3xl:block">
               {filas.map((f) => {
                 const entrega = f.entregaId ? entregas.get(f.entregaId) : undefined;
                 const nombre = nombresProducto.get(f.productoId) ?? "Producto";
@@ -163,22 +185,49 @@ export function TablaMovimientosStock({
                   entrega_id: f.entregaId,
                 });
                 return (
-                  <tr key={f.id}>
+                  <tr key={f.id} role="row" className={FILA_ANGOSTA}>
                     <th
                       scope="row"
+                      role="rowheader"
                       title={titulo}
-                      className="sticky left-0 z-10 max-w-[9rem] border-b border-line bg-surface px-4 py-2 text-left align-middle font-normal break-words text-text lg:px-5"
+                      className={`sticky left-0 z-10 max-w-[9rem] border-b border-line bg-surface px-4 py-2 text-left align-middle font-normal break-words text-text lg:px-5 ${FECHA_ANGOSTA}`}
                     >
                       {formatDiaMesAbrev(f.fecha)}
                     </th>
-                    <td className={CELDA}>
+                    <td role="cell" className={`${CELDA} ${QUE_PASO_ANGOSTA}`}>
                       <div className="flex flex-col items-start gap-1">
                         <Pastilla variante={VARIANTE[f.clase]}>{etiquetaTipo(f.clase)}</Pastilla>
                         {f.deshecha && <span className="text-[13px] text-text-muted">Venta deshecha</span>}
                       </div>
+                      {/* Lo que en ancho va en las columnas Tamaño, Pedido y Quién. */}
+                      <div className={`flex min-w-0 flex-col items-start gap-2 pt-1 break-words ${SOLO_ANGOSTO}`}>
+                        <p className="flex flex-wrap items-center gap-x-1.5">
+                          <span>
+                            {nombre}
+                            {/* El punto va con el nombre: si el link baja de renglón, no queda suelto. */}
+                            {f.loteId && (
+                              <span aria-hidden className="text-text-muted">
+                                {" ·"}
+                              </span>
+                            )}
+                          </span>
+                          {f.loteId && (
+                            <Link prefetch={false} href={`/stock/lotes/${f.loteId}`} className={`${LINK_ACCION} whitespace-nowrap`}>
+                              {fechaLote ? `Pedido ${formatDiaMesAbrev(fechaLote)}` : "Pedido"}
+                            </Link>
+                          )}
+                        </p>
+                        {f.clase !== "entrada" && (
+                          <div className="max-w-full [&_a]:min-w-11 [&>div]:items-start [&>div]:gap-2">
+                            <Quien f={f} entrega={entrega} quien={quien} />
+                          </div>
+                        )}
+                      </div>
                     </td>
-                    <td className={`${CELDA} break-words`}>{nombre}</td>
-                    <td className={CELDA_CON_BOTON}>
+                    <td role="cell" className={`${CELDA} break-words ${SOLO_ANCHO}`}>
+                      {nombre}
+                    </td>
+                    <td role="cell" className={`${CELDA_CON_BOTON} ${SOLO_ANCHO}`}>
                       {f.loteId ? (
                         <Link
                           prefetch={false}
@@ -192,15 +241,23 @@ export function TablaMovimientosStock({
                       )}
                     </td>
                     <td
-                      className={`${CELDA} text-right font-semibold tabular-nums ${entra ? "text-secondary" : "text-text"}`}
+                      role="cell"
+                      className={`${CELDA} text-right font-semibold tabular-nums ${entra ? "text-secondary" : "text-text"} ${CANTIDAD_ANGOSTA}`}
                     >
                       {entra ? "+" : "−"}
                       {f.cantidad}
                     </td>
-                    <td className={`${CELDA} max-w-[14rem] break-words`}>
+                    <td role="cell" className={`${CELDA} max-w-[14rem] break-words ${SOLO_ANCHO}`}>
                       <Quien f={f} entrega={entrega} quien={quien} />
                     </td>
-                    <td className="border-b border-line py-2 pl-3 pr-4 text-right align-middle lg:pr-5">
+                    <td
+                      role="cell"
+                      className={`border-b border-line py-2 pl-3 pr-4 text-right align-middle lg:pr-5 ${
+                        borrable
+                          ? "@max-3xl:col-start-2 @max-3xl:row-start-2 @max-3xl:justify-self-start @max-3xl:border-0 @max-3xl:py-0 @max-3xl:pl-2"
+                          : SOLO_ANCHO
+                      }`}
+                    >
                       {borrable && (
                         <EliminarMovimientoStockAccion
                           movimientoId={f.id}
