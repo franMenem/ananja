@@ -1,13 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { FormHeaderDesktop } from "@/components/app/form-header-desktop";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { BotonAccion } from "@/components/boton-accion";
 import { CantidadStepper } from "@/components/cantidad-stepper";
 import { AccionesForm } from "@/components/ui/acciones-form";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { Campo, Entrada, MensajeError } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import { Tarjeta } from "@/components/ui/tarjeta";
@@ -37,6 +40,7 @@ import {
   type LoteCostoRow,
   type RedondeoCosto,
 } from "@/lib/dominio/lotes";
+import { EN_PEDIDOS, esCorte } from "@/lib/dominio/corte";
 import { crearLote } from "@/lib/lotes";
 import { createClient } from "@/lib/supabase/client";
 import { useVendedorActual } from "@/lib/vendedor-actual";
@@ -90,10 +94,19 @@ type LoteFormProps = {
   ultimasComprasEtiquetas?: UltimasComprasEtiquetas;
 };
 
+/** Todo lo que manda un guardado: el aviso lo guarda entero. */
+type Intento = {
+  fecha: string;
+  nota: string | null;
+  items: { producto_id: string; cantidad: number }[];
+  costos: ReturnType<typeof construirPCostosLote>;
+};
+
 type InsumoAlert = {
   insumo: string;
   insumoId: string;
   disponible: number;
+  intento: Intento;
 };
 
 /**
@@ -141,11 +154,11 @@ export function LoteForm({
   );
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
-  // Aviso "insumo insuficiente" → "Guardar igual" / error de conexión →
-  // "Reintentar" (ver `use-guardado-con-aviso.ts`).
+  // Aviso "insumo insuficiente" → "Guardar igual" (ver `use-guardado-con-aviso.ts`).
   const guardado = useGuardadoConAviso<InsumoAlert>();
   const saving = guardado.ocupado;
-  const error = guardado.mensajeError;
+  const error = guardado.error;
+  const recordarFoco = useDevolverFoco(saving);
   // Catálogos para la vista previa de consumo y de costo de etiquetas. Si
   // fallan NO se bloquea el guardado: el descuento real lo calcula
   // `crear_lote` en la base (y avisa INSUMO_INSUFICIENTE); solo falta la
@@ -180,9 +193,6 @@ export function LoteForm({
       },
     ),
   );
-  // Montos reales confirmados en "Revisá el pedido" — se reusan al
-  // "Guardar igual" (INSUMO_INSUFICIENTE) y al reintentar.
-  const redondeosRef = useRef<RedondeoCosto[]>([]);
   const [revisando, setRevisando] = useState(false);
 
   const hayAlMenosUno = Object.values(cantidades).some((c) => c > 0);
@@ -275,49 +285,51 @@ export function LoteForm({
     [costos, productosConCantidad, recetasEtiqueta, etiquetaInsumos, tanqueAceite],
   );
 
-  async function guardarLote(permitirNegativo: boolean) {
-    // El error de conexión queda a la vista mientras se reintenta, para que
-    // el botón "Reintentar" siga en pantalla mostrando su loader.
-    if (!guardado.empezar(permitirNegativo)) return;
-    try {
-      const supabase = createClient();
-      const items = productos
-        .filter((p) => (cantidades[p.id] ?? 0) > 0)
-        .map((p) => ({ producto_id: p.id, cantidad: cantidades[p.id] }));
-      const pCostos = construirPCostosLote(
+  /** `redondeos`: los montos reales confirmados en "Revisá el pedido". */
+  function armarIntento(redondeos: RedondeoCosto[]): Intento {
+    const items = productos
+      .filter((p) => (cantidades[p.id] ?? 0) > 0)
+      .map((p) => ({ producto_id: p.id, cantidad: cantidades[p.id] }));
+    return {
+      fecha,
+      nota: nota.trim() || null,
+      items,
+      costos: construirPCostosLote(
         costos,
         items.map((i) => i.producto_id),
         etiquetaInsumos.map((e) => e.insumoId),
-        redondeosRef.current,
-      );
+        redondeos,
+      ),
+    };
+  }
 
-      const { data: rpcData, error: rpcError } = await crearLote(supabase, {
-        fecha,
-        nota: nota.trim() || null,
-        items,
-        permitirNegativo,
-        costos: pCostos,
-      });
+  async function enviar(intento: Intento, permitirNegativo: boolean) {
+    if (!guardado.empezar(permitirNegativo)) return;
+    recordarFoco();
+    try {
+      const supabase = createClient();
+      const { data: rpcData, error: rpcError } = await crearLote(supabase, { ...intento, permitirNegativo });
 
       if (rpcError) {
         if (rpcError.message === "INSUMO_INSUFICIENTE") {
+          let detail: { insumo?: string; insumo_id?: string; disponible?: number } = {};
           try {
-            const detail = JSON.parse(rpcError.details ?? "{}") as {
-              insumo?: string;
-              insumo_id?: string;
-              disponible?: number;
-            };
-            guardado.avisar({
-              insumo: detail.insumo ?? "un insumo",
-              insumoId: detail.insumo_id ?? "",
-              disponible: detail.disponible ?? 0,
-            });
+            detail = JSON.parse(rpcError.details ?? "{}");
           } catch {
-            guardado.avisar({ insumo: "un insumo", insumoId: "", disponible: 0 });
+            // sin detalle parseable, se muestra sin números
           }
+          guardado.avisar({
+            insumo: detail.insumo ?? "un insumo",
+            insumoId: detail.insumo_id ?? "",
+            disponible: detail.disponible ?? 0,
+            intento,
+          });
           return;
         }
-        guardado.fallar(mensajeErrorLote(rpcError.message, rpcError.details));
+        const mensaje = mensajeErrorLote(rpcError.message, rpcError.details);
+        // Primero los códigos conocidos; recién después, si fue un corte.
+        if (mensaje === mensajeErrorLote(undefined) && esCorte(rpcError)) guardado.cortar(EN_PEDIDOS);
+        else guardado.fallar(mensaje);
         return;
       }
 
@@ -329,11 +341,17 @@ export function LoteForm({
       router.push(loteId ? `/stock/lotes/${loteId}` : "/stock");
       router.refresh();
     } catch {
-      guardado.fallar("No se pudo conectar. Revisá la conexión e intentá de nuevo.", { deConexion: true });
+      guardado.cortar(EN_PEDIDOS);
     } finally {
       // No-op si la máquina ya salió de `enviando` (aviso, error o `completar()`).
       guardado.liberar();
     }
+  }
+
+  /** "Guardar igual": manda lo que se avisó, sin releer el formulario. */
+  async function guardarIgual() {
+    const intento = guardado.avisoVisible?.intento;
+    if (intento) await enviar(intento, true);
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -363,7 +381,6 @@ export function LoteForm({
 
     // Con costos cargados, antes de guardar se pasa por "Revisá el pedido"
     // (0038); sin costos no hay nada que revisar.
-    redondeosRef.current = [];
     const hayCostos =
       construirPCostosLote(
         costos,
@@ -376,10 +393,8 @@ export function LoteForm({
       return;
     }
 
-    await guardarLote(false);
+    await enviar(armarIntento([]), false);
   }
-
-  const reintento = guardado.reintento;
 
   return (
     <div className="flex flex-col gap-5 pb-8">
@@ -397,130 +412,117 @@ export function LoteForm({
           etiquetaNombres={Object.fromEntries(etiquetaInsumos.map((e) => [e.insumoId, e.nombre]))}
           otrosDescripcion={costos.otrosDescripcion}
           saving={saving}
-          error={error}
+          error={error?.mensaje ?? null}
+          lugar={error && !error.deConexion ? error.lugar : undefined}
           onVolver={() => {
             guardado.limpiarError();
             setRevisando(false);
           }}
-          onConfirmar={(redondeos) => {
-            redondeosRef.current = redondeos;
-            void guardarLote(false);
-          }}
+          onConfirmar={(redondeos) => void enviar(armarIntento(redondeos), false)}
         />
       )}
 
       <form onSubmit={handleSubmit} hidden={revisando} className="flex flex-col gap-5">
-        <SeccionForm titulo="Cantidades por tamaño" descripcion="¿Cuántas botellas de cada tamaño?">
-          <div className="flex flex-col">
-            {productos.map((producto) => (
-              <div
-                key={producto.id}
-                className="flex min-w-0 items-center justify-between gap-3 border-b border-border py-3 first:pt-0 last:border-b-0"
-              >
-                <span className="min-w-0 truncate text-[16px] text-text" title={producto.nombre}>
-                  {producto.nombre}
-                </span>
-                <div className="shrink-0">
-                  <CantidadStepper
-                    value={cantidades[producto.id] ?? 0}
-                    onChange={(value) =>
-                      setCantidades((prev) => ({ ...prev, [producto.id]: value }))
-                    }
-                    ariaLabelSufijo={` de ${producto.nombre}`}
-                    disableAtMin={false}
-                  />
+        <CamposBloqueables bloqueado={saving}>
+          <SeccionForm titulo="Cantidades por tamaño" descripcion="¿Cuántas botellas de cada tamaño?">
+            <div className="flex flex-col">
+              {productos.map((producto) => (
+                <div
+                  key={producto.id}
+                  className="flex min-w-0 items-center justify-between gap-3 border-b border-border py-3 first:pt-0 last:border-b-0"
+                >
+                  <span className="min-w-0 truncate text-[16px] text-text" title={producto.nombre}>
+                    {producto.nombre}
+                  </span>
+                  <div className="shrink-0">
+                    <CantidadStepper
+                      value={cantidades[producto.id] ?? 0}
+                      onChange={(value) =>
+                        setCantidades((prev) => ({ ...prev, [producto.id]: value }))
+                      }
+                      ariaLabelSufijo={` de ${producto.nombre}`}
+                      disableAtMin={false}
+                    />
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-          {catalogos.tipo === "error" && (
-            <div className="flex flex-col gap-1">
-              <AvisoCarga mensaje={catalogos.mensaje} onReintentar={reintentarCatalogos} />
-              <p className="text-[14px] leading-snug text-text-muted">
-                Podés guardar igual, pero no vas a ver cuánto va a descontar ni el costo de las etiquetas hasta que cargue.
-              </p>
+              ))}
             </div>
-          )}
-          {consumo.length > 0 && (
-            <p className="text-[14px] leading-snug text-text">
-              Va a descontar:{" "}
-              {consumo
-                .map((c) => {
-                  const insumo = insumos.find((i) => i.id === c.insumo_id);
-                  return insumo
-                    ? `${formatCantidadConUnidad(c.cantidad, insumo.unidad)} de ${insumo.nombre.toLowerCase()}`
-                    : formatCantidadConUnidad(c.cantidad, "unidad");
-                })
-                .join(", ")}
-              .
-            </p>
-          )}
-          <Campo id="fecha" etiqueta="Fecha del pedido">
-            <Entrada
-              type="date"
-              required
-              value={fecha}
-              onChange={(event) => setFecha(event.target.value)}
-              className="tabular-nums"
-            />
-          </Campo>
-        </SeccionForm>
-
-        {productosConCantidad.length > 0 ? (
-          <CostosLoteCampos
-            items={productosConCantidad}
-            recetasEtiqueta={recetasEtiqueta}
-            etiquetas={etiquetaInsumos}
-            value={costos}
-            onChange={setCostos}
-            tanqueAceite={tanqueAceite}
-            aceiteHeredado={aceiteHeredado}
-            ultimasComprasEtiquetas={ultimasComprasEtiquetas}
-          />
-        ) : (
-          <p className="text-[14px] leading-snug text-text-muted">
-            Cargá las cantidades y te pedimos los costos. Se puede cargar el costo del pedido
-            ahora, o completarlo después desde el detalle del pedido.
-          </p>
-        )}
-
-        <Tarjeta className="flex flex-col gap-4">
-          <Campo id="nota" etiqueta="Nota" opcional>
-            <Entrada
-              type="text"
-              value={nota}
-              onChange={(event) => setNota(event.target.value)}
-              placeholder="Ej. producción semana 35"
-            />
-          </Campo>
-
-          {!vendedorLoading && vendedor && (
-            <p className="text-[14px] text-text-muted">
-              Registrando como <span className="font-semibold text-text">{vendedor.nombre}</span>
-            </p>
-          )}
-          {!vendedorLoading && !vendedor && (
-            <MensajeError>
-              Tu usuario no está vinculado a un vendedor. Pedile al dueño que te dé de alta desde el
-              dashboard de Supabase.
-            </MensajeError>
-          )}
-        </Tarjeta>
-
-        {error && (
-          <div className="flex flex-col gap-2">
-            <MensajeError>{error}</MensajeError>
-            {reintento && (
-              <BotonAccion
-                onClick={() => void guardarLote(reintento.conPermiso)}
-                cargando={saving}
-                className="min-h-12 self-start rounded-xl border border-accent px-4 text-[15px] font-semibold text-accent"
-              >
-                Reintentar
-              </BotonAccion>
+            {catalogos.tipo === "error" && (
+              <div className="flex flex-col gap-1">
+                <AvisoCarga mensaje={catalogos.mensaje} onReintentar={reintentarCatalogos} />
+                <p className="text-[14px] leading-snug text-text-muted">
+                  Podés guardar igual, pero no vas a ver cuánto va a descontar ni el costo de las etiquetas hasta que cargue.
+                </p>
+              </div>
             )}
-          </div>
-        )}
+            {consumo.length > 0 && (
+              <p className="text-[14px] leading-snug text-text">
+                Va a descontar:{" "}
+                {consumo
+                  .map((c) => {
+                    const insumo = insumos.find((i) => i.id === c.insumo_id);
+                    return insumo
+                      ? `${formatCantidadConUnidad(c.cantidad, insumo.unidad)} de ${insumo.nombre.toLowerCase()}`
+                      : formatCantidadConUnidad(c.cantidad, "unidad");
+                  })
+                  .join(", ")}
+                .
+              </p>
+            )}
+            <Campo id="fecha" etiqueta="Fecha del pedido">
+              <Entrada
+                type="date"
+                required
+                value={fecha}
+                onChange={(event) => setFecha(event.target.value)}
+                className="tabular-nums"
+              />
+            </Campo>
+          </SeccionForm>
+
+          {productosConCantidad.length > 0 ? (
+            <CostosLoteCampos
+              items={productosConCantidad}
+              recetasEtiqueta={recetasEtiqueta}
+              etiquetas={etiquetaInsumos}
+              value={costos}
+              onChange={setCostos}
+              tanqueAceite={tanqueAceite}
+              aceiteHeredado={aceiteHeredado}
+              ultimasComprasEtiquetas={ultimasComprasEtiquetas}
+            />
+          ) : (
+            <p className="text-[14px] leading-snug text-text-muted">
+              Cargá las cantidades y te pedimos los costos. Se puede cargar el costo del pedido
+              ahora, o completarlo después desde el detalle del pedido.
+            </p>
+          )}
+
+          <Tarjeta className="flex flex-col gap-4">
+            <Campo id="nota" etiqueta="Nota" opcional>
+              <Entrada
+                type="text"
+                value={nota}
+                onChange={(event) => setNota(event.target.value)}
+                placeholder="Ej. producción semana 35"
+              />
+            </Campo>
+
+            {!vendedorLoading && vendedor && (
+              <p className="text-[14px] text-text-muted">
+                Registrando como <span className="font-semibold text-text">{vendedor.nombre}</span>
+              </p>
+            )}
+            {!vendedorLoading && !vendedor && (
+              <MensajeError>
+                Tu usuario no está vinculado a un vendedor. Pedile al dueño que te dé de alta desde el
+                dashboard de Supabase.
+              </MensajeError>
+            )}
+          </Tarjeta>
+        </CamposBloqueables>
+
+        <ErrorDeGuardado error={error} />
 
         <AccionesForm
           etiqueta="Guardar pedido"
@@ -576,7 +578,7 @@ export function LoteForm({
                   Revisar cantidades
                 </button>
                 <BotonAccion
-                  onClick={() => void guardarLote(true)}
+                  onClick={() => void guardarIgual()}
                   cargando={saving}
                   className="min-h-11 flex-1 bg-accent px-4 text-[16px] font-medium text-primary-foreground"
                 >

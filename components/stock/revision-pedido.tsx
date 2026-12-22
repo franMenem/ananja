@@ -4,6 +4,9 @@ import { BOTON_PRIMARIO } from "@/components/ui/boton";
 import { useMemo, useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import type { LugarCorte } from "@/lib/dominio/corte";
 import { useProveedor } from "@/components/stock/proveedor-context";
 import {
   calcularPedido,
@@ -37,6 +40,8 @@ type RevisionPedidoProps = {
   montosIniciales?: Record<string, number>;
   saving: boolean;
   error: string | null;
+  /** Si el guardado se cortó: dónde mirar antes de repetir. */
+  lugar?: LugarCorte;
   onVolver: () => void;
   onConfirmar: (redondeos: RedondeoCosto[]) => void;
 };
@@ -166,6 +171,7 @@ export function RevisionPedido({
   montosIniciales = {},
   saving,
   error,
+  lugar,
   onVolver,
   onConfirmar,
 }: RevisionPedidoProps) {
@@ -251,196 +257,202 @@ export function RevisionPedido({
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="font-display text-[24px] leading-[1.15] text-text">Revisá el pedido</h2>
-        <p className="pt-1.5 text-[14px] leading-[1.5] text-text-muted">
-          Lo que cuesta cada cosa y cuánto le pagás {proveedor.a}. Si te
-          cobraron un monto redondeado, cargalo en &quot;Monto real&quot;: se ajusta lo
-          que le pagás (y el transporte, si va por %) sin cambiar el costo de
-          la {NEGOCIO.envase.singular} — para eso está el precio para el
-          costo de cada renglón.
-        </p>
-      </div>
-
-      {hayYaComprado && (
-        <div className="flex flex-col">
-          <span className="pb-1 text-[14px] text-text-muted">
-            Ya comprado — suma al costo, no se paga ahora
-          </span>
-          {/* El dueño: en un mismo pedido todas las etiquetas van
-              iguales — un solo aviso acá arriba en vez de repetir "+ IVA
-              21%" como si cada renglón pudiera decidirlo por su cuenta. */}
-          {calculo.etiquetas.length > 0 && !entrada.incluyeIva && (
-            <p className="pb-2 text-[14px] leading-snug text-text-muted">
-              Pagaste las etiquetas sin IVA: el costo de cada una de abajo ya
-              suma el 21%.
-            </p>
-          )}
-          {calculo.aceiteCentavos > 0 && entrada.precioLitroAceiteCentavos != null && (
-            <Fila
-              label={NEGOCIO.materiaPrima.nombre}
-              nota="ya comprado"
-              monto={calculo.aceiteCentavos}
-              detalle={notaAceitePedido(litrosAceiteTotal, entrada.precioLitroAceiteCentavos)}
-            />
-          )}
-          {calculo.etiquetas.map((etiqueta) => {
-            const cargada = entrada.etiquetas.find((e) => e.insumoId === etiqueta.insumoId);
-            return (
-              <Fila
-                key={etiqueta.insumoId}
-                label={etiquetaNombres[etiqueta.insumoId] ?? "Etiqueta"}
-                nota="ya comprada"
-                monto={etiqueta.costoCentavos}
-                detalle={cargada && notaEtiquetaPedido(cargada, entrada.ivaPct, entrada.incluyeIva)}
-              />
-            );
-          })}
+      <CamposBloqueables bloqueado={saving}>
+        <div>
+          <h2 className="font-display text-[24px] leading-[1.15] text-text">Revisá el pedido</h2>
+          <p className="pt-1.5 text-[14px] leading-[1.5] text-text-muted">
+            Lo que cuesta cada cosa y cuánto le pagás {proveedor.a}. Si te
+            cobraron un monto redondeado, cargalo en &quot;Monto real&quot;: se ajusta lo
+            que le pagás (y el transporte, si va por %) sin cambiar el costo de
+            la {NEGOCIO.envase.singular} — para eso está el precio para el
+            costo de cada renglón.
+          </p>
         </div>
-      )}
 
-      {hayAPagar && (
-        <div className="flex flex-col">
-          <span className="pb-1 text-[14px] text-text-muted">
-            A pagar {proveedor.a}
-          </span>
-          {calculo.envases.length > 0 && sinIva && (
-            <p className="pb-2 text-[14px] leading-snug text-text-muted">
-              {proveedor.sujeto} te cobra los envases sin IVA: el costo de cada uno de
-              abajo ya suma el 21% — lo que le pagás no cambia.
-            </p>
-          )}
+        {hayYaComprado && (
+          <div className="flex flex-col">
+            <span className="pb-1 text-[14px] text-text-muted">
+              Ya comprado — suma al costo, no se paga ahora
+            </span>
+            {/* El dueño: en un mismo pedido todas las etiquetas van
+                iguales — un solo aviso acá arriba en vez de repetir "+ IVA
+                21%" como si cada renglón pudiera decidirlo por su cuenta. */}
+            {calculo.etiquetas.length > 0 && !entrada.incluyeIva && (
+              <p className="pb-2 text-[14px] leading-snug text-text-muted">
+                Pagaste las etiquetas sin IVA: el costo de cada una de abajo ya
+                suma el 21%.
+              </p>
+            )}
+            {calculo.aceiteCentavos > 0 && entrada.precioLitroAceiteCentavos != null && (
+              <Fila
+                label={NEGOCIO.materiaPrima.nombre}
+                nota="ya comprado"
+                monto={calculo.aceiteCentavos}
+                detalle={notaAceitePedido(litrosAceiteTotal, entrada.precioLitroAceiteCentavos)}
+              />
+            )}
+            {calculo.etiquetas.map((etiqueta) => {
+              const cargada = entrada.etiquetas.find((e) => e.insumoId === etiqueta.insumoId);
+              return (
+                <Fila
+                  key={etiqueta.insumoId}
+                  label={etiquetaNombres[etiqueta.insumoId] ?? "Etiqueta"}
+                  nota="ya comprada"
+                  monto={etiqueta.costoCentavos}
+                  detalle={cargada && notaEtiquetaPedido(cargada, entrada.ivaPct, entrada.incluyeIva)}
+                />
+              );
+            })}
+          </div>
+        )}
 
-          {calculo.envases.map((envase) => {
-            const clave = claveEnvase(envase.productoId);
-            const precioCargado = entrada.envasePorProducto.get(envase.productoId) ?? 0;
-            const precioCostoCargado =
-              entrada.envaseCostoPorProducto?.get(envase.productoId) ?? precioCargado;
-            return (
-              <div key={clave} className="flex flex-col gap-2 border-b border-border py-3">
+        {hayAPagar && (
+          <div className="flex flex-col">
+            <span className="pb-1 text-[14px] text-text-muted">
+              A pagar {proveedor.a}
+            </span>
+            {calculo.envases.length > 0 && sinIva && (
+              <p className="pb-2 text-[14px] leading-snug text-text-muted">
+                {proveedor.sujeto} te cobra los envases sin IVA: el costo de cada uno de
+                abajo ya suma el 21% — lo que le pagás no cambia.
+              </p>
+            )}
+
+            {calculo.envases.map((envase) => {
+              const clave = claveEnvase(envase.productoId);
+              const precioCargado = entrada.envasePorProducto.get(envase.productoId) ?? 0;
+              const precioCostoCargado =
+                entrada.envaseCostoPorProducto?.get(envase.productoId) ?? precioCargado;
+              return (
+                <div key={clave} className="flex flex-col gap-2 border-b border-border py-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <span className="text-[16px] text-text">
+                      Envasado {formatPresentacion(envase.presentacionMl)}
+                    </span>
+                    <span className="text-[14px] text-text-muted tabular-nums">
+                      Costo {formatCentavos(envase.totalCentavos)} · A pagar{" "}
+                      <strong className="font-medium text-primary">
+                        {formatCentavos(envase.aPagarCentavos)}
+                      </strong>
+                    </span>
+                  </div>
+                  <p className="text-[14px] leading-snug text-text-muted tabular-nums">
+                    Pago:{" "}
+                    {notaEnvasePedido(
+                      envase,
+                      precioCargado,
+                      entrada.ivaPct,
+                      entrada.incluyeIva,
+                      entrada.envaseCobradoSinIva,
+                    )}
+                  </p>
+                  <p className="text-[14px] leading-snug text-text-muted tabular-nums">
+                    Costo: {notaCostoEnvasePedido(envase, precioCostoCargado, entrada.ivaPct, sinIva)}
+                  </p>
+                  <MontoReal
+                    id={`monto-real-${clave}`}
+                    calculadoCentavos={envase.calculadoCentavos}
+                    value={valorDe(clave, envase.calculadoCentavos)}
+                    onChange={(v) => setMonto(clave, v)}
+                    abierto={abiertos.has(clave)}
+                    onAbrir={() => abrirMonto(clave)}
+                    onCerrar={() => cerrarMonto(clave)}
+                  />
+                </div>
+              );
+            })}
+
+            {calculo.transporte?.modo === "porcentaje" && (
+              <div className="flex flex-col gap-2 border-b border-border py-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <span className="text-[16px] text-text">
-                    Envasado {formatPresentacion(envase.presentacionMl)}
-                  </span>
+                  <span className="text-[16px] text-text">Transporte {calculo.transporte.pct}%</span>
                   <span className="text-[14px] text-text-muted tabular-nums">
-                    Costo {formatCentavos(envase.totalCentavos)} · A pagar{" "}
+                    A pagar{" "}
                     <strong className="font-medium text-primary">
-                      {formatCentavos(envase.aPagarCentavos)}
+                      {formatCentavos(calculo.transporte.aPagarCentavos)}
                     </strong>
                   </span>
                 </div>
                 <p className="text-[14px] leading-snug text-text-muted tabular-nums">
-                  Pago:{" "}
-                  {notaEnvasePedido(
-                    envase,
-                    precioCargado,
-                    entrada.ivaPct,
-                    entrada.incluyeIva,
-                    entrada.envaseCobradoSinIva,
-                  )}
-                </p>
-                <p className="text-[14px] leading-snug text-text-muted tabular-nums">
-                  Costo: {notaCostoEnvasePedido(envase, precioCostoCargado, entrada.ivaPct, sinIva)}
+                  {notaTransportePctPedido(calculo.transporte)}
                 </p>
                 <MontoReal
-                  id={`monto-real-${clave}`}
-                  calculadoCentavos={envase.calculadoCentavos}
-                  value={valorDe(clave, envase.calculadoCentavos)}
-                  onChange={(v) => setMonto(clave, v)}
-                  abierto={abiertos.has(clave)}
-                  onAbrir={() => abrirMonto(clave)}
-                  onCerrar={() => cerrarMonto(clave)}
+                  id="monto-real-transporte"
+                  calculadoCentavos={calculo.transporte.calculadoCentavos}
+                  value={valorDe(CLAVE_TRANSPORTE, calculo.transporte.calculadoCentavos)}
+                  onChange={(v) => setMonto(CLAVE_TRANSPORTE, v)}
+                  abierto={abiertos.has(CLAVE_TRANSPORTE)}
+                  onAbrir={() => abrirMonto(CLAVE_TRANSPORTE)}
+                  onCerrar={() => cerrarMonto(CLAVE_TRANSPORTE)}
+                  afectaCosto
                 />
               </div>
-            );
-          })}
+            )}
 
-          {calculo.transporte?.modo === "porcentaje" && (
-            <div className="flex flex-col gap-2 border-b border-border py-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <span className="text-[16px] text-text">Transporte {calculo.transporte.pct}%</span>
-                <span className="text-[14px] text-text-muted tabular-nums">
-                  A pagar{" "}
-                  <strong className="font-medium text-primary">
-                    {formatCentavos(calculo.transporte.aPagarCentavos)}
-                  </strong>
-                </span>
-              </div>
-              <p className="text-[14px] leading-snug text-text-muted tabular-nums">
-                {notaTransportePctPedido(calculo.transporte)}
-              </p>
-              <MontoReal
-                id="monto-real-transporte"
-                calculadoCentavos={calculo.transporte.calculadoCentavos}
-                value={valorDe(CLAVE_TRANSPORTE, calculo.transporte.calculadoCentavos)}
-                onChange={(v) => setMonto(CLAVE_TRANSPORTE, v)}
-                abierto={abiertos.has(CLAVE_TRANSPORTE)}
-                onAbrir={() => abrirMonto(CLAVE_TRANSPORTE)}
-                onCerrar={() => cerrarMonto(CLAVE_TRANSPORTE)}
-                afectaCosto
+            {calculo.transporte?.modo === "fijo" && (
+              <Fila label="Transporte" nota="monto fijo" monto={calculo.transporte.aPagarCentavos} />
+            )}
+
+            {calculo.otrosCentavos > 0 && (
+              <Fila
+                label="Otros"
+                nota={otrosDescripcion?.trim() || undefined}
+                monto={calculo.otrosCentavos}
               />
+            )}
+
+            <div className="flex items-baseline justify-between gap-3 pt-3">
+              <span className="text-[14px] text-text-muted">
+                Total a pagar
+              </span>
+              <span className="font-display text-[26px] leading-none text-text tabular-nums">
+                {formatCentavos(calculo.totalAPagarCentavos)}
+              </span>
             </div>
-          )}
-
-          {calculo.transporte?.modo === "fijo" && (
-            <Fila label="Transporte" nota="monto fijo" monto={calculo.transporte.aPagarCentavos} />
-          )}
-
-          {calculo.otrosCentavos > 0 && (
-            <Fila
-              label="Otros"
-              nota={otrosDescripcion?.trim() || undefined}
-              monto={calculo.otrosCentavos}
-            />
-          )}
-
-          <div className="flex items-baseline justify-between gap-3 pt-3">
-            <span className="text-[14px] text-text-muted">
-              Total a pagar
-            </span>
-            <span className="font-display text-[26px] leading-none text-text tabular-nums">
-              {formatCentavos(calculo.totalAPagarCentavos)}
-            </span>
           </div>
-        </div>
-      )}
+        )}
 
-      {calculo.presentaciones.some((p) => p.totalCentavos > 0) && (
-        <div className="flex flex-col gap-1.5 rounded-2xl border border-border bg-surface p-4">
-          <span className="text-[14px] text-text-muted">
-            Costo por {NEGOCIO.envase.singular}
-          </span>
-          {calculo.presentaciones.map((p) => {
-            const hayRedondeo = p.precios.costoAnanjaCentavos !== p.precios.costoAnanjaCalculadoCentavos;
-            return (
-              <div key={p.productoId} className="flex flex-col gap-0.5">
-                <p className="text-[16px] leading-snug tabular-nums text-text">
-                  {variasPresentaciones ? `${formatPresentacion(p.presentacionMl)}: ` : ""}
-                  Costo de producción{" "}
-                  <strong className="font-medium text-primary">
-                    {formatCentavos(p.costoUnitarioCentavos)}
-                  </strong>
-                  {` → Costo Ananja (+${entrada.pcts.gananciaPct}%) `}
-                  <strong className="font-medium text-primary">
-                    {formatCentavos(p.precios.costoAnanjaCentavos)}
-                  </strong>
-                </p>
-                {hayRedondeo && (
-                  <p className="pl-1 text-[14px] leading-snug tabular-nums text-text-muted">
-                    Calculado {formatCentavos(p.precios.costoAnanjaCalculadoCentavos)} — redondeado en
-                    &quot;Costos del pedido&quot;.
+        {calculo.presentaciones.some((p) => p.totalCentavos > 0) && (
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-border bg-surface p-4">
+            <span className="text-[14px] text-text-muted">
+              Costo por {NEGOCIO.envase.singular}
+            </span>
+            {calculo.presentaciones.map((p) => {
+              const hayRedondeo = p.precios.costoAnanjaCentavos !== p.precios.costoAnanjaCalculadoCentavos;
+              return (
+                <div key={p.productoId} className="flex flex-col gap-0.5">
+                  <p className="text-[16px] leading-snug tabular-nums text-text">
+                    {variasPresentaciones ? `${formatPresentacion(p.presentacionMl)}: ` : ""}
+                    Costo de producción{" "}
+                    <strong className="font-medium text-primary">
+                      {formatCentavos(p.costoUnitarioCentavos)}
+                    </strong>
+                    {` → Costo Ananja (+${entrada.pcts.gananciaPct}%) `}
+                    <strong className="font-medium text-primary">
+                      {formatCentavos(p.precios.costoAnanjaCentavos)}
+                    </strong>
                   </p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+                  {hayRedondeo && (
+                    <p className="pl-1 text-[14px] leading-snug tabular-nums text-text-muted">
+                      Calculado {formatCentavos(p.precios.costoAnanjaCalculadoCentavos)} — redondeado en
+                      &quot;Costos del pedido&quot;.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CamposBloqueables>
 
-      {(errorLocal ?? error) && (
-        <p role="alert" className="text-[14px] text-accent">
-          {errorLocal ?? error}
-        </p>
+      {!errorLocal && error && lugar ? (
+        <ErrorDeGuardado error={{ mensaje: error, lugar }} />
+      ) : (
+        (errorLocal ?? error) && (
+          <p role="alert" className="text-[14px] text-accent">
+            {errorLocal ?? error}
+          </p>
+        )
       )}
 
       <div className="flex flex-col gap-2 sm:flex-row">

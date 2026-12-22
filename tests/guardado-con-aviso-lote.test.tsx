@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 // Caracterización de "Nuevo pedido al proveedor" (LoteForm): aviso de insumo →
-// Guardar igual, aviso → Revisar cantidades → reenviar, error de conexión →
-// Reintentar, doble toque.
+// Guardar igual, aviso → Revisar cantidades → reenviar, corte de red,
+// doble toque.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
-type Resp = { data: unknown; error: { message: string; details?: string } | null };
+type Resp = { data: unknown; error: { message: string; details?: string; code?: string } | null };
 const crearLote = vi.fn<(supabase: unknown, args: Record<string, unknown>) => Promise<Resp>>(async () => ({
   data: { lote_id: "l1" },
   error: null,
@@ -61,7 +61,7 @@ const boton = (texto: string) =>
 const guardar = () => document.querySelector<HTMLButtonElement>("form button[type=submit]")!;
 const INSUMO: Resp = {
   data: null,
-  error: { message: "INSUMO_INSUFICIENTE", details: JSON.stringify({ insumo: "Etiqueta", insumo_id: "i1", disponible: 3 }) },
+  error: { message: "INSUMO_INSUFICIENTE", code: "P0001", details: JSON.stringify({ insumo: "Etiqueta", insumo_id: "i1", disponible: 3 }) },
 };
 
 async function cargarYGuardar() {
@@ -86,7 +86,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("LoteForm: aviso de insumo y reintento", () => {
+describe("LoteForm: aviso de insumo y cortes", () => {
   it("guardar bien navega al detalle del pedido y deja el botón ocupado", async () => {
     await montar();
     await cargarYGuardar();
@@ -144,6 +144,19 @@ describe("LoteForm: aviso de insumo y reintento", () => {
     expect(push).toHaveBeenCalledTimes(1);
   });
 
+  it("«Guardar igual» manda lo que se avisó aunque el formulario haya cambiado", async () => {
+    crearLote.mockImplementationOnce(async () => INSUMO);
+    await montar();
+    await cargarYGuardar();
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>("button[aria-label^='Sumar una unidad']")!.click();
+    });
+    await act(async () => {
+      boton("Guardar igual").click();
+    });
+    expect(crearLote.mock.calls[1][1]).toEqual({ ...crearLote.mock.calls[0][1], permitirNegativo: true });
+  });
+
   it("doble toque en Guardar igual: una sola llamada de más", async () => {
     crearLote.mockImplementationOnce(async () => INSUMO);
     await montar();
@@ -157,35 +170,48 @@ describe("LoteForm: aviso de insumo y reintento", () => {
     expect(push).toHaveBeenCalledTimes(1);
   });
 
-  it("excepción de red → 'No se pudo conectar' + Reintentar con el mismo permiso", async () => {
-    crearLote
-      .mockImplementationOnce(async () => INSUMO)
-      .mockImplementationOnce(async () => {
+  it.each([
+    ["code vacío", async (): Promise<Resp> => ({ data: null, error: { message: "TypeError: Failed to fetch", code: "" } })],
+    ["sin code", async (): Promise<Resp> => ({ data: null, error: { message: "<html>502</html>" } })],
+    [
+      "excepción",
+      async (): Promise<Resp> => {
         throw new Error("offline");
-      });
+      },
+    ],
+  ])("corte (%s) con permiso: manda a mirar Pedidos y guardar de nuevo va sin permiso", async (_que, corte) => {
+    crearLote.mockImplementationOnce(async () => INSUMO).mockImplementationOnce(corte);
     await montar();
     await cargarYGuardar();
     await act(async () => {
       boton("Guardar igual").click();
     });
-    expect(document.body.textContent).toContain("No se pudo conectar. Revisá la conexión e intentá de nuevo.");
-    expect(push).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Fijate en Pedidos antes de repetir.");
+    expect(document.querySelector('a[target="_blank"]')!.getAttribute("href")).toBe("/stock/lotes");
     expect(document.body.textContent).not.toContain("Insumo insuficiente");
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Reintentar"))).toBe(false);
 
     await act(async () => {
-      boton("Reintentar").click();
+      guardar().click();
     });
-    expect(permisos()).toEqual([false, true, true]);
-    expect(push).toHaveBeenCalledWith("/stock/lotes/l1");
+    expect(permisos()).toEqual([false, true, false]);
   });
 
-  it("un error común de la RPC se muestra sin 'Reintentar'", async () => {
+  it("los campos quedan fijos mientras se envía", async () => {
+    crearLote.mockImplementationOnce(() => new Promise(() => {}));
+    await montar();
+    await cargarYGuardar();
+    const fijos = ['input[type="date"]', "button[aria-label^='Sumar una unidad']"];
+    expect(fijos.map((sel) => document.querySelector(sel)!.matches(":disabled"))).toEqual([true, true]);
+  });
+
+  it("un error común de la RPC se muestra sin link de corte", async () => {
     crearLote.mockImplementationOnce(async () => ({ data: null, error: { message: "NO_AUTORIZADO" } }));
     await montar();
     await cargarYGuardar();
     expect(push).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain(mensajeErrorLote("NO_AUTORIZADO", undefined));
-    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Reintentar"))).toBe(false);
+    expect(document.querySelector('a[target="_blank"]')).toBeNull();
     expect(guardar().disabled).toBe(false);
   });
 
