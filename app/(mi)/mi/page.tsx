@@ -8,7 +8,7 @@ import {
   listarValorStockMi,
   obtenerMiPlataEnMano,
 } from "@/lib/data/mi";
-import { obtenerDeudaVendedor } from "@/lib/data/revendedores";
+import { leerDeudaVendedor } from "@/lib/data/revendedores";
 import { feriaAbiertaDe } from "@/lib/data/ferias";
 import { accionFeriaInicio, type FeriaInicio } from "@/lib/dominio/feria-mi";
 import { hoyISO } from "@/lib/fechas";
@@ -28,7 +28,7 @@ import {
   listarRendicionesRevendedor,
   listarStockRevendedor,
   listarVentasRevendedor,
-  obtenerMiEncargado,
+  leerMiEncargado,
 } from "@/lib/revendedores";
 import { esCoordinador } from "@/lib/rol-vendedor";
 import { sesionActual } from "@/lib/sesion-actual";
@@ -42,8 +42,8 @@ export const dynamic = "force-dynamic";
  * `/mi` — inicio de la revendedora (o de un admin en su espacio de
  * revendedor): cuánto le debe a Ananja y cuánto informó sin confirmar, con
  * la acción principal "Pagar a {encargado}" / "Pagar a Ananja"; su stock
- * por presentación, con de qué entrega es cada botella y cuánto le debe por
- * ella (0040_revendedores_pagos_precios.sql); sus últimos pagos y su
+ * por tamaño y fecha de entrega (nunca de qué pedido salió) y cuánto le debe
+ * por cada botella (0040_revendedores_pagos_precios.sql); sus últimos pagos y su
  * ganancia. Esta página solo junta los datos; cómo se ven (una columna en
  * mobile, dos en escritorio) está en `components/mi/inicio-vista.tsx`.
  */
@@ -84,43 +84,36 @@ export default async function MiPage() {
   // de renderizar esta página — `revendedor` nunca debería ser `null`
   // acá, pero se cubre igual (todo vacío) en vez de asumirlo con `!`.
   const vacio = Promise.resolve({ data: [], error: null });
-  const [
-    { data: productos },
-    { data: stock },
-    { data: precios },
-    { data: items },
-    { data: ventas },
-    { data: pagos },
-    { data: rendiciones },
-    deuda,
-    { data: valorStock },
-    tieneCoordinadorConMargen,
-    encargado,
-    feriaAbierta,
-  ] = await Promise.all([
-    listarProductosPublicos(supabase),
-    revendedor ? listarStockRevendedor(supabase, revendedor.id) : vacio,
-    revendedor ? listarPreciosRevendedor(supabase, revendedor.id) : vacio,
-    revendedor ? listarEntregaItemsFifo(supabase, revendedor.id) : vacio,
-    revendedor ? listarVentasRevendedor(supabase, revendedor.id) : vacio,
-    revendedor ? listarPagosRevendedor(supabase, revendedor.id) : vacio,
-    revendedor ? listarRendicionesRevendedor(supabase, revendedor.id) : vacio,
-    // RLS de `v_deuda_vendedor` ya filtra a la fila propia para un
-    // revendedor; el `.eq` explícito cubre al admin con espacio propio.
-    revendedor ? obtenerDeudaVendedor(supabase, revendedor.id) : Promise.resolve(null),
-    // "Valor en poder" (0059_valor_stock_revendedor_costo_real.sql): acá,
-    // a diferencia de la ficha de admin, se usa `valor_en_poder_centavos`
-    // (lo que se le cobró A ELLA, no el costo real de Ananja) — es SU
-    // deuda, al precio de quien se lo entregó.
-    revendedor ? listarValorStockMi(supabase, revendedor.id) : vacio,
-    // ¿Lo que tiene en poder se lo cobraron distinto de lo que cuesta
-    // realmente? Solo el sí/no: el costo real ya no se le muestra a quien no
-    // es admin (0074_fotos_costo_entrega_solo_admin.sql).
-    revendedor ? leerStockCobradoConMargen(supabase, revendedor.id) : Promise.resolve(false),
-    revendedor ? obtenerMiEncargado(supabase) : Promise.resolve(null),
-    // Feria abierta donde participa (0078); si falla la lectura, Inicio sigue sin la tarjeta.
-    revendedor ? feriaAbiertaDe(supabase, revendedor.id) : Promise.resolve({ data: null, error: null }),
-  ]);
+  const sinDato = Promise.resolve({ data: null, error: null });
+  // Cada lectura conserva su `error`: si falla, la vista muestra "—" o un
+  // aviso en ese bloque, nunca $0, "Al día" ni "No tenés botellas".
+  const [productos, stock, precios, items, ventas, pagos, rendiciones, deuda, valorStock, margen, encargado, feriaAbierta] =
+    await Promise.all([
+      listarProductosPublicos(supabase),
+      revendedor ? listarStockRevendedor(supabase, revendedor.id) : vacio,
+      revendedor ? listarPreciosRevendedor(supabase, revendedor.id) : vacio,
+      revendedor ? listarEntregaItemsFifo(supabase, revendedor.id) : vacio,
+      revendedor ? listarVentasRevendedor(supabase, revendedor.id) : vacio,
+      revendedor ? listarPagosRevendedor(supabase, revendedor.id) : vacio,
+      revendedor ? listarRendicionesRevendedor(supabase, revendedor.id) : vacio,
+      // RLS de `v_deuda_vendedor` ya filtra a la fila propia para un
+      // revendedor; el `.eq` explícito cubre al admin con espacio propio.
+      revendedor ? leerDeudaVendedor(supabase, revendedor.id) : sinDato,
+      // "Valor en poder" (0059_valor_stock_revendedor_costo_real.sql): acá,
+      // a diferencia de la ficha de admin, se usa `valor_en_poder_centavos`
+      // (lo que se le cobró A ELLA, no el costo real de Ananja) — es SU
+      // deuda, al precio de quien se lo entregó.
+      revendedor ? listarValorStockMi(supabase, revendedor.id) : vacio,
+      // ¿Lo que tiene en poder se lo cobraron distinto de lo que cuesta
+      // realmente? Solo el sí/no: el costo real ya no se le muestra a quien no
+      // es admin (0074_fotos_costo_entrega_solo_admin.sql).
+      revendedor
+        ? leerStockCobradoConMargen(supabase, revendedor.id)
+        : Promise.resolve({ data: false, error: null }),
+      revendedor ? leerMiEncargado(supabase) : sinDato,
+      // Feria abierta donde participa (0078).
+      revendedor ? feriaAbiertaDe(supabase, revendedor.id) : sinDato,
+    ]);
 
   const feriaData = feriaAbierta.data;
   const feria: FeriaInicio | null =
@@ -139,32 +132,35 @@ export default async function MiPage() {
 
   // "Valor en poder" total y a quién se lo debe (0059): si lo que le
   // cobraron (valor_en_poder_centavos) es distinto de lo que cuesta
-  // realmente (`tieneCoordinadorConMargen`), quien se lo entregó le
+  // realmente (`margen`), quien se lo entregó le
   // cobra con margen — un coordinador, nunca un admin (que siempre cobra
   // al costo real) — así que corresponde el nombre de su encargado. Si
   // coinciden (no hay margen, o no tiene nada en poder todavía), sigue
   // siendo "Ananja" — mismo criterio que ya usa esta pantalla para "Le
   // debés a {encargado}" en la deuda de lo vendido.
-  const valorEnPoderCentavos = (valorStock ?? []).reduce((acc, f) => acc + (f.valor_en_poder_centavos ?? 0), 0);
+  const valorEnPoderCentavos = valorStock.data.reduce((acc, f) => acc + (f.valor_en_poder_centavos ?? 0), 0);
 
-  const stockPorProducto = new Map(stock.map((s) => [s.producto_id, s.en_poder ?? 0]));
-  const precioManualPorProducto = new Map(precios.map((p) => [p.producto_id, p.precio_centavos]));
-  const tramos = stockPorEntrega(items, ventasComoFifo(ventas)).filter((t) => t.quedan > 0);
+  const stockPorProducto = new Map(stock.data.map((s) => [s.producto_id, s.en_poder ?? 0]));
+  const precioManualPorProducto = new Map(precios.data.map((p) => [p.producto_id, p.precio_centavos]));
+  const tramos = stockPorEntrega(items.data, ventasComoFifo(ventas.data)).filter((t) => t.quedan > 0);
   const deudaResumen = calcularDeudaConPendientes(
-    deuda ?? 0,
-    pagos.map((p) => ({ montoCentavos: p.monto_centavos, estado: pagoComoHistorial(p).estado })),
+    deuda.data ?? 0,
+    pagos.data.map((p) => ({ montoCentavos: p.monto_centavos, estado: pagoComoHistorial(p).estado })),
   );
   // A quién se lo dio: la revendedora solo conoce a su encargado actual
   // (RLS); cualquier otro destinatario figura como "Un encargado de Ananja".
   const movimientos = ponerTextoDestino(
-    historialPagos(pagos.map(pagoComoHistorial), rendiciones.map(rendicionComoHistorial)),
-    { nombrePorId: new Map(encargado ? [[encargado.id, encargado.nombre]] : []), contexto: "revendedora" },
+    historialPagos(pagos.data.map(pagoComoHistorial), rendiciones.data.map(rendicionComoHistorial)),
+    {
+      nombrePorId: new Map(encargado.data ? [[encargado.data.id, encargado.data.nombre]] : []),
+      contexto: "revendedora",
+    },
   );
 
   // `v_productos_publicos` reporta columnas nullable (toda vista lo hace en
   // los tipos generados), pero `id` es la PK de `productos` — nunca es null
   // en la práctica. Filtrarlo acá deja el resto del componente sin `?`/`!`.
-  const catalogo: StockProductoMi[] = (productos ?? [])
+  const catalogo: StockProductoMi[] = productos.data
     .filter((p): p is typeof p & { id: string } => p.id !== null)
     .map((p) => {
       const precioManual = precioManualPorProducto.get(p.id) ?? null;
@@ -185,9 +181,10 @@ export default async function MiPage() {
     });
 
   // Aviso de pago rechazado: solo si todavía debe, se rechazó hace poco y
-  // no hubo después otro pago ni una rendición (ver la función).
-  const pagoRechazado = pagoRechazadoParaAvisar(
-    pagos.map((p) => ({
+  // no hubo después otro pago ni una rendición (ver la función). Si no se
+  // pudo leer alguna de las tres cosas, no se sabe si corresponde.
+  const pagoRechazado = pagos.error || rendiciones.error || deuda.error ? null : pagoRechazadoParaAvisar(
+    pagos.data.map((p) => ({
       estado: pagoEstado(p.estado),
       createdAt: p.created_at,
       resueltoEn: p.resuelto_en,
@@ -195,7 +192,7 @@ export default async function MiPage() {
       fecha: p.fecha,
       motivoRechazo: p.motivo_rechazo,
     })),
-    rendiciones.map((r) => ({ createdAt: r.created_at })),
+    rendiciones.data.map((r) => ({ createdAt: r.created_at })),
     deudaResumen.debeCentavos,
     hoyISO(),
   );
@@ -213,13 +210,29 @@ export default async function MiPage() {
       nombre={revendedor?.nombre ?? null}
       debeCentavos={deudaResumen.debeCentavos}
       pendienteCentavos={deudaResumen.pendienteCentavos}
-      encargadoNombre={encargado?.nombre ?? null}
+      encargadoNombre={encargado.data?.nombre ?? null}
       valorEnPoderCentavos={valorEnPoderCentavos}
-      valorEnPoderDestino={tieneCoordinadorConMargen ? (encargado?.nombre ?? null) : null}
+      valorEnPoderDestino={margen.data ? (encargado.data?.nombre ?? null) : null}
       stock={catalogo}
+      // Se suma de `v_stock_revendedor`, no del catálogo: vale aunque ese falle.
+      totalBotellas={stock.data.reduce((acc, s) => acc + (s.en_poder ?? 0), 0)}
+      errores={{
+        productos: productos.error !== null,
+        stock: stock.error !== null,
+        precios: precios.error !== null,
+        entregas: items.error !== null || ventas.error !== null,
+        ventas: ventas.error !== null,
+        pagos: pagos.error !== null,
+        rendiciones: rendiciones.error !== null,
+        deuda: deuda.error !== null,
+        valorStock: valorStock.error !== null,
+        margen: margen.error !== null,
+        encargado: encargado.error !== null,
+        feria: feriaAbierta.error !== null,
+      }}
       feria={feria}
       movimientos={movimientos}
-      ventas={ventas.map((v) => ({
+      ventas={ventas.data.map((v) => ({
         fecha: v.fecha,
         cantidad: v.cantidad,
         precioVentaCentavos: v.precio_venta_centavos,

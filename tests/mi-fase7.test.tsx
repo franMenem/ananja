@@ -70,7 +70,7 @@ describe("MiInicioVista", () => {
     expect(html).toContain("esperando que Ananja lo confirme");
   });
 
-  it("botellas: total en el título y una fila por tamaño", () => {
+  it("botellas: total arriba y una fila por tamaño", () => {
     const html = renderToStaticMarkup(<MiInicioVista {...BASE} />);
     expect(html).toContain("Tenés 10 botellas");
     expect(html).toContain("Aceite 500 ml");
@@ -80,7 +80,7 @@ describe("MiInicioVista", () => {
   it("el orden del DOM es el de lectura, sin clases order-*", () => {
     const html = renderToStaticMarkup(<MiInicioVista {...BASE} />);
     expect(html).not.toMatch(/(^|[\s"@:])order-\d/);
-    const orden = ["Hola, Rosa", "Le debés a Ananja", "Registré una venta", "Tenés 10 botellas", "Este mes ganaste", "Tus pagos"];
+    const orden = ["Hola, Rosa", "Tenés 10 botellas", "Cargar una venta", "Le debés a Ananja", "Este mes ganaste", "Tus pagos"];
     const posiciones = orden.map((t) => html.indexOf(t));
     expect(posiciones.every((p) => p >= 0)).toBe(true);
     expect([...posiciones].sort((a, b) => a - b)).toEqual(posiciones);

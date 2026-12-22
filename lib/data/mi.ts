@@ -121,18 +121,22 @@ export async function listarValorStockMi(
  * de `/mi` (el de su encargado si `true`, "Ananja" si no). RPC
  * `mi_stock_cobrado_con_margen` (0074): devuelve solo el sí/no de su propio
  * stock, nunca un monto (el costo Ananja ya no se le muestra a quien no es
- * admin). Si la lectura falla devuelve `false` ("Ananja"), como pasaba
- * cuando fallaba la lectura del valor de stock.
+ * admin). Si la lectura falla devuelve `error` (la pantalla no nombra a
+ * nadie).
  *
  * TOLERANTE a la base todavía sin migrar (0074 se aplica a mano, después
  * del deploy): si la función no existe, hace la comparación que hacía la
  * página hasta ahora con las dos columnas de `v_valor_stock_revendedor`. */
-export async function leerStockCobradoConMargen(supabase: Supa, vendedorId: string): Promise<boolean> {
+export async function leerStockCobradoConMargen(
+  supabase: Supa,
+  vendedorId: string,
+): Promise<{ data: boolean; error: string | null }> {
+  const fallo = { data: false, error: "No se pudo saber a quién se lo vas a deber." };
   const { data, error } = await supabase.rpc("mi_stock_cobrado_con_margen");
-  if (!error) return data === true;
+  if (!error) return { data: data === true, error: null };
   if (!esFuncionSinMigrar(error)) {
     console.error("leerStockCobradoConMargen", error);
-    return false;
+    return fallo;
   }
 
   const previo = await supabase
@@ -141,12 +145,12 @@ export async function leerStockCobradoConMargen(supabase: Supa, vendedorId: stri
     .eq("vendedor_id", vendedorId);
   if (previo.error) {
     console.error("leerStockCobradoConMargen", previo.error);
-    return false;
+    return fallo;
   }
   const filas = previo.data ?? [];
   const cobrado = filas.reduce((acc, f) => acc + (f.valor_en_poder_centavos ?? 0), 0);
   const costoAnanja = filas.reduce((acc, f) => acc + (f.valor_en_poder_ananja_centavos ?? 0), 0);
-  return cobrado !== costoAnanja;
+  return { data: cobrado !== costoAnanja, error: null };
 }
 
 /** Una venta propia por id — filtro explícito por `vendedorId` (además del
