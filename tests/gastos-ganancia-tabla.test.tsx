@@ -64,7 +64,18 @@ async function montar() {
 }
 /** El número grande del período "Este año". */
 const numero = () => document.querySelector("span.font-display")!.textContent;
-const celdas = (tr: Element) => [...tr.children].map((c) => c.textContent);
+const celdas = (tr: Element) =>
+  [...tr.children].map((c) => {
+    // La sublínea de angosto se mira aparte (ver `sublineas`).
+    const copia = c.cloneNode(true) as Element;
+    copia.querySelector('[class~="@xl:hidden"]')?.remove();
+    return copia.textContent;
+  });
+/** Lo que en angosto va debajo del mes, renglón por renglón. */
+const sublineas = () =>
+  [...document.querySelectorAll("tbody tr, tfoot tr")].map((tr) =>
+    [...tr.querySelectorAll('th [class~="@xl:hidden"] > span')].map((s) => s.textContent),
+  );
 const filasTabla = () => [...document.querySelectorAll("tbody tr")].map(celdas);
 const pie = () => celdas(document.querySelector("tfoot tr")!);
 
@@ -112,6 +123,8 @@ describe("/ganancia: número de arriba y 'Por mes'", () => {
     expect(filasTabla()).toEqual([[`Enero ${ANIO}`, formatCentavos(-700), formatCentavos(0), formatCentavos(700)]]);
     expect(pie()).toEqual(["Total de estos meses", formatCentavos(-700), formatCentavos(0), formatCentavos(700)]);
     expect(document.body.textContent).not.toContain("Sin costos cargados");
+    const renglones = [`Margen ${formatCentavos(0)}`, `Gastos ${formatCentavos(700)}`];
+    expect(sublineas()).toEqual([renglones, renglones]);
   });
 
   it("un mes sin costos y otro con costos: Total igual al número de arriba, con la nota", async () => {
@@ -125,6 +138,14 @@ describe("/ganancia: número de arriba y 'Por mes'", () => {
       [`Enero ${ANIO}`, "—", `—${nota}`, formatCentavos(700)],
     ]);
     expect(pie()).toEqual(["Total de estos meses", formatCentavos(4000), `${formatCentavos(5000)}${nota}`, formatCentavos(1000)]);
+    expect(sublineas()).toEqual([
+      [`Margen ${formatCentavos(5000)}`, `Gastos ${formatCentavos(300)}`],
+      ["Margen —", nota, `Gastos ${formatCentavos(700)}`],
+      [`Margen ${formatCentavos(5000)}`, nota, `Gastos ${formatCentavos(1000)}`],
+    ]);
+    // Cada dato se lee una sola vez: la sublínea o la columna, según el ancho.
+    const ocultas = document.querySelectorAll('tr > [class~="hidden"][class~="@xl:table-cell"]');
+    expect(ocultas).toHaveLength(8);
   });
 
   it("período entero sin costos: arriba 'Sin costos cargados', filas y Total con '—'", async () => {

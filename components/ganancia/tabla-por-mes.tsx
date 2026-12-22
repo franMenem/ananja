@@ -6,7 +6,7 @@ import {
   ContenedorTabla,
   FILA_ENCABEZADO,
   FILA_TOTAL,
-  TABLA,
+  TABLA_AJUSTADA,
   TH_NUMERO,
   TH_PRIMERA,
   TH_TOTAL,
@@ -19,7 +19,10 @@ import { formatCentavos } from "@/lib/money";
 /** Menos relleno y letra más chica en angosto, para que Mes y Ganaste se vean
  * sin deslizar. */
 const COMPACTA = "@max-3xl:px-1.5 @max-3xl:text-[14px]";
-const PRIMERA_ANGOSTA = "@max-3xl:pl-3 @max-3xl:pr-1.5 @max-3xl:text-[14px]";
+const PRIMERA_ANGOSTA = "@max-3xl:pl-3 @max-3xl:pr-1.5 @max-3xl:text-[14px] @max-xl:max-w-none";
+/** En una tarjeta angosta quedan Mes y Ganaste, sin deslizar: margen y gastos
+ * pasan debajo del mes. */
+const SOLO_ANCHO = "hidden @xl:table-cell";
 const NUMERO = `${CELDA_NUMERO} ${COMPACTA} whitespace-nowrap`;
 const PIE = `${CELDA_TOTAL} ${COMPACTA} whitespace-nowrap align-top`;
 /** El rótulo del mes puede partirse en dos renglones en angosto. */
@@ -43,6 +46,30 @@ function Margen({ centavos, unidadesSinCosto }: { centavos: number | null; unida
 function Ganaste({ centavos }: { centavos: number | null }) {
   if (centavos === null) return <span className="text-text-muted">—</span>;
   return <span className={claseGanaste(centavos)}>{formatCentavos(centavos)}</span>;
+}
+
+/** Lo que en ancho son dos columnas, en angosto va debajo del mes. */
+function Sublinea({
+  margenCentavos,
+  unidadesSinCosto,
+  gastosCentavos,
+}: {
+  margenCentavos: number | null;
+  unidadesSinCosto: number;
+  gastosCentavos: number;
+}) {
+  const nota = notaUnidadesSinCosto(unidadesSinCosto);
+  return (
+    <span className="block text-[13px] font-normal text-text-muted tabular-nums @xl:hidden">
+      <span className="block">
+        Margen <span className="whitespace-nowrap">{margenCentavos === null ? "—" : formatCentavos(margenCentavos)}</span>
+      </span>
+      {nota && <span className="block">{nota}</span>}
+      <span className="block">
+        Gastos <span className="whitespace-nowrap">{formatCentavos(gastosCentavos)}</span>
+      </span>
+    </span>
+  );
 }
 
 const Asterisco = () => <span className="ml-1.5 text-[14px] font-normal text-text-muted">*</span>;
@@ -69,7 +96,7 @@ export function TablaPorMes({ filas, total }: { filas: FilaGananciaAnanjaPeriodo
         ) : undefined
       }
     >
-      <table className={TABLA}>
+      <table className={TABLA_AJUSTADA}>
         <thead>
           <tr className={FILA_ENCABEZADO}>
             <th scope="col" className={`${TH_PRIMERA} ${PRIMERA_ANGOSTA}`}>
@@ -78,10 +105,10 @@ export function TablaPorMes({ filas, total }: { filas: FilaGananciaAnanjaPeriodo
             <th scope="col" className={`${TH_NUMERO} ${COMPACTA}`}>
               Ganaste
             </th>
-            <th scope="col" className={`${TH_NUMERO} ${COMPACTA}`}>
+            <th scope="col" className={`${TH_NUMERO} ${COMPACTA} ${SOLO_ANCHO}`}>
               Margen de botellas
             </th>
-            <th scope="col" className={`${TH_NUMERO} ${COMPACTA}`}>
+            <th scope="col" className={`${TH_NUMERO} ${COMPACTA} ${SOLO_ANCHO}`}>
               Gastos
             </th>
           </tr>
@@ -101,14 +128,19 @@ export function TablaPorMes({ filas, total }: { filas: FilaGananciaAnanjaPeriodo
                     {labelDePeriodo(fila.periodo)}
                     {fila.algunCostoEstimado && <Asterisco />}
                   </span>
+                  <Sublinea
+                    margenCentavos={calculo.margenCentavos}
+                    unidadesSinCosto={fila.unidadesSinCosto}
+                    gastosCentavos={fila.gastosOperativosCentavos}
+                  />
                 </th>
                 <td className={`${NUMERO} font-semibold`}>
                   <Ganaste centavos={calculo.gananciaCentavos} />
                 </td>
-                <td className={`${NUMERO} text-text-muted`}>
+                <td className={`${NUMERO} ${SOLO_ANCHO} text-text-muted`}>
                   <Margen centavos={calculo.margenCentavos} unidadesSinCosto={fila.unidadesSinCosto} />
                 </td>
-                <td className={`${NUMERO} text-text-muted`}>{formatCentavos(fila.gastosOperativosCentavos)}</td>
+                <td className={`${NUMERO} ${SOLO_ANCHO} text-text-muted`}>{formatCentavos(fila.gastosOperativosCentavos)}</td>
               </tr>
             );
           })}
@@ -120,14 +152,19 @@ export function TablaPorMes({ filas, total }: { filas: FilaGananciaAnanjaPeriodo
                 Total de estos meses
                 {total.algunCostoEstimado && <Asterisco />}
               </span>
+              <Sublinea
+                margenCentavos={total.margenCentavos}
+                unidadesSinCosto={total.unidadesSinCosto}
+                gastosCentavos={total.gastosCentavos}
+              />
             </th>
             <td className={PIE}>
               <Ganaste centavos={total.gananciaCentavos} />
             </td>
-            <td className={PIE}>
+            <td className={`${PIE} ${SOLO_ANCHO}`}>
               <Margen centavos={total.margenCentavos} unidadesSinCosto={total.unidadesSinCosto} />
             </td>
-            <td className={PIE}>{formatCentavos(total.gastosCentavos)}</td>
+            <td className={`${PIE} ${SOLO_ANCHO}`}>{formatCentavos(total.gastosCentavos)}</td>
           </tr>
         </tfoot>
       </table>
