@@ -106,4 +106,140 @@ items="$(psql_ -c "select jsonb_build_array(t.r('b250','L1',3, t.item('$e','b250
 antes="$(psql_ -c "select t.antes('$e')")"
 carrera "cerrar la feria y corregir" "$(cerrar F2)" "select t.corregir('$e', '$items', null, '$antes')" "FERIA_CERRADA"
 
+# ── 0098 y 0099 ─────────────────────────────────────────────────────────
+# Entre las dos piden más de lo que hay en el pedido D (10 botellas), que es lo
+# único que hay en el depósito. Contra las funciones viejas (HASTA=0097) la
+# segunda no espera, o pasa, y el depósito queda en negativo.
+psql_ -c "select t.lote('D', 7, 10, 0)" -c "insert into clientes (nombre) values ('Cliente Prueba')" >/dev/null
+
+deposito_limpio() {
+  psql_ -c "delete from cobros" -c "delete from comprobantes" -c "delete from ventas_revendedor" \
+    -c "delete from movimientos_stock" -c "delete from entregas_revendedor" -c "select t.como('admin')" \
+    -c "insert into movimientos_stock (producto_id, tipo, cantidad, vendedor_id, lote_id)
+        values (t.id('b250'), 'ingreso', 10, t.id('admin'), t.id('D'))"
+}
+
+# Ni el depósito ni el pedido en negativo.
+sin_negativos() {
+  local quedo
+  quedo="$(psql_ -c "select (select stock from v_stock_actual where producto_id = t.id('b250'))
+    || ' ' || t.stock('D', 'b250')")"
+  [[ "$quedo" != *-* ]] || { echo "$1: depósito / pedido D = $quedo"; fallas=$((fallas + 1)); }
+}
+
+# $1: cantidad, $2: pedido (vacío = sin pedido)
+items() { echo "jsonb_build_array(jsonb_build_object('producto_id', t.id('b250'), 'cantidad', $1, 'lote_id', t.id('${2-D}')))"; }
+entregar() { echo "select t.entrega('$1', $(items "$2" "${3-D}"))"; }
+vender() {
+  echo "select t.como('admin'); select crear_comprobante(1000000, 'efectivo', null, t.hoy(), null, 'no_intentado', null, $(items "$1" "${2-D}"))"
+}
+# Antes de 0098 la salida manual no tenía `p_permitir_negativo`: que falle por
+# el parámetro no dice nada, así que contra la función vieja se llama sin él.
+control=""
+[[ "$(psql_ -c "select pronargs from pg_proc where proname = 'registrar_egreso_manual'")" == 5 ]] && control=", null, false"
+sacar() {
+  echo "select t.como('admin'); select registrar_egreso_manual(t.id('b250'), 'rotura', jsonb_build_array(jsonb_build_object('cantidad', $1, 'lote_id', t.id('${2-D}')))$control)"
+}
+falta="STOCK_LOTE_INSUFICIENTE"
+
+deposito_limpio
+carrera "dos entregas" "$(entregar rev 6)" "$(entregar rev2 6)" "$falta"
+sin_negativos "dos entregas"
+deposito_limpio
+carrera "dos entregas, al revés" "$(entregar rev2 6)" "$(entregar rev 6)" "$falta"
+sin_negativos "dos entregas, al revés"
+deposito_limpio
+carrera "dos entregas sin pedido" "$(entregar rev 6 '')" "$(entregar rev2 6 '')" "STOCK_INSUFICIENTE"
+sin_negativos "dos entregas sin pedido"
+
+deposito_limpio
+carrera "entrega y venta" "$(entregar rev 6)" "$(vender 6)" "$falta"
+sin_negativos "entrega y venta"
+deposito_limpio
+carrera "venta y entrega" "$(vender 6)" "$(entregar rev 6)" "$falta"
+sin_negativos "venta y entrega"
+deposito_limpio
+carrera "venta y entrega sin pedido" "$(vender 6 '')" "$(entregar rev 6 '')" "STOCK_INSUFICIENTE"
+sin_negativos "venta y entrega sin pedido"
+
+deposito_limpio
+carrera "venta y salida manual" "$(vender 6)" "$(sacar 6)" "STOCK_"
+sin_negativos "venta y salida manual"
+deposito_limpio
+carrera "salida manual y venta" "$(sacar 6)" "$(vender 6)" "$falta"
+sin_negativos "salida manual y venta"
+deposito_limpio
+carrera "entrega y salida manual" "$(entregar rev 6)" "$(sacar 6)" "STOCK_"
+sin_negativos "entrega y salida manual"
+deposito_limpio
+carrera "dos salidas manuales" "$(sacar 6)" "$(sacar 6)" "STOCK_"
+sin_negativos "dos salidas manuales"
+
+# Una venta de 2 que se sube a 8, contra una entrega de 5.
+venta_de_dos() {
+  deposito_limpio
+  c="$(psql_ -c "$(vender 2)" | tail -1 | sed 's/.*"comprobante_id" : "\([^"]*\)".*/\1/')"
+  subir_venta="select t.como('admin'); select actualizar_comprobante('$c', 1000000, 'efectivo', null, t.hoy(), null, 'no_intentado', null, $(items 8))"
+}
+venta_de_dos
+carrera "editar la venta y entregar" "$subir_venta" "$(entregar rev 5)" "$falta"
+sin_negativos "editar la venta y entregar"
+venta_de_dos
+carrera "entregar y editar la venta" "$(entregar rev 5)" "$subir_venta" "$falta"
+sin_negativos "entregar y editar la venta"
+
+# Una entrega de 2 que se corrige a 8, contra una entrega de 5 a otra persona.
+entrega_de_dos() {
+  deposito_limpio
+  e="$(psql_ -c "$(entregar rev 2)" | tail -1)"
+  items8="$(psql_ -c "select jsonb_build_array(t.r('b250','D',8, t.item('$e','b250','D')))")"
+  antes="$(psql_ -c "select t.antes('$e')")"
+  corregir="select t.corregir('$e', '$items8', null, '$antes')"
+}
+entrega_de_dos
+carrera "corregir y entregar a otra" "$corregir" "$(entregar rev2 5)" "$falta"
+sin_negativos "corregir y entregar a otra"
+entrega_de_dos
+carrera "entregar a otra y corregir" "$(entregar rev2 5)" "$corregir" "$falta"
+sin_negativos "entregar a otra y corregir"
+
+# ── Cobros: nunca más que el monto de la venta ──────────────────────────
+# Venta de 1000 sin cobrar.
+venta_sin_cobrar() {
+  deposito_limpio
+  c="$(psql_ -c "select t.como('admin')" -c "select crear_comprobante(1000, 'efectivo', null, t.hoy(), null, 'no_intentado', null, $(items 1), false, (select id from clientes), 0)->>'comprobante_id'" | tail -1)"
+}
+# $1: monto, $2: cobrado ahora
+editar_cobrado() {
+  echo "select t.como('admin'); select actualizar_comprobante('$c', $1, 'efectivo', null, t.hoy(), null, 'no_intentado', null, $(items 1), false, (select id from clientes), $2)"
+}
+cobrar() { echo "select t.como('admin'); select registrar_cobro('$c', $1, 'efectivo', t.hoy())"; }
+sin_exceso() {
+  local quedo
+  quedo="$(psql_ -c "select cobrado_total_centavos <= monto_centavos from v_saldo_comprobante where comprobante_id = '$c'")"
+  [[ "$quedo" == t ]] || { echo "$1: quedó cobrado de más"; fallas=$((fallas + 1)); }
+}
+
+venta_sin_cobrar
+carrera "editar y cobrar" "$(editar_cobrado 1000 1000)" "$(cobrar 1000)" "COBRO_EXCEDE_DEUDA"
+sin_exceso "editar y cobrar"
+venta_sin_cobrar
+carrera "cobrar y editar" "$(cobrar 1000)" "$(editar_cobrado 1000 1000)" "COBRADO_INVALIDO"
+sin_exceso "cobrar y editar"
+venta_sin_cobrar
+carrera "dos cobros" "$(cobrar 600)" "$(cobrar 700)" "COBRO_EXCEDE_DEUDA"
+sin_exceso "dos cobros"
+venta_sin_cobrar
+carrera "dos cobros, al revés" "$(cobrar 700)" "$(cobrar 600)" "COBRO_EXCEDE_DEUDA"
+sin_exceso "dos cobros, al revés"
+# No regresión: ya daba bien antes, porque el cobro nuevo bloquea la venta por
+# la clave foránea de `cobros`.
+venta_sin_cobrar
+carrera "cobrar y bajar el monto" "$(cobrar 600)" "$(editar_cobrado 500 0)" "MONTO_MENOR_A_COBRADO"
+sin_exceso "cobrar y bajar el monto"
+# El otro orden: baja el monto y el cobro ya no entra.
+venta_sin_cobrar
+carrera "bajar el monto y cobrar" "$(editar_cobrado 500 0)" "$(cobrar 600)" "COBRO_EXCEDE_DEUDA"
+sin_exceso "bajar el monto y cobrar"
+
 exit $((fallas > 0))
