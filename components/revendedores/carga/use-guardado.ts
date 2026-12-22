@@ -65,7 +65,7 @@ export function useGuardadoCarga({
   }
 
   async function enviar(intento: CargaInput, conPermiso: boolean) {
-    if (!guardado.empezar(conPermiso)) return;
+    if (!guardado.empezar()) return;
 
     const aGuardar: CargaInput =
       conPermiso && intento.entrega
@@ -101,7 +101,7 @@ export function useGuardadoCarga({
       // Una excepción inesperada (red caída) no puede dejar el botón ocupado.
       // Con la clave contra duplicados, repetir es seguro.
       alFallar();
-      guardado.fallar(MENSAJE_SIN_CONEXION, { deConexion: true });
+      guardado.fallar(MENSAJE_SIN_CONEXION);
     } finally {
       // No-op si la máquina ya salió de `enviando` (aviso, error o `completar()`).
       guardado.liberar();

@@ -6,6 +6,7 @@ import { CantidadStepper } from "@/components/cantidad-stepper";
 import { formatFechaSinAnio } from "@/lib/fechas";
 import {
   loteUnicoConStock,
+  lotesConStock,
   repartirCantidadEntreLotes,
   repartirEnLotePreferido,
   totalFilas,
@@ -202,11 +203,15 @@ export function SelectorLote({
           </div>
         </div>
       )}
-      {descuadrado && (
-        <p role="alert" className="text-[14px] text-accent">
-          Asignaste {total} de {cantidad} — ajustá las cantidades para que coincidan.
-        </p>
-      )}
+      {descuadrado &&
+        // Sin botellas en ningún pedido no hay nada que ajustar.
+        (!modoPreferido && total === 0 && lotesConStock(lotes).length === 0 ? (
+          <p className="text-[14px] text-text-muted">Ningún pedido tiene botellas: sale sin pedido.</p>
+        ) : (
+          <p role="alert" className="text-[14px] text-accent">
+            Asignaste {total} de {cantidad} — ajustá las cantidades para que coincidan.
+          </p>
+        ))}
     </div>
   );
 }

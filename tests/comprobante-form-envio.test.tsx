@@ -12,6 +12,7 @@ const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => {} }) }));
 vi.mock("next/link", () => ({
   useLinkStatus: () => ({ pending: false }),
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- no va al <a>
   default: ({ href, children, prefetch: _p, ...rest }: { href: string; children: React.ReactNode; prefetch?: boolean }) => (
     <a href={href} {...rest}>
       {children}

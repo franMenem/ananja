@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
 const refresh = vi.fn();
-type Resp = { data: unknown; error: { message: string; details?: string | null } | null };
+type Resp = { data: unknown; error: { message: string; details?: string | null; code?: string } | null };
 const rpc = vi.fn<(nombre: string, args: Record<string, unknown>) => Promise<Resp>>();
 
-type Lectura = { data: LoteConStockDeProducto[]; error: string | null };
+type Lectura = { data: LoteConStockDeProducto[]; errorStock: string | null };
 const leer = vi.fn<() => Promise<Lectura>>();
 
 vi.mock("@/lib/data/lotes", () => ({ leerLotesConStock: () => leer() }));
@@ -52,7 +52,7 @@ const DOS_LOTES = [lote("l1", "2020-01-05", 8), lote("l2", "2020-02-05", 8)];
 const OK: Resp = { data: { ok: true }, error: null };
 const falla = (message: string, detail?: unknown): Resp => ({
   data: null,
-  error: { message, details: detail === undefined ? null : JSON.stringify(detail) },
+  error: { message, code: "P0001", details: detail === undefined ? null : JSON.stringify(detail) },
 });
 
 let root: Root | null = null;
@@ -75,7 +75,7 @@ beforeEach(() => {
   rpc.mockReset();
   rpc.mockResolvedValue(OK);
   leer.mockReset();
-  leer.mockResolvedValue({ data: UN_LOTE, error: null });
+  leer.mockResolvedValue({ data: UN_LOTE, errorStock: null });
   push.mockClear();
   refresh.mockClear();
 });
@@ -158,7 +158,7 @@ describe("Sacar botellas", () => {
     ["sin detail", falla("STOCK_INSUFICIENTE")],
     ["con otra forma", falla("STOCK_LOTE_INSUFICIENTE", { otra: 1 })],
     ["con un pedido que la pantalla no conoce", falla("STOCK_LOTE_INSUFICIENTE", { lote_id: "lx", disponible: 1 })],
-    ["que no es JSON", { data: null, error: { message: "STOCK_INSUFICIENTE", details: "roto" } }],
+    ["que no es JSON", { data: null, error: { message: "STOCK_INSUFICIENTE", code: "P0001", details: "roto" } }],
   ])("detail %s: aviso sin números, con los dos botones", async (_que, respuesta) => {
     rpc.mockResolvedValueOnce(respuesta);
     montar();
@@ -344,7 +344,7 @@ describe("Sacar botellas: «Corregir cantidad»", () => {
 
   it("al llegar, el reparto se rehace, se conserva lo cargado y el aviso nuevo no se cierra solo", async () => {
     const { soltar } = await corregir();
-    await soltar({ data: NUEVOS, error: null });
+    await soltar({ data: NUEVOS, errorStock: null });
     nadaPerdido();
     expect(el!.textContent).toContain("Del pedido del 5/2 (quedan 8)");
     rpc.mockResolvedValueOnce(SIN_STOCK);
@@ -356,7 +356,7 @@ describe("Sacar botellas: «Corregir cantidad»", () => {
 
   it.each(["error", "excepción"])("si la lectura falla (%s) no se pierde nada y nada queda trabado", async (como) => {
     const { soltar, romper } = await corregir();
-    if (como === "error") await soltar({ data: [], error: "No se pudo cargar el stock del depósito." });
+    if (como === "error") await soltar({ data: [], errorStock: "No se pudo cargar el stock del depósito." });
     else await romper();
     expect(aviso()).toContain(ERROR_AL_ACTUALIZAR);
     nadaPerdido();
@@ -409,5 +409,208 @@ describe("Sacar botellas: de qué pedido", () => {
     expect(el!.textContent).toContain("No se pudo cargar de qué pedido sale. Recargá la página.");
     await guardar();
     expect(mandado().p_filas).toEqual([{ cantidad: 1 }]);
+  });
+});
+
+const tocarPedido = (etiqueta: string) =>
+  act(async () => el!.querySelector<HTMLButtonElement>(`button[aria-label="${etiqueta}"]`)!.click());
+/** 2 unidades repartidas a mano: una de cada pedido. */
+async function repartirAMano() {
+  await sumar(1);
+  await tocarPedido("Restar una unidad del pedido del 5/1");
+  await tocarPedido("Sumar una unidad del pedido del 5/2");
+}
+const REPARTIDO = "Volvimos a repartir entre los pedidos.";
+
+describe("Sacar botellas: no alcanza en varios pedidos", () => {
+  const FALTANTES = [
+    { lote_id: "l1", disponible: 4 },
+    { lote_id: "l2", disponible: 1 },
+  ];
+
+  it.each([
+    ["con todas las fechas", FALTANTES, "No alcanza en 2 pedidos: del 5 ene 2020 quedan 4 y del 5 feb 2020 queda 1. ¿Querés guardarlo igual?"],
+    ["con un pedido que no se conoce", [FALTANTES[0], { lote_id: "lx", disponible: 1 }], "Del pedido del 5 ene 2020 quedan 4. ¿Querés guardarlo igual?"],
+    ["con uno solo", [FALTANTES[0]], "Del pedido del 5 ene 2020 quedan 4. ¿Querés guardarlo igual?"],
+  ])("%s", async (_que, faltantes, texto) => {
+    rpc.mockResolvedValueOnce(falla("STOCK_LOTE_INSUFICIENTE", { lote_id: "l1", disponible: 4, faltantes }));
+    montar(DOS_LOTES);
+    await guardar();
+    expect(el!.querySelector('[role="alert"] p')!.textContent).toBe(texto);
+  });
+});
+
+describe("Sacar botellas: el reparto hecho a mano al corregir", () => {
+  async function corregirCon(nuevos: LoteConStockDeProducto[]) {
+    leer.mockResolvedValueOnce({ data: nuevos, errorStock: null });
+    rpc.mockResolvedValueOnce(SIN_STOCK);
+    await guardar();
+    await clic("Corregir cantidad");
+  }
+
+  it("se conserva, con los «quedan» nuevos, hasta que cambia el total", async () => {
+    montar(DOS_LOTES);
+    await repartirAMano();
+    await corregirCon([lote("l1", "2020-01-05", 3), lote("l2", "2020-02-05", 6)]);
+    expect(el!.textContent).toContain("quedan 3");
+    expect(el!.textContent).not.toContain(REPARTIDO);
+    rpc.mockResolvedValueOnce(falla("ALGO_RARO"));
+    await guardar();
+    expect(mandado(1).p_filas).toEqual(mandado(0).p_filas);
+    await sumar(1);
+    await guardar();
+    expect(mandado(2).p_filas).toEqual([{ lote_id: "l1", cantidad: 3 }]);
+  });
+
+  it.each([
+    ["un pedido del reparto ya no está", [lote("l1", "2020-01-05", 8), lote("l3", "2020-03-05", 8)]],
+    ["queda un solo pedido con botellas", [lote("l1", "2020-01-05", 0), lote("l2", "2020-02-05", 8)]],
+  ])("si %s, se reparte de nuevo y lo dice", async (_que, nuevos) => {
+    montar(DOS_LOTES);
+    await repartirAMano();
+    await corregirCon(nuevos);
+    expect(el!.textContent).toContain(REPARTIDO);
+  });
+
+  it("sin reparto a mano no dice nada", async () => {
+    montar(DOS_LOTES);
+    await corregirCon(NUEVOS);
+    expect(el!.textContent).not.toContain(REPARTIDO);
+  });
+});
+
+describe("Sacar botellas: cortes y respuestas tardías", () => {
+  const CORTE = "Se cortó la conexión y no sabemos si quedó guardado. Fijate en Movimientos antes de repetir.";
+  const rpcColgada = () => {
+    let soltar: (r: Resp) => void = () => {};
+    rpc.mockImplementationOnce(() => new Promise((r) => (soltar = r)));
+    return (r: Resp) => act(async () => soltar(r));
+  };
+  const pasan20 = () => act(async () => vi.advanceTimersByTimeAsync(20_000));
+  const enRuta = (ruta: string) => window.history.pushState({}, "", ruta);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    enRuta("/stock/nuevo");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    enRuta("/");
+  });
+
+  it.each([
+    ["code vacío", { data: null, error: { message: "TypeError: Failed to fetch", code: "" } }],
+    ["sin code", { data: null, error: { message: "<html>502</html>" } }],
+  ])("corte (%s): manda a mirar Movimientos en otra pestaña", async (_que, respuesta) => {
+    rpc.mockResolvedValueOnce(respuesta);
+    montar();
+    await guardar();
+    expect(aviso()).toBe(CORTE);
+    expect(el!.querySelector('a[target="_blank"]')!.getAttribute("href")).toBe("/stock/movimientos");
+  });
+
+  it("una excepción también es un corte, y guardar de nuevo va sin permiso", async () => {
+    rpc.mockResolvedValueOnce(SIN_STOCK).mockRejectedValueOnce(new Error("sin red"));
+    montar();
+    await guardar();
+    await clic("Guardar igual");
+    expect(aviso()).toBe(CORTE);
+    await guardar();
+    expect(mandado(2).p_permitir_negativo).toBe(false);
+  });
+
+  it("a los 20 s libera los campos, sin reintentar; si después salió bien, lo dice sin navegar", async () => {
+    const soltar = rpcColgada();
+    montar();
+    await guardar();
+    await pasan20();
+    expect(aviso()).toBe(CORTE);
+    expect(campoNota().matches(":disabled")).toBe(false);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    await soltar(OK);
+    expect(el!.textContent).toContain("Quedó guardado.");
+    expect(el!.textContent).not.toContain(CORTE);
+    expect(el!.querySelector('a[href="/stock/movimientos"]')).not.toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["un error", falla("ALGO_RARO")],
+    ["un aviso de stock", SIN_STOCK],
+  ])("si después llega %s, se ignora", async (_que, respuesta) => {
+    const soltar = rpcColgada();
+    montar();
+    await guardar();
+    await pasan20();
+    await soltar(respuesta);
+    expect(aviso()).toBe(CORTE);
+    expect(boton("Guardar igual")).toBeUndefined();
+  });
+
+  it("si ya arrancó otro intento, la respuesta vieja no toca el formulario ni lo libera", async () => {
+    const vieja = rpcColgada();
+    montar();
+    await guardar();
+    await pasan20();
+    rpcColgada();
+    await guardar();
+    await vieja(OK);
+    expect(el!.textContent).not.toContain("Quedó guardado.");
+    expect(campoNota().matches(":disabled")).toBe(true);
+  });
+
+  it.each([
+    ["/stock", 1],
+    ["/stock/movimientos", 1],
+    ["/plata", 0],
+  ])("si se salió del formulario y en %s sale bien: no navega y actualiza %i vez", async (ruta, veces) => {
+    const soltar = rpcColgada();
+    montar();
+    await guardar();
+    act(() => root!.unmount());
+    root = null;
+    enRuta(ruta);
+    await soltar(OK);
+    expect(push).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(veces);
+  });
+});
+
+describe("Sacar botellas: detalles", () => {
+  it("sin botellas en ningún pedido y todo en 0, dice que sale sin pedido", async () => {
+    montar([lote("l1", "2020-01-05", 0), lote("l2", "2020-02-05", 0)]);
+    expect(el!.textContent).toContain("Ningún pedido tiene botellas: sale sin pedido.");
+    expect(el!.textContent).not.toContain("Asignaste");
+  });
+
+  it("al aparecer el aviso se lo trae a la vista", async () => {
+    const traer = vi.fn();
+    Element.prototype.scrollIntoView = traer;
+    rpc.mockResolvedValueOnce(SIN_STOCK);
+    montar();
+    await guardar();
+    expect(traer).toHaveBeenCalledTimes(1);
+    expect(traer.mock.calls[0][0]).toMatchObject({ block: "nearest" });
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+});
+
+describe("leerLotesConStock: qué falló", () => {
+  it.each([
+    ["v_stock_por_lote", true],
+    ["v_costo_lote_item", false],
+    ["v_costo_lote_vigente", false],
+  ])("si falla %s, errorStock: %s", async (vista, esperado) => {
+    const { leerLotesConStock } = await vi.importActual<typeof import("@/lib/data/lotes")>("@/lib/data/lotes");
+    const cliente = {
+      from: (tabla: string) => ({
+        select: async () => ({ data: [], error: tabla === vista ? { message: "x" } : null }),
+      }),
+    };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await leerLotesConStock(cliente as unknown as Parameters<typeof leerLotesConStock>[0]);
+    expect(r.error).not.toBeNull();
+    expect(r.errorStock !== null).toBe(esperado);
+    vi.restoreAllMocks();
   });
 });

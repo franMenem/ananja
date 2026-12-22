@@ -574,10 +574,11 @@ export async function obtenerListaLotes(supabase: Supa): Promise<ListaLotesDatos
 /** Todos los lotes con su `quedan`/costo unitario, para todos los
  * productos — el caller filtra por `productoId` con
  * `lotesDeProducto` (`lib/dominio/lotes-disponibles.ts`). `error` si falló
- * alguna de las tres lecturas: `data` trae igual lo que se pudo armar. */
+ * alguna de las tres lecturas: `data` trae igual lo que se pudo armar. `errorStock`
+ * solo si falló la del stock: sin las de costos, las cantidades sirven igual. */
 export async function leerLotesConStock(
   supabase: Supa,
-): Promise<{ data: LoteConStockDeProducto[]; error: string | null }> {
+): Promise<{ data: LoteConStockDeProducto[]; error: string | null; errorStock: string | null }> {
   const [
     { data: stock, error: errorStock },
     { data: costos, error: errorCostos },
@@ -637,7 +638,8 @@ export async function leerLotesConStock(
   }
   const error = errorStock ?? errorCostos ?? errorDesglose;
   if (error) console.error("leerLotesConStock", error);
-  return { data: resultado, error: error ? "No se pudo cargar el stock del depósito." : null };
+  const mensaje = "No se pudo cargar el stock del depósito.";
+  return { data: resultado, error: error ? mensaje : null, errorStock: errorStock ? mensaje : null };
 }
 
 /** {@link leerLotesConStock} sin el error: lo que no se pudo leer falta. */

@@ -103,7 +103,7 @@ export function DepositarForm({
   }
 
   async function enviar(intento: Intento, permitirNegativo: boolean) {
-    if (!guardado.empezar(permitirNegativo)) return;
+    if (!guardado.empezar()) return;
     recordarFoco();
 
     try {

@@ -200,7 +200,7 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
 
   async function guardarIgual() {
     const intento = guardado.aviso?.intento;
-    if (!intento || !guardado.empezar(true)) return;
+    if (!intento || !guardado.empezar()) return;
     await enviar(intento, true);
   }
 

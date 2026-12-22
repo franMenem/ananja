@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Máquina "guardar → aviso → Guardar igual → reintento": transiciones puras y
+// Máquina "guardar → aviso → Guardar igual": transiciones puras y
 // candado del hook (construido sobre `useEnvio`).
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -16,26 +16,16 @@ const quieto: EstadoGuardado<A> = { fase: "quieto", error: null };
 const sig = (e: EstadoGuardado<A>, ev: Parameters<typeof siguienteEstadoGuardado<A>>[1]) => siguienteEstadoGuardado<A>(e, ev);
 
 describe("siguienteEstadoGuardado", () => {
-  it("quieto → enviando; el error común se descarta, el de conexión se conserva", () => {
-    expect(sig({ fase: "quieto", error: { deConexion: false, mensaje: "x" } }, { tipo: "empezar", conPermiso: false })).toEqual({
-      fase: "enviando",
-      conPermiso: false,
-      aviso: null,
-      error: null,
-    });
-    const conexion = { deConexion: true as const, mensaje: "sin red", conPermiso: true };
-    expect(sig({ fase: "quieto", error: conexion }, { tipo: "empezar", conPermiso: true })).toMatchObject({
-      fase: "enviando",
-      error: conexion,
-    });
+  it("quieto → enviando descarta el error", () => {
+    expect(sig({ fase: "quieto", error: { mensaje: "x" } }, { tipo: "empezar" })).toEqual({ fase: "enviando", aviso: null });
   });
 
   it("enviando → aviso → (Guardar igual) enviando retiene el aviso → enviado", () => {
-    let e = sig(quieto, { tipo: "empezar", conPermiso: false });
+    let e = sig(quieto, { tipo: "empezar" });
     e = sig(e, { tipo: "avisar", aviso: { producto: "Aceite" } });
     expect(e).toEqual({ fase: "aviso", aviso: { producto: "Aceite" }, error: null });
-    e = sig(e, { tipo: "empezar", conPermiso: true });
-    expect(e).toEqual({ fase: "enviando", conPermiso: true, aviso: { producto: "Aceite" }, error: null });
+    e = sig(e, { tipo: "empezar" });
+    expect(e).toEqual({ fase: "enviando", aviso: { producto: "Aceite" } });
     expect(sig(e, { tipo: "completar" })).toEqual({ fase: "enviado" });
   });
 
@@ -44,24 +34,21 @@ describe("siguienteEstadoGuardado", () => {
     expect(e).toEqual({ fase: "quieto", error: null });
   });
 
-  it("fallar de conexión recuerda con qué permiso se envió", () => {
-    const e = sig({ fase: "enviando", conPermiso: true, aviso: null, error: null }, { tipo: "fallar", mensaje: "m", deConexion: true });
-    expect(e).toEqual({ fase: "quieto", error: { deConexion: true, mensaje: "m", conPermiso: true } });
-  });
-
-  it("fallar común (también desde quieto, para validaciones) no es de conexión", () => {
-    expect(sig(quieto, { tipo: "fallar", mensaje: "falta algo", deConexion: false })).toEqual({
+  it("fallar (también desde quieto, para validaciones) deja el mensaje y el lugar del corte", () => {
+    expect(sig(quieto, { tipo: "fallar", mensaje: "falta algo" })).toEqual({ fase: "quieto", error: { mensaje: "falta algo" } });
+    const lugar = { nombre: "Ventas", href: "/comprobantes" };
+    expect(sig({ fase: "enviando", aviso: null }, { tipo: "fallar", mensaje: "corte", lugar })).toEqual({
       fase: "quieto",
-      error: { deConexion: false, mensaje: "falta algo" },
+      error: { mensaje: "corte", lugar },
     });
   });
 
   it("enviado es terminal: ignora todo", () => {
     const enviado: EstadoGuardado<A> = { fase: "enviado" };
     for (const ev of [
-      { tipo: "empezar", conPermiso: false },
+      { tipo: "empezar" },
       { tipo: "avisar", aviso: { producto: "x" } },
-      { tipo: "fallar", mensaje: "m", deConexion: false },
+      { tipo: "fallar", mensaje: "m" },
       { tipo: "liberar" },
       { tipo: "descartarAviso" },
       { tipo: "limpiarError" },
@@ -74,11 +61,11 @@ describe("siguienteEstadoGuardado", () => {
     expect(sig(quieto, { tipo: "liberar" })).toBe(quieto);
     expect(sig(quieto, { tipo: "completar" })).toBe(quieto);
     expect(sig(quieto, { tipo: "avisar", aviso: { producto: "x" } })).toBe(quieto);
-    expect(sig({ fase: "enviando", conPermiso: false, aviso: null, error: null }, { tipo: "liberar" })).toEqual(quieto);
+    expect(sig({ fase: "enviando", aviso: null }, { tipo: "liberar" })).toEqual(quieto);
   });
 
   it("limpiarError borra el error en quieto y en aviso", () => {
-    expect(sig({ fase: "quieto", error: { deConexion: false, mensaje: "x" } }, { tipo: "limpiarError" })).toEqual(quieto);
+    expect(sig({ fase: "quieto", error: { mensaje: "x" } }, { tipo: "limpiarError" })).toEqual(quieto);
   });
 });
 
@@ -113,7 +100,7 @@ describe("useGuardadoConAviso", () => {
     await montar();
     let resultados: boolean[] = [];
     await act(async () => {
-      resultados = [actual!.empezar(false), actual!.empezar(false)];
+      resultados = [actual!.empezar(), actual!.empezar()];
     });
     expect(resultados).toEqual([true, false]);
     expect(actual!.ocupado).toBe(true);
@@ -122,41 +109,35 @@ describe("useGuardadoConAviso", () => {
   it("aviso → Guardar igual: el candado se libera al avisar y vuelve a tomarse", async () => {
     await montar();
     await act(async () => {
-      actual!.empezar(false);
+      actual!.empezar();
       actual!.avisar({ producto: "Aceite" });
     });
     expect(actual!.ocupado).toBe(false);
     expect(actual!.aviso).toEqual({ producto: "Aceite" });
     let ok = false;
     await act(async () => {
-      ok = actual!.empezar(true);
+      ok = actual!.empezar();
     });
     expect(ok).toBe(true);
     expect(actual!.aviso).toBeNull();
     expect(actual!.avisoVisible).toEqual({ producto: "Aceite" });
   });
 
-  it("error de conexión: expone reintento con el permiso original; un error común no", async () => {
+  it("cortar libera el candado y dice dónde mirar", async () => {
     await montar();
     await act(async () => {
-      actual!.empezar(true);
-      actual!.fallar("sin red", { deConexion: true });
+      actual!.empezar();
+      actual!.cortar({ nombre: "Ventas", href: "/comprobantes" });
     });
-    expect(actual!.mensajeError).toBe("sin red");
-    expect(actual!.reintento).toEqual({ conPermiso: true });
+    expect(actual!.mensajeError).toContain("Fijate en Ventas antes de repetir.");
+    expect(actual!.error!.lugar).toEqual({ nombre: "Ventas", href: "/comprobantes" });
     expect(actual!.ocupado).toBe(false);
-
-    await act(async () => {
-      actual!.empezar(false);
-      actual!.fallar("otro");
-    });
-    expect(actual!.reintento).toBeNull();
   });
 
   it("completar deja el botón ocupado y liberar() posterior (finally) no lo reactiva", async () => {
     await montar();
     await act(async () => {
-      actual!.empezar(false);
+      actual!.empezar();
       actual!.completar();
       actual!.liberar();
     });

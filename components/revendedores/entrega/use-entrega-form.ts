@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { useCargasParecidas } from "@/components/revendedores/aviso-carga-repetida";
-import { MENSAJE_SIN_CONEXION } from "@/components/ui/use-confirmacion";
 import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import type { FilaLote } from "@/components/lotes/selector-lote";
@@ -378,7 +377,7 @@ export function useEntregaForm({
   }
 
   async function enviar(intento: Intento, permitirNegativo: boolean) {
-    if (!guardado.empezar(permitirNegativo)) return;
+    if (!guardado.empezar()) return;
     const destino = volverHref ?? `/revendedores/${vendedorId}`;
     try {
       // Sin botellas para vender (solo degustación de feria): se salta la entrega.
