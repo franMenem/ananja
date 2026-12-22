@@ -17,7 +17,7 @@ export type { Cliente };
 
 const ERROR_AL_CREAR = "No se pudo crear el cliente. Probá de nuevo.";
 const SIN_RESPUESTA = "No sabemos si se creó. Fijate en la lista antes de repetir.";
-const ESPERA_ALTA_MS = 20_000;
+const ESPERA_MS = 20_000;
 
 /** Estos campos viven dentro del formulario de la venta: Enter la guardaría
  * por detrás de la hoja. */
@@ -82,9 +82,12 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
       else setFalloOriginal(true);
     }
     void leer(value);
+    // Sin respuesta no queda en "Cargando…"; si llega después, se muestra.
+    const espera = setTimeout(() => setFalloOriginal(true), ESPERA_MS);
 
     return () => {
       cancelled = true;
+      clearTimeout(espera);
     };
     // Solo al montar: si el usuario cambia el cliente desde el picker, el
     // estado ya queda actualizado por handleSelect.
@@ -140,7 +143,7 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
       const respuesta = await Promise.race([
         pedido,
         new Promise<null>((resolver) => {
-          espera = setTimeout(() => resolver(null), ESPERA_ALTA_MS);
+          espera = setTimeout(() => resolver(null), ESPERA_MS);
         }),
       ]);
 
@@ -178,6 +181,8 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
 
   function noSeSabe() {
     setCreatingError(SIN_RESPUESTA);
+    // La búsqueda puesta podría esconder justo al que se creó.
+    setQuery("");
     reintentar();
   }
 

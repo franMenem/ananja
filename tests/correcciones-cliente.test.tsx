@@ -196,4 +196,40 @@ describe("cliente que ya tenía la venta", () => {
     expect(disparador().textContent).not.toContain("Sin cliente");
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("si no contesta en 20 s deja de decir Cargando, y si llega después lo muestra", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let llegar!: (c: { id: string; nombre: string }) => void;
+    obtener.mockImplementation(() => new Promise((ok) => (llegar = ok)));
+    await montar("c9");
+    expect(disparador().textContent).toContain("Cargando…");
+
+    await act(async () => vi.advanceTimersByTime(20_000));
+    expect(disparador().textContent).toContain("No se pudo cargar el cliente");
+
+    await act(async () => llegar({ id: "c9", nombre: "Original Inventado" }));
+    expect(disparador().textContent).toContain("Original Inventado");
+  });
+});
+
+describe("alta sin respuesta con una búsqueda puesta", () => {
+  it("limpia la búsqueda para que se vea la lista entera", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "corte", code: "" } });
+    await montar(null);
+    await abrir();
+    const escribir = (campo: HTMLInputElement, texto: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(campo, texto);
+        campo.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await escribir(buscador(), "zzz");
+    expect(boton("Persona Inventada")).toBeUndefined();
+    await clic("Nuevo cliente");
+    await escribir(document.querySelector<HTMLInputElement>('input[placeholder="Nombre o empresa"]')!, "Alta Inventada");
+    await clic("Crear y usar");
+
+    expect(document.body.textContent).toContain("No sabemos si se creó");
+    expect(buscador().value).toBe("");
+    expect(boton("Persona Inventada")).toBeDefined();
+  });
 });
