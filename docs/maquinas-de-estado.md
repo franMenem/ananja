@@ -16,7 +16,7 @@ Formato de cada ficha: qué es, dónde está la verdad en TS (`archivo` + `símb
 
 ## Guardado con aviso (quieto, enviando, aviso, enviado)
 
-- TS: `components/ui/use-guardado-con-aviso.ts` (`useGuardadoConAviso`, `siguienteEstadoGuardado`, `EstadoGuardado`, `ErrorGuardado`). Construido sobre `useEnvio` (el candado es el suyo). Lo usan `components/revendedores/entrega/use-entrega-form.ts`, `components/revendedores/carga/use-guardado.ts`, `components/comprobante-form/use-guardar-comprobante.ts`, `components/stock/lote-form.tsx` y `components/plata/depositar-form.tsx`.
+- TS: `components/ui/use-guardado-con-aviso.ts` (`useGuardadoConAviso`, `siguienteEstadoGuardado`, `EstadoGuardado`, `ErrorGuardado`). Construido sobre `useEnvio` (el candado es el suyo). Lo usan `components/revendedores/entrega/use-entrega-form.ts`, `components/revendedores/carga/use-guardado.ts`, `components/comprobante-form/use-guardar-comprobante.ts`, `components/stock/lote-form.tsx`, `components/stock/movimiento-form.tsx` y `components/plata/depositar-form.tsx`.
 - Base: no aplica; los avisos (`STOCK_INSUFICIENTE`, `INSUMO_INSUFICIENTE`, `SALDO_INSUFICIENTE`…) los devuelve la RPC de cada formulario y el reintento manda `permitir_negativo`.
 - Regla: el flujo "aviso, Guardar igual, reintento con permiso" y el "error de conexión, Reintentar" van por esta máquina; no hay `alerta` + `permitirNegativoRef` sueltos ni detección de conexión por prefijo de texto (es el dato `deConexion` del error). `components/mi/venta-form.tsx` usa un aviso SIN "Guardar igual" a propósito y queda afuera.
 
