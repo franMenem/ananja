@@ -1,7 +1,8 @@
 -- 0098 y 0099, sin concurrencia (la concurrencia va en 05 y 07).
 --
 -- El primer bloque es "igual que antes": también tiene que pasar contra las
--- funciones anteriores (HASTA=0097). El segundo es lo nuevo.
+-- funciones anteriores (HASTA=0097). El segundo es lo nuevo, incluidos los
+-- `faltantes` de la 0101.
 
 -- Detail vacío: `t.error` sin detail no lo mira.
 create function t.sin_detail(p_sql text) returns void language plpgsql as $$
@@ -51,6 +52,10 @@ begin
   insert into t.ids (alias, id) values (p_alias, (v_res->>'comprobante_id')::uuid);
   return t.id(p_alias);
 end $$;
+
+create function t.falta(p_lote text, p_disponible int) returns jsonb language sql stable as $$
+  select jsonb_build_object('lote_id', t.id(p_lote), 'disponible', p_disponible)
+$$;
 
 -- ══ IGUAL QUE ANTES ══════════════════════════════════════════════════════
 begin;
@@ -139,17 +144,21 @@ create temp table p as select nombre from productos where id = t.id('b250');
 
 -- El total alcanza y el pedido no.
 select t.error(t.q_egreso(jsonb_build_array(t.fila(11, 'L1')), ', null, false'), 'STOCK_LOTE_INSUFICIENTE',
-  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10));
+  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10,
+    'faltantes', jsonb_build_array(t.falta('L1', 10))));
 -- null se toma como false.
 select t.error(t.q_egreso(jsonb_build_array(t.fila(11, 'L1')), ', null, null'), 'STOCK_LOTE_INSUFICIENTE',
-  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10));
+  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10,
+    'faltantes', jsonb_build_array(t.falta('L1', 10))));
 -- El mismo pedido en dos filas se suma.
 select t.error(t.q_egreso(jsonb_build_array(t.fila(6, 'L1'), t.fila(5, 'L1')), ', null, false'),
   'STOCK_LOTE_INSUFICIENTE',
-  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10));
+  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10,
+    'faltantes', jsonb_build_array(t.falta('L1', 10))));
 -- Pedido sin ese tamaño: 0.
 select t.error(t.q_egreso(jsonb_build_array(t.fila(1, 'L5')), ', null, false'), 'STOCK_LOTE_INSUFICIENTE',
-  jsonb_build_object('lote_id', t.id('L5'), 'producto_id', t.id('b250'), 'disponible', 0));
+  jsonb_build_object('lote_id', t.id('L5'), 'producto_id', t.id('b250'), 'disponible', 0,
+    'faltantes', jsonb_build_array(t.falta('L5', 0))));
 -- Total primero; las filas sin pedido entran en el total.
 select t.error(t.q_egreso(jsonb_build_array(t.fila(15, 'L1')), ', null, false'), 'STOCK_INSUFICIENTE',
   jsonb_build_object('producto', (select nombre from p), 'producto_id', t.id('b250'), 'disponible', 14));
@@ -170,6 +179,37 @@ select t.ok((select stock = -2 from v_stock_actual where producto_id = t.id('b25
 select t.error(t.q_egreso(jsonb_build_array(t.fila(1)), ', null, false'), 'STOCK_INSUFICIENTE',
   jsonb_build_object('producto', (select nombre from p), 'producto_id', t.id('b250'), 'disponible', -2));
 select public.registrar_egreso_manual(t.id('b250'), 'otro', jsonb_build_array(t.fila(1)));
+rollback;
+
+-- Salida manual: se nombran todos los pedidos que no alcanzan (0101).
+begin;
+select t.lote('L1', 10, 10, 0);
+select t.lote('L2', 8, 4, 0);
+select t.lote('L3', 6, 2, 0);
+select t.lote('L4', 4, 100, 0);
+select t.como('admin');
+
+-- Dos cortos y uno que alcanza.
+select t.error(t.q_egreso(jsonb_build_array(t.fila(11, 'L1'), t.fila(5, 'L2'), t.fila(1, 'L4')), ', null, false'),
+  'STOCK_LOTE_INSUFICIENTE',
+  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10,
+    'faltantes', jsonb_build_array(t.falta('L1', 10), t.falta('L2', 4))));
+-- Tres, en el orden en que aparecen las filas; el mismo pedido se suma.
+select t.error(t.q_egreso(jsonb_build_array(
+    t.fila(2, 'L3'), t.fila(11, 'L1'), t.fila(1, 'L4'), t.fila(5, 'L2'), t.fila(1, 'L3')), ', null, false'),
+  'STOCK_LOTE_INSUFICIENTE',
+  jsonb_build_object('lote_id', t.id('L3'), 'producto_id', t.id('b250'), 'disponible', 2,
+    'faltantes', jsonb_build_array(t.falta('L3', 2), t.falta('L1', 10), t.falta('L2', 4))));
+-- Uno solo, que no es el de la primera fila.
+select t.error(t.q_egreso(jsonb_build_array(t.fila(1, 'L1'), t.fila(5, 'L2')), ', null, false'),
+  'STOCK_LOTE_INSUFICIENTE',
+  jsonb_build_object('lote_id', t.id('L2'), 'producto_id', t.id('b250'), 'disponible', 4,
+    'faltantes', jsonb_build_array(t.falta('L2', 4))));
+-- Si no alcanza el total, gana el total y no hay `faltantes`.
+select t.error(t.q_egreso(jsonb_build_array(t.fila(11, 'L1'), t.fila(200, 'L2')), ', null, false'),
+  'STOCK_INSUFICIENTE',
+  jsonb_build_object('producto', (select nombre from productos where id = t.id('b250')),
+    'producto_id', t.id('b250'), 'disponible', 116));
 rollback;
 
 -- Editar una venta con cobros aparte.
