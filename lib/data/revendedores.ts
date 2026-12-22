@@ -612,17 +612,73 @@ export async function listarUltimaEntregaPorProducto(
 
 /** Plata en mano de un tenedor puntual (`v_plata_en_manos.total_centavos`)
  * — usado por `/revendedores/[id]` en la ficha de un coordinador (a
- * diferencia de `obtenerMiPlataEnMano` de `lib/data/mi.ts`, que es la
- * propia fila vía RLS, sin filtro). `null` si no tiene nada en mano o si
- * la consulta falla. */
-export async function obtenerPlataEnManoDeTenedor(supabase: Supa, tenedorId: string): Promise<number | null> {
+ * diferencia de `leerMiPlataEnMano` de `lib/data/mi.ts`, que es la
+ * propia fila vía RLS, sin filtro). `data: null` sin `error` = no hay fila
+ * (no tiene nada en mano). */
+export async function leerPlataEnManoDeTenedor(
+  supabase: Supa,
+  tenedorId: string,
+): Promise<{ data: number | null; error: string | null }> {
   const { data, error } = await supabase
     .from("v_plata_en_manos")
     .select("total_centavos")
     .eq("tenedor_id", tenedorId)
     .maybeSingle();
-  if (error) console.error("obtenerPlataEnManoDeTenedor", error);
-  return data?.total_centavos ?? null;
+  if (error) {
+    console.error("leerPlataEnManoDeTenedor", error);
+    return { data: null, error: "No se pudo cargar la plata en mano." };
+  }
+  return { data: data?.total_centavos ?? null, error: null };
+}
+
+/**
+ * Lotes del depósito con lo que queda y su costo Ananja, para la hoja "Vendió
+ * ella". Las mismas vistas y la misma regla de costo que
+ * `obtenerLotesConStock` (`lib/data/lotes.ts`), pero devolviendo el error:
+ * aquella lo traga y la hoja diría "No hay botellas". Sin costo leído no se
+ * puede vender, así que cualquiera de las dos que falle es error.
+ */
+export async function leerLotesDeDeposito(supabase: Supa): Promise<{
+  data: {
+    loteId: string;
+    productoId: string;
+    fecha: string;
+    quedan: number;
+    costoAnanjaCentavos: number | null;
+  }[];
+  error: string | null;
+}> {
+  const [stock, costos] = await Promise.all([
+    supabase.from("v_stock_por_lote").select("lote_id, producto_id, fecha, quedan"),
+    supabase.from("v_costo_lote_vigente").select("lote_id, producto_id, costo_ananja_centavos, tiene_costos"),
+  ]);
+  const error = stock.error ?? costos.error;
+  if (error) {
+    console.error("leerLotesDeDeposito", error);
+    return { data: [], error: "No se pudo cargar el stock del depósito." };
+  }
+  const costoPorLoteProducto = new Map(
+    (costos.data ?? []).map((c) => [
+      `${c.lote_id}:${c.producto_id}`,
+      c.tiene_costos && c.costo_ananja_centavos && c.costo_ananja_centavos > 0 ? c.costo_ananja_centavos : null,
+    ]),
+  );
+  return {
+    data: (stock.data ?? []).flatMap((s) =>
+      s.lote_id === null || s.producto_id === null || s.fecha === null
+        ? []
+        : [
+            {
+              loteId: s.lote_id,
+              productoId: s.producto_id,
+              fecha: s.fecha,
+              quedan: s.quedan ?? 0,
+              costoAnanjaCentavos: costoPorLoteProducto.get(`${s.lote_id}:${s.producto_id}`) ?? null,
+            },
+          ],
+    ),
+    error: null,
+  };
 }
 
 /**

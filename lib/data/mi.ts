@@ -91,11 +91,14 @@ export async function obtenerProductoPublicoNombre(supabase: Supa, productoId: s
 /** Plata en mano de quien mira, vía RLS (`v_plata_en_manos`, sin filtro
  * explícito: la vista ya devuelve solo la fila propia desde
  * 0057_coordinador_plata_stock.sql) — usado por `/mi` en la rama
- * coordinador. `null` si no tiene nada en mano o si la consulta falla. */
-export async function obtenerMiPlataEnMano(supabase: Supa): Promise<number | null> {
+ * coordinador. `data: null` sin `error` = no hay fila (nada en mano). */
+export async function leerMiPlataEnMano(supabase: Supa): Promise<{ data: number | null; error: string | null }> {
   const { data, error } = await supabase.from("v_plata_en_manos").select("total_centavos").maybeSingle();
-  if (error) console.error("obtenerMiPlataEnMano", error);
-  return data?.total_centavos ?? null;
+  if (error) {
+    console.error("leerMiPlataEnMano", error);
+    return { data: null, error: "No se pudo cargar la plata en mano." };
+  }
+  return { data: data?.total_centavos ?? null, error: null };
 }
 
 /** "Valor en poder" de quien mira, al precio de quien se lo entregó (no el

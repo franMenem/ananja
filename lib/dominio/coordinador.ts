@@ -16,18 +16,18 @@ export type RevendedoraCoordinador = {
   /** Botellas en su poder ahora mismo, sumadas entre todos los productos
    * (`v_stock_revendedor.en_poder`, el mismo número que ya usa la ficha de
    * admin y `/mi` de la propia revendedora). */
-  enPoder: number;
+  enPoder: number | null;
   /** Lo que le debe a Ananja, en pesos, al costo Ananja vigente (el
    * redondeado si está cargado, 0054) — `v_deuda_vendedor.saldo_centavos`,
    * el mismo número que ya usan `/revendedores/[id]` y `/mi`. */
-  debeCentavos: number;
+  debeCentavos: number | null;
   /** Costo REAL de Ananja de lo que tiene sin vender todavía — sin
    * relación con `debeCentavos` (eso es lo YA vendido y no rendido). Es
    * `valor_en_poder_centavos` de `v_valor_stock_revendedor` (0059): al
    * precio DEL COORDINADOR (lo que él le cobra), no el costo real de
    * Ananja — es exactamente lo que esa revendedora le debe A ÉL si vende
    * todo lo que tiene en mano. */
-  valorEnPoderCentavos: number;
+  valorEnPoderCentavos: number | null;
 };
 
 export type FilaStockCoordinador = { vendedor_id: string | null; en_poder: number | null };
@@ -40,26 +40,27 @@ export type FilaRevendedoraCoordinador = { id: string; nombre: string };
  * ve un coordinador — función PURA (testeada en `tests/coordinador.test.ts`),
  * espejo de `agruparValorStockPorVendedor` (`lib/dominio/calculos.ts`). Una
  * revendedora sin filas de stock/deuda todavía (recién asignada) queda en
- * 0/0, no se cae.
+ * 0/0, no se cae. Una fuente en `null` (no se pudo leer) deja ese dato en
+ * `null` para todas: no es lo mismo que 0.
  */
 export function armarRevendedorasCoordinador(
   revendedoras: FilaRevendedoraCoordinador[],
-  stock: FilaStockCoordinador[],
-  deudas: FilaDeudaCoordinador[],
-  valorStock: FilaValorStockCoordinador[] = [],
+  stock: FilaStockCoordinador[] | null,
+  deudas: FilaDeudaCoordinador[] | null,
+  valorStock: FilaValorStockCoordinador[] | null = [],
 ): RevendedoraCoordinador[] {
   const enPoderPorVendedor = new Map<string, number>();
-  for (const s of stock) {
+  for (const s of stock ?? []) {
     if (!s.vendedor_id) continue;
     enPoderPorVendedor.set(s.vendedor_id, (enPoderPorVendedor.get(s.vendedor_id) ?? 0) + (s.en_poder ?? 0));
   }
   const deudaPorVendedor = new Map(
-    deudas
+    (deudas ?? [])
       .filter((d): d is typeof d & { vendedor_id: string } => d.vendedor_id !== null)
       .map((d) => [d.vendedor_id, d.saldo_centavos ?? 0]),
   );
   const valorEnPoderPorVendedor = new Map<string, number>();
-  for (const v of valorStock) {
+  for (const v of valorStock ?? []) {
     if (!v.vendedor_id) continue;
     valorEnPoderPorVendedor.set(
       v.vendedor_id,
@@ -70,9 +71,9 @@ export function armarRevendedorasCoordinador(
   return revendedoras.map((r) => ({
     id: r.id,
     nombre: r.nombre,
-    enPoder: enPoderPorVendedor.get(r.id) ?? 0,
-    debeCentavos: deudaPorVendedor.get(r.id) ?? 0,
-    valorEnPoderCentavos: valorEnPoderPorVendedor.get(r.id) ?? 0,
+    enPoder: stock === null ? null : (enPoderPorVendedor.get(r.id) ?? 0),
+    debeCentavos: deudas === null ? null : (deudaPorVendedor.get(r.id) ?? 0),
+    valorEnPoderCentavos: valorStock === null ? null : (valorEnPoderPorVendedor.get(r.id) ?? 0),
   }));
 }
 

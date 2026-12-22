@@ -128,3 +128,25 @@ describe("página de la ficha", () => {
     expect(html).toContain("Espacio apagado");
   });
 });
+
+describe("página de la ficha de una coordinadora con todo caído", () => {
+  it("avisos y '—', nunca $ 0, 'Al día' ni 'no hay'", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    base.persona = { id: ID, nombre: "Prueba", rol: "coordinador", revende: false, activo: true, encargado_id: null };
+    const html = await pagina(ID);
+    for (const t of [
+      "No se pudo cargar la plata en mano.",
+      "No se pudo cargar la lista de revendedoras.",
+      "No se pudieron cargar los nombres de los productos.",
+      "No se pudieron cargar las ventas.",
+      "No se pudieron cargar las entregas.",
+      "No se pudo calcular.",
+    ]) {
+      expect(html).toContain(t);
+    }
+    expect(html).not.toContain("Al día");
+    expect(html).not.toContain("ninguna revendedora");
+    expect(html).not.toContain("Todavía no");
+    expect(html).not.toMatch(/\$\s?0\b/);
+  });
+});

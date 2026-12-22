@@ -11,7 +11,6 @@ import { Aviso } from "@/components/ui/aviso";
 import { VolverLink } from "@/components/volver-link";
 import { listarMisRevendedoras } from "@/lib/coordinador";
 import { cargarBotellasAdeudadas, datosParaTablaPorLote, leerDatosBotellas } from "@/lib/data/botellas-adeudadas";
-import { obtenerLotesConStock } from "@/lib/data/lotes";
 import {
   cargarEntregasDeVendedores,
   listarEncargadosPosibles,
@@ -24,8 +23,9 @@ import {
   listarVentasBorradasDeVendedor,
   listarValorStockDeVendedor,
   leerDeudaVendedor,
+  leerLotesDeDeposito,
+  leerPlataEnManoDeTenedor,
   leerVendedorPorId,
-  obtenerPlataEnManoDeTenedor,
 } from "@/lib/data/revendedores";
 import { armarEntregasCoordinadora } from "@/lib/dominio/entregas-coordinador";
 import { agruparVentasPropias } from "@/lib/dominio/venta-coordinador";
@@ -99,22 +99,19 @@ export default async function RevendedorDetallePage({
 
   const cargarTandaCoordinador = async () => {
     const [
-      { data: revendedoras },
+      { data: revendedoras, error: errorRevendedoras },
       plataEnMano,
-      { data: productos },
+      { data: productos, error: errorProductos },
       { data: ventasPropiasCrudas, error: errorVentasPropias },
-      lotesConStock,
+      lotesDeposito,
     ] = await Promise.all([
       listarMisRevendedoras(supabase, id),
-      obtenerPlataEnManoDeTenedor(supabase, id),
+      leerPlataEnManoDeTenedor(supabase, id),
       listarProductos(supabase),
       // Lo que vendió ella misma (0073): sus propias filas de ventas_revendedor.
       listarVentasRevendedor(supabase, id),
       // Lotes con stock y costo para la hoja "Vendió ella".
-      obtenerLotesConStock(supabase).catch((error) => {
-        console.error("obtenerLotesConStock", error);
-        return [];
-      }),
+      leerLotesDeDeposito(supabase),
     ]);
     const { data: lotesVentasPropias } = await listarFechasDeLotes(
       supabase,
@@ -127,28 +124,32 @@ export default async function RevendedorDetallePage({
     // las revendedoras) dependen de las entregas.
     // Las botellas que se le deben a Ananja (sus revendedoras + su plata)
     // se piden en paralelo; si fallan, el bloque dice "No se pudo calcular."
+    // Sin la lista no se sabe quién es el equipo: ni entregas ni botellas
+    // (con una lista vacía dirían "no hay").
     const [{ data: datosEntregas, error: errorEntregas }, botellas] = await Promise.all([
       cargarEntregasDeVendedores(
         supabase,
-        revendedoras.map((r) => r.id),
+        (revendedoras ?? []).map((r) => r.id),
       ),
-      cargarBotellasAdeudadas(supabase, {
-        tipo: "coordinadora",
-        coordinadoraId: id,
-        revendedoraIds: revendedoras.map((r) => r.id),
-      }).catch((error) => {
-        console.error("cargarBotellasAdeudadas", error);
-        return null;
-      }),
+      revendedoras === null
+        ? null
+        : cargarBotellasAdeudadas(supabase, {
+            tipo: "coordinadora",
+            coordinadoraId: id,
+            revendedoraIds: revendedoras.map((r) => r.id),
+          }).catch((error) => {
+            console.error("cargarBotellasAdeudadas", error);
+            return null;
+          }),
     ]);
-    const nombrePorVendedor = new Map(revendedoras.map((r) => [r.id, r.nombre]));
+    const nombrePorVendedor = new Map((revendedoras ?? []).map((r) => [r.id, r.nombre]));
     const idsSinNombre = [
       ...new Set(datosEntregas.entregas.map((e) => e.admin_id).filter((adminId) => !nombrePorVendedor.has(adminId))),
     ];
     const { data: quienes } = await listarVendedoresPorIds(supabase, idsSinNombre);
     for (const q of quienes) nombrePorVendedor.set(q.id, q.nombre);
 
-    const entregas = errorEntregas
+    const entregas = errorEntregas || revendedoras === null
       ? null
       : armarEntregasCoordinadora({
           coordinadorId: id,
@@ -176,18 +177,15 @@ export default async function RevendedorDetallePage({
         );
     return {
       revendedoras,
-      plataEnMano,
+      avisoRevendedoras: errorRevendedoras,
+      avisoProductos: errorProductos ? "No se pudieron cargar los nombres de los productos." : null,
+      errorCargaVenta: errorProductos ?? lotesDeposito.error,
+      plataEnMano: plataEnMano.error ? null : (plataEnMano.data ?? 0),
       entregas,
       botellas,
       ventasPropias,
       productos: productos.map((p) => ({ id: p.id, nombre: p.nombre })),
-      lotesAdmin: lotesConStock.map((l) => ({
-        loteId: l.loteId,
-        productoId: l.productoId,
-        fecha: l.fecha,
-        quedan: l.quedan,
-        costoAnanjaCentavos: l.costoAnanjaCentavos,
-      })),
+      lotesAdmin: lotesDeposito.data,
     };
   };
 
@@ -287,7 +285,18 @@ export default async function RevendedorDetallePage({
   if (revendedor.rol === "coordinador") {
     // La pista acertó (mandó `?rol=coordinador`) → ya la tenemos. Si no
     // había pista o era de una revendedora, esta es la segunda tanda.
-    const { revendedoras, plataEnMano, entregas, botellas, ventasPropias, productos, lotesAdmin } = pistaCoordinador
+    const {
+      revendedoras,
+      avisoRevendedoras,
+      avisoProductos,
+      errorCargaVenta,
+      plataEnMano,
+      entregas,
+      botellas,
+      ventasPropias,
+      productos,
+      lotesAdmin,
+    } = pistaCoordinador
       ? (tandaAdelantada as Awaited<ReturnType<typeof cargarTandaCoordinador>>)
       : await cargarTandaCoordinador();
 
@@ -312,7 +321,11 @@ export default async function RevendedorDetallePage({
           lotesAdmin={lotesAdmin}
           ventasPropias={ventasPropias}
           revendedoras={revendedoras}
-          plataEnManoCentavos={plataEnMano ?? 0}
+          avisoRevendedoras={avisoRevendedoras}
+          avisoProductos={avisoProductos}
+          errorCargaVenta={errorCargaVenta}
+          anioActual={hoyISO().slice(0, 4)}
+          plataEnManoCentavos={plataEnMano}
           entregas={entregas}
           botellas={botellas}
         />

@@ -143,6 +143,20 @@ describe("LoQuePasoFicha", () => {
     expect(visibles()).toHaveLength(4);
   });
 
+  it("las acciones están en su columna (ancho) y en la fila abierta (angosto), una oculta por ancho", () => {
+    pintar({ items: [venta(1)] });
+    const botones = [...caja.querySelectorAll("button")].filter((b) => b.textContent === "Borrar venta");
+    expect(botones).toHaveLength(2);
+    expect(botones[0].closest("td")!.className).toContain("hidden @3xl:table-cell");
+    expect(botones[1].closest("div")!.className).toContain("@3xl:hidden");
+  });
+
+  it("en angosto, los tamaños van en la fila abierta y en el pie debajo de 'Tiene'", () => {
+    pintar({ items: [entrega] });
+    expect(caja.querySelector("tbody tr:nth-child(2)")!.textContent).toContain("500 ml +6");
+    expect(caja.querySelector("tfoot")!.textContent).toContain("500 ml: 4");
+  });
+
   it("un pago registrado que no se puede eliminar dice por qué", () => {
     pintar({
       items: [pago({ origen: "rendicion", rendicionId: "x", estado: "confirmado" })],

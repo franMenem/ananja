@@ -5,8 +5,8 @@ import { listarMisRevendedoras } from "@/lib/coordinador";
 import {
   leerStockCobradoConMargen,
   listarProductosPublicos,
+  leerMiPlataEnMano,
   listarValorStockMi,
-  obtenerMiPlataEnMano,
 } from "@/lib/data/mi";
 import { leerDeudaVendedor } from "@/lib/data/revendedores";
 import { feriaAbiertaDe } from "@/lib/data/ferias";
@@ -58,13 +58,13 @@ export default async function MiPage() {
   // `puedeUsarShellMi`, así que este chequeo tiene que ir ANTES de las
   // queries de revendedor (que no le corresponden).
   if (revendedor && esCoordinador(revendedor)) {
-    const [{ data: revendedoras }, { data: productos }, plata] = await Promise.all([
+    const [{ data: revendedoras, error: errorRevendedoras }, productos, plata] = await Promise.all([
       listarMisRevendedoras(supabase, revendedor.id),
       listarProductosPublicos(supabase),
       // 0057_coordinador_plata_stock.sql: un coordinador ahora puede
       // consultar v_plata_en_manos, pero la vista ya filtra a SOLO su
       // propia fila — no hace falta (ni se puede) filtrar por id acá.
-      obtenerMiPlataEnMano(supabase),
+      leerMiPlataEnMano(supabase),
     ]);
 
     return (
@@ -72,10 +72,12 @@ export default async function MiPage() {
         vendedorId={revendedor.id}
         nombre={revendedor.nombre}
         revendedoras={revendedoras}
-        productos={(productos ?? []).filter(
+        errorRevendedoras={errorRevendedoras}
+        errorProductos={productos.error}
+        productos={productos.data.filter(
           (p): p is typeof p & { id: string; nombre: string } => Boolean(p.id && p.nombre),
         ).map((p) => ({ id: p.id, nombre: p.nombre, presentacionMl: p.presentacion_ml }))}
-        plataEnManoCentavos={plata ?? 0}
+        plataEnManoCentavos={plata.error ? null : (plata.data ?? 0)}
       />
     );
   }

@@ -7,6 +7,7 @@ import {
   type RevendedoraCoordinador,
 } from "@/lib/dominio/coordinador";
 import type { LoteConStock } from "@/lib/dominio/lotes-split";
+import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database } from "@/lib/types";
 
 /**
@@ -23,6 +24,30 @@ import type { Database } from "@/lib/types";
  * `formatDisponiblePorPresentacion`) viven en `lib/dominio/coordinador.ts`.
  */
 
+/** Ids por consulta `.in(...)` (como en `lib/data/revendedores.ts`). */
+const IDS_POR_CONSULTA = 100;
+
+/** Lee una consulta `.in(ids)` en tandas. `null` si falla alguna: una suma a
+ * la que le falta una tanda no es la suma. */
+async function leerEnTandas<T>(
+  nombre: string,
+  ids: string[],
+  consulta: (tanda: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<T[] | null> {
+  const tandas: string[][] = [];
+  for (let i = 0; i < ids.length; i += IDS_POR_CONSULTA) tandas.push(ids.slice(i, i + IDS_POR_CONSULTA));
+  const respuestas = await Promise.all(tandas.map(consulta));
+  const filas: T[] = [];
+  for (const { data, error } of respuestas) {
+    if (error) {
+      console.error(`listarMisRevendedoras: ${nombre}`, error);
+      return null;
+    }
+    filas.push(...(data ?? []));
+  }
+  return filas;
+}
+
 /**
  * Revendedoras a cargo del coordinador logueado (`vendedores.encargado_id
  * = coordinadorId`), con cuánto tienen en su poder y cuánto deben. La RLS
@@ -31,38 +56,52 @@ import type { Database } from "@/lib/types";
  * un filtro explícito, mismo criterio que el resto de `lib/revendedores.ts`
  * (nunca confiar solo en la RLS para armar la consulta). El armado en sí
  * es `armarRevendedorasCoordinador`, pura.
+ *
+ * `data: null` (con `error`) = no se sabe quiénes son. Si se sabe quiénes son
+ * pero falla el stock, la deuda o el valor, ese dato queda en `null` (nunca 0).
  */
 export async function listarMisRevendedoras(
   supabase: SupabaseClient<Database>,
   coordinadorId: string,
-): Promise<{ data: RevendedoraCoordinador[]; error: string | null }> {
-  const { data: revendedoras, error } = await supabase
-    .from("vendedores")
-    .select("id, nombre")
-    .eq("encargado_id", coordinadorId)
-    .eq("activo", true)
-    .order("nombre");
+): Promise<{ data: RevendedoraCoordinador[] | null; error: string | null }> {
+  const { data: revendedoras, error } = await leerTodasLasPaginas((desde, hasta) =>
+    supabase
+      .from("vendedores")
+      .select("id, nombre")
+      .eq("encargado_id", coordinadorId)
+      .eq("activo", true)
+      .order("nombre")
+      .order("id")
+      .range(desde, hasta),
+  );
 
   if (error) {
     console.error("listarMisRevendedoras", error);
-    return { data: [], error: "No se pudo cargar la lista de revendedoras." };
+    return { data: null, error: "No se pudo cargar la lista de revendedoras." };
   }
 
-  const ids = (revendedoras ?? []).map((r) => r.id);
-  if (ids.length === 0) return { data: [], error: null };
-
-  const [{ data: stock }, { data: deudas }, { data: valorStock }] = await Promise.all([
-    supabase.from("v_stock_revendedor").select("vendedor_id, en_poder").in("vendedor_id", ids),
-    supabase.from("v_deuda_vendedor").select("vendedor_id, saldo_centavos").in("vendedor_id", ids),
+  const ids = revendedoras.map((r) => r.id);
+  const [stock, deudas, valorStock] = await Promise.all([
+    leerEnTandas("stock", ids, (tanda) =>
+      supabase.from("v_stock_revendedor").select("vendedor_id, en_poder").in("vendedor_id", tanda),
+    ),
+    leerEnTandas("deuda", ids, (tanda) =>
+      supabase.from("v_deuda_vendedor").select("vendedor_id, saldo_centavos").in("vendedor_id", tanda),
+    ),
     // "Valor en poder" (0059): al precio DEL COORDINADOR (lo que le
     // cobra), no `valor_en_poder_ananja_centavos` — acá inlaura lo que
     // sus revendedoras le deben A ÉL, no lo que Ananja tiene en juego.
-    supabase.from("v_valor_stock_revendedor").select("vendedor_id, valor_en_poder_centavos").in("vendedor_id", ids),
+    leerEnTandas("valor", ids, (tanda) =>
+      supabase.from("v_valor_stock_revendedor").select("vendedor_id, valor_en_poder_centavos").in("vendedor_id", tanda),
+    ),
   ]);
 
   return {
-    data: armarRevendedorasCoordinador(revendedoras ?? [], stock ?? [], deudas ?? [], valorStock ?? []),
-    error: null,
+    data: armarRevendedorasCoordinador(revendedoras, stock, deudas, valorStock),
+    error:
+      stock === null || deudas === null || valorStock === null
+        ? "No se pudieron cargar todos los datos de las revendedoras."
+        : null,
   };
 }
 

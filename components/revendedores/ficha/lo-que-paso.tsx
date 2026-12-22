@@ -21,7 +21,7 @@ import {
   ContenedorTabla,
   FILA_ENCABEZADO,
   FILA_TOTAL,
-  TABLA,
+  TABLA_AJUSTADA,
   TH_NUMERO,
   TH_PRIMERA,
   TH_TEXTO,
@@ -45,6 +45,16 @@ export const LINEAS_VISIBLES = 10;
 const LINK = "inline-flex min-h-11 items-center text-[15px] font-semibold whitespace-nowrap text-primary hover:underline";
 
 const Raya = () => <span className="text-text-muted">—</span>;
+
+/**
+ * Angosto (la tarjeta mide menos de 48rem): la tabla entra sin deslizar, con
+ * Fecha, Qué pasó y una columna con botellas y plata; tamaños y acciones van
+ * en la fila abierta. Desde `@3xl`, todas las columnas.
+ */
+const SOLO_ANCHO = "hidden @3xl:table-cell";
+const SOLO_ANGOSTO = "@3xl:hidden";
+/** Menos margen lateral en angosto, para que entre a 320. */
+const FINA = "@max-3xl:px-2";
 
 function claveDe(it: ItemLineaDeTiempo): string {
   if (it.clase === "pago") return `pago-${it.pago.id}`;
@@ -113,7 +123,8 @@ type Renglon = {
   /** Botellas por producto, con signo; `null` = no se sabe. */
   porProducto: Map<string, number> | null | "sin-botellas";
   total: number | null | "sin-botellas";
-  plata: ReactNode;
+  /** `null`: el movimiento no tiene plata (entrega o devolución). */
+  plata: ReactNode | null;
   acciones: ReactNode;
   detalle: ReactNode;
   ancla?: "sin-precio";
@@ -249,7 +260,7 @@ export function LoQuePasoFicha({
       sublinea: itemsIlegibles ? null : pedidos(m.items.map((i) => i.loteId)),
       porProducto: itemsIlegibles ? null : porProducto,
       total: itemsIlegibles ? null : signo * m.items.reduce((acc, i) => acc + i.cantidad, 0),
-      plata: <Raya />,
+      plata: null,
       acciones: null,
       detalle: (
         <>
@@ -354,6 +365,7 @@ export function LoQuePasoFicha({
   });
   const ocultos = expandido ? 0 : Math.max(renglones.length - LINEAS_VISIBLES, 0);
   const columnas = 5 + productos.length;
+  const totalTiene = tiene === null ? "—" : [...tiene.values()].reduce((acc, n) => acc + n, 0);
 
   return (
     <section aria-labelledby="ficha-paso" className="flex min-w-0 flex-col gap-2">
@@ -366,28 +378,32 @@ export function LoQuePasoFicha({
         !incompleto && <p className="py-2 text-[16px] text-text-muted">Todavía no hay movimientos.</p>
       ) : (
         <ContenedorTabla aria-labelledby="ficha-paso">
-          <table className={TABLA}>
+          <table className={`${TABLA_AJUSTADA} @3xl:min-w-max`}>
             <thead>
               <tr className={FILA_ENCABEZADO}>
-                <th scope="col" className={TH_PRIMERA}>
+                <th scope="col" className={`${TH_PRIMERA} ${FINA} @max-3xl:w-px`}>
                   Fecha
                 </th>
-                <th scope="col" className={TH_TEXTO}>
+                <th scope="col" className={`${TH_TEXTO} ${FINA}`}>
                   Qué pasó
                 </th>
                 {productos.map((p) => (
-                  <th key={p.id} scope="col" className={TH_NUMERO}>
+                  <th key={p.id} scope="col" className={`${TH_NUMERO} ${SOLO_ANCHO}`}>
                     {p.etiqueta}
                   </th>
                 ))}
-                <th scope="col" className={TH_NUMERO}>
+                <th scope="col" className={`${TH_NUMERO} ${SOLO_ANCHO}`}>
                   Botellas
                 </th>
-                <th scope="col" className={TH_NUMERO}>
+                <th scope="col" className={`${TH_NUMERO} ${SOLO_ANCHO}`}>
                   Plata
                 </th>
-                <th scope="col" className={TH_TEXTO}>
+                <th scope="col" className={`${TH_TEXTO} ${SOLO_ANCHO}`}>
                   Acciones
+                </th>
+                <th scope="col" className={`${TH_NUMERO} ${FINA} ${SOLO_ANGOSTO}`}>
+                  <span className="block">Botellas</span>
+                  <span className="block">Plata</span>
                 </th>
               </tr>
             </thead>
@@ -399,7 +415,7 @@ export function LoQuePasoFicha({
                 return (
                   <Fragment key={r.clave}>
                     <tr hidden={oculto}>
-                      <th scope="row" className={CELDA_PRIMERA}>
+                      <th scope="row" className={`${CELDA_PRIMERA} ${FINA}`}>
                         <span className="block whitespace-nowrap">{fechaDeTabla(r.fecha, anioActual)}</span>
                         <button
                           type="button"
@@ -411,33 +427,56 @@ export function LoQuePasoFicha({
                           Detalle
                         </button>
                       </th>
-                      <td className={CELDA_TEXTO}>
+                      <td className={`${CELDA_TEXTO} ${FINA}`}>
                         <span className="block whitespace-nowrap text-text">{r.que}</span>
                         {r.sublinea && (
-                          <span className="block w-max max-w-[13rem] text-[13px] text-text-muted">{r.sublinea}</span>
+                          <span className="block text-[13px] text-text-muted @3xl:w-max @3xl:max-w-[13rem]">
+                            {r.sublinea}
+                          </span>
                         )}
                       </td>
                       {productos.map((p) => {
                         const n = r.porProducto instanceof Map ? (r.porProducto.get(p.id) ?? 0) : 0;
                         return (
-                          <td key={p.id} className={CELDA_NUMERO}>
+                          <td key={p.id} className={`${CELDA_NUMERO} ${SOLO_ANCHO}`}>
                             {n === 0 ? <Raya /> : conSigno(n)}
                           </td>
                         );
                       })}
-                      <td className={`${CELDA_NUMERO} font-bold`}>
+                      <td className={`${CELDA_NUMERO} ${SOLO_ANCHO} font-bold`}>
                         {typeof r.total === "number" ? conSigno(r.total) : <Raya />}
                       </td>
-                      <td className={`${CELDA_NUMERO} whitespace-nowrap`}>{r.plata}</td>
-                      <td className={CELDA_TEXTO}>
+                      <td className={`${CELDA_NUMERO} ${SOLO_ANCHO} whitespace-nowrap`}>{r.plata ?? <Raya />}</td>
+                      <td className={`${CELDA_TEXTO} ${SOLO_ANCHO}`}>
                         {r.acciones ? <div className="flex items-center gap-4">{r.acciones}</div> : <Raya />}
+                      </td>
+                      <td className={`${CELDA_NUMERO} ${FINA} ${SOLO_ANGOSTO} whitespace-nowrap`}>
+                        {r.total !== "sin-botellas" && (
+                          <span className="block font-bold">{r.total === null ? <Raya /> : conSigno(r.total)}</span>
+                        )}
+                        {r.plata !== null && <span className="block">{r.plata}</span>}
                       </td>
                     </tr>
                     <tr id={idDetalle} hidden={oculto || !abierto} className="scroll-mt-24">
                       <td colSpan={columnas} className="border-b border-line p-0">
                         <div className={BLOQUE_FIJO_VISIBLE}>
                           <div className="flex flex-col gap-2 px-4 py-3 text-[14px] break-words text-text-muted lg:px-5">
+                            {r.porProducto !== "sin-botellas" && productos.length > 0 && (
+                              <p className={`text-text ${SOLO_ANGOSTO}`}>
+                                {r.porProducto === null
+                                  ? "—"
+                                  : productos
+                                      .flatMap((p) => {
+                                        const n = (r.porProducto as Map<string, number>).get(p.id) ?? 0;
+                                        return n === 0 ? [] : [`${p.etiqueta} ${conSigno(n)}`];
+                                      })
+                                      .join(" · ")}
+                              </p>
+                            )}
                             {r.detalle}
+                            {r.acciones && (
+                              <div className={`flex flex-wrap items-center gap-4 ${SOLO_ANGOSTO}`}>{r.acciones}</div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -448,20 +487,35 @@ export function LoQuePasoFicha({
             </tbody>
             <tfoot>
               <tr className={FILA_TOTAL}>
-                <th scope="row" className={TH_TOTAL}>
+                <th scope="row" className={`${TH_TOTAL} ${FINA}`}>
                   Hoy
                 </th>
-                <td className="px-3 py-2 text-left text-text">Tiene</td>
+                <td className={`px-3 py-2 text-left text-text ${FINA}`}>
+                  Tiene
+                  {productos.length > 0 && (
+                    <span className={`block text-[13px] text-text-muted tabular-nums ${SOLO_ANGOSTO}`}>
+                      {tiene === null
+                        ? "—"
+                        : productos.map((p, i) => (
+                            <Fragment key={p.id}>
+                              {i > 0 && " · "}
+                              <span className="whitespace-nowrap">
+                                {p.etiqueta}: {tiene.get(p.id) ?? 0}
+                              </span>
+                            </Fragment>
+                          ))}
+                    </span>
+                  )}
+                </td>
                 {productos.map((p) => (
-                  <td key={p.id} className={CELDA_TOTAL}>
+                  <td key={p.id} className={`${CELDA_TOTAL} ${SOLO_ANCHO}`}>
                     {tiene === null ? "—" : (tiene.get(p.id) ?? 0)}
                   </td>
                 ))}
-                <td className={CELDA_TOTAL}>
-                  {tiene === null ? "—" : [...tiene.values()].reduce((acc, n) => acc + n, 0)}
-                </td>
-                <td className={CELDA_TOTAL} />
-                <td className={CELDA_TOTAL} />
+                <td className={`${CELDA_TOTAL} ${SOLO_ANCHO}`}>{totalTiene}</td>
+                <td className={`${CELDA_TOTAL} ${SOLO_ANCHO}`} />
+                <td className={`${CELDA_TOTAL} ${SOLO_ANCHO}`} />
+                <td className={`${CELDA_TOTAL} ${FINA} ${SOLO_ANGOSTO}`}>{totalTiene}</td>
               </tr>
             </tfoot>
           </table>

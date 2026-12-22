@@ -1,19 +1,32 @@
+import Link from "next/link";
+
+import { TablaRevendedoras } from "@/components/coordinador/tabla-revendedoras";
 import { VentaCoordinador, type LoteDepositoAdmin } from "@/components/coordinador/venta-coordinador";
 import { EliminarVentaButton } from "@/components/mi/eliminar-venta-button";
 import { BotellasAdeudadas } from "@/components/revendedores/botellas-adeudadas";
+import { Aviso } from "@/components/ui/aviso";
 import { BOTON_SECUNDARIO } from "@/components/ui/boton";
-import { ChevronFila, FilaLink } from "@/components/ui/estado-fila";
-import { ListaTarjeta } from "@/components/ui/fila";
 import { NumeroGrande } from "@/components/ui/numero-grande";
 import { Pastilla } from "@/components/ui/pastilla";
+import {
+  CELDA_NUMERO,
+  CELDA_PRIMERA,
+  CELDA_TEXTO,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  LINK_PRIMERA,
+  TABLA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TEXTO,
+} from "@/components/ui/tabla";
 import { Tarjeta } from "@/components/ui/tarjeta";
-import { textoBotellas } from "@/lib/dominio/personas";
 import { EntregasCoordinadora } from "@/components/revendedores/ficha/entregas-coordinadora";
 import type { ResumenBotellas } from "@/lib/dominio/botellas-adeudadas";
 import type { RevendedoraCoordinador } from "@/lib/dominio/coordinador";
 import type { EntregasCoordinadora as Entregas } from "@/lib/dominio/entregas-coordinador";
 import { descripcionVentaPropia, type VentaPropiaFila } from "@/lib/dominio/venta-coordinador";
-import { formatFecha } from "@/lib/fechas";
+import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { NEGOCIO } from "@/lib/negocio";
 
@@ -25,12 +38,20 @@ export type FichaCoordinadorProps = {
   lotesAdmin: LoteDepositoAdmin[];
   /** Lo que vendió ella misma (0073); `null` si la lectura falló. */
   ventasPropias: VentaPropiaFila[] | null;
-  revendedoras: RevendedoraCoordinador[];
+  /** `null` si no se pudo leer quiénes son. */
+  revendedoras: RevendedoraCoordinador[] | null;
+  /** Falló la lista o algún dato de sus filas. */
+  avisoRevendedoras?: string | null;
+  /** No se leyeron los nombres de productos que usan las tablas. */
+  avisoProductos?: string | null;
+  /** La hoja "Vendió ella" no tiene con qué armarse. */
+  errorCargaVenta?: string | null;
+  anioActual: string;
   /** Lo que este coordinador tiene que pasar a la cuenta de Ananja
    * (`v_plata_en_manos.total_centavos`, 0057) — desde 0058, YA es solo la
    * parte Ananja de lo que le rindieron sus revendedoras, sin su margen
-   * propio (que no se muestra en ningún lado). */
-  plataEnManoCentavos: number;
+   * propio (que no se muestra en ningún lado). `null` si no se pudo leer. */
+  plataEnManoCentavos: number | null;
   /** Entregas y devoluciones a sus revendedoras a cargo; `null` si la
    * lectura falló. */
   entregas: Entregas | null;
@@ -62,6 +83,10 @@ export function FichaCoordinador({
   lotesAdmin,
   ventasPropias,
   revendedoras,
+  avisoRevendedoras = null,
+  avisoProductos = null,
+  errorCargaVenta = null,
+  anioActual,
   plataEnManoCentavos,
   entregas,
   botellas,
@@ -70,9 +95,11 @@ export function FichaCoordinador({
     <div className="flex flex-col gap-6">
       <Tarjeta como="section" aria-label={`Lo que tiene que pasar a ${NEGOCIO.nombre}`} className="flex flex-col gap-3">
         <NumeroGrande etiqueta={`Tiene que pasar a ${NEGOCIO.nombre}`}>
-          {formatCentavos(Math.max(plataEnManoCentavos, 0))}
+          {plataEnManoCentavos === null ? "—" : formatCentavos(Math.max(plataEnManoCentavos, 0))}
         </NumeroGrande>
-        {plataEnManoCentavos > 0 ? (
+        {plataEnManoCentavos === null ? (
+          <Aviso role="alert">No se pudo cargar la plata en mano.</Aviso>
+        ) : plataEnManoCentavos > 0 ? (
           <div className="flex flex-col items-start gap-2">
             <Pastilla variante="aviso">Todavía no la pasó</Pastilla>
             <p className="text-[14px] text-text-muted">
@@ -92,42 +119,30 @@ export function FichaCoordinador({
         nota="Entre sus revendedoras y la plata que cobró."
       />
 
-      <section aria-labelledby="coord-a-cargo" className="flex flex-col gap-3">
+      <section aria-labelledby="coord-a-cargo" className="flex min-w-0 flex-col gap-3">
         <h2 id="coord-a-cargo" className="text-[20px] leading-tight font-semibold text-text">
-          Revendedoras a cargo ({revendedoras.length})
+          Revendedoras a cargo{revendedoras === null ? "" : ` (${revendedoras.length})`}
         </h2>
-        {revendedoras.length === 0 ? (
+        {avisoRevendedoras && <Aviso role="alert">{avisoRevendedoras}</Aviso>}
+        {revendedoras === null ? null : revendedoras.length === 0 ? (
           <p className="text-[16px] text-text-muted">Todavía no tiene ninguna revendedora asignada.</p>
         ) : (
-          <ListaTarjeta>
-            {revendedoras.map((r) => (
-              <FilaLink
-                key={r.id}
-                href={`/revendedores/${r.id}`}
-                izquierda={
-                  <div className="flex min-w-0 flex-col">
-                    <span className="text-[16px] font-semibold break-words text-text">{r.nombre}</span>
-                    <span className="text-[14px] text-text-muted">
-                      Tiene {textoBotellas(r.enPoder)}
-                      {r.valorEnPoderCentavos > 0 && ` · ${formatCentavos(r.valorEnPoderCentavos)} en poder`}
-                    </span>
-                  </div>
-                }
-                derecha={
-                  <>
-                    <Pastilla variante={r.debeCentavos > 0 ? "debe" : "ok"}>
-                      {r.debeCentavos > 0 ? `Debe ${formatCentavos(r.debeCentavos)}` : "Al día"}
-                    </Pastilla>
-                    <ChevronFila />
-                  </>
-                }
-              />
-            ))}
-          </ListaTarjeta>
+          <TablaRevendedoras
+            aria-labelledby="coord-a-cargo"
+            filas={revendedoras}
+            nombreEsLink
+            nombre={(r) => (
+              <Link prefetch={false} href={`/revendedores/${r.id}`} className={`${LINK_PRIMERA} text-primary hover:bg-background`}>
+                <span className="min-w-[6rem] break-words">{r.nombre}</span>
+              </Link>
+            )}
+          />
         )}
       </section>
 
-      <Tarjeta como="section" aria-labelledby="coord-ventas" className="flex flex-col gap-3">
+      {avisoProductos && <Aviso role="alert">{avisoProductos}</Aviso>}
+
+      <section aria-labelledby="coord-ventas" className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="coord-ventas" className="text-[20px] leading-tight font-semibold text-text">
             Ventas propias
@@ -138,6 +153,7 @@ export function FichaCoordinador({
             productos={productos}
             modo="admin"
             lotesAdmin={lotesAdmin}
+            errorCarga={errorCargaVenta}
             etiqueta="Vendió ella"
             className={`${BOTON_SECUNDARIO} flex px-4`}
           />
@@ -145,10 +161,10 @@ export function FichaCoordinador({
         <p className="text-[14px] text-text-muted">
           Botellas que agarró del depósito y vendió ella misma. Se suman a lo que tiene que pasar a {NEGOCIO.nombre}.
         </p>
-        <VentasPropias ventas={ventasPropias} coordinadorNombre={coordinadorNombre} />
-      </Tarjeta>
+        <VentasPropias ventas={ventasPropias} coordinadorNombre={coordinadorNombre} anioActual={anioActual} />
+      </section>
 
-      <EntregasCoordinadora entregas={entregas} />
+      <EntregasCoordinadora entregas={entregas} anioActual={anioActual} />
     </div>
   );
 }
@@ -156,41 +172,70 @@ export function FichaCoordinador({
 function VentasPropias({
   ventas,
   coordinadorNombre,
+  anioActual,
 }: {
   ventas: VentaPropiaFila[] | null;
   coordinadorNombre: string;
+  anioActual: string;
 }) {
   if (ventas === null) {
-    return <p className="py-2 text-[16px] text-text-muted">No se pudieron cargar las ventas.</p>;
+    return (
+      <p role="alert" className="py-2 text-[16px] text-text-muted">
+        No se pudieron cargar las ventas.
+      </p>
+    );
   }
   if (ventas.length === 0) {
     return <p className="py-2 text-[16px] text-text-muted">Todavía no cargó ventas propias.</p>;
   }
   return (
-    <div className="flex flex-col divide-y divide-line">
-      {ventas.map((v) => (
-        <div key={v.grupoId} className="flex flex-col gap-1.5 py-3 text-[16px]">
-          <div className="flex items-start justify-between gap-3">
-            <span className="min-w-0 break-words text-text">
-              <span className="text-[14px] tabular-nums text-text-muted">{formatFecha(v.fecha)}</span>
-              {" · "}
-              {descripcionVentaPropia(v)}
-            </span>
-            <span className="shrink-0 text-right tabular-nums text-text">{formatCentavos(v.montoCentavos)}</span>
-          </div>
-          <p className="text-[14px] text-text-muted">
-            Ya generó una rendición, así que no se edita: para corregirla, borrala y cargala de nuevo.
-          </p>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[14px] text-text-muted">Suma a lo que tiene que pasar</span>
-            <EliminarVentaButton
-              ventaId={v.ventaId}
-              redirectHref={null}
-              ventaCoordinadora={{ nombre: coordinadorNombre }}
-            />
-          </div>
-        </div>
-      ))}
-    </div>
+    <ContenedorTabla
+      aria-labelledby="coord-ventas"
+      abajo={
+        <p className="text-[14px] text-text-muted">
+          Cada venta suma a lo que tiene que pasar. Ya generó una rendición, así que no se edita: para corregirla,
+          borrala y cargala de nuevo.
+        </p>
+      }
+    >
+      <table className={TABLA}>
+        <thead>
+          <tr className={FILA_ENCABEZADO}>
+            <th scope="col" className={TH_PRIMERA}>
+              Fecha
+            </th>
+            <th scope="col" className={TH_TEXTO}>
+              Qué
+            </th>
+            <th scope="col" className={TH_NUMERO}>
+              Monto
+            </th>
+            <th scope="col" className={TH_TEXTO}>
+              Acción
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {ventas.map((v) => (
+            <tr key={v.grupoId}>
+              <th scope="row" className={`${CELDA_PRIMERA} whitespace-nowrap`}>
+                {fechaDeTabla(v.fecha, anioActual)}
+              </th>
+              <td className={`${CELDA_TEXTO} text-text`}>
+                <span className="block w-max max-w-[11rem]">{descripcionVentaPropia(v)}</span>
+              </td>
+              <td className={`${CELDA_NUMERO} whitespace-nowrap`}>{formatCentavos(v.montoCentavos)}</td>
+              <td className={`${CELDA_TEXTO} whitespace-nowrap`}>
+                <EliminarVentaButton
+                  ventaId={v.ventaId}
+                  redirectHref={null}
+                  ventaCoordinadora={{ nombre: coordinadorNombre }}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ContenedorTabla>
   );
 }

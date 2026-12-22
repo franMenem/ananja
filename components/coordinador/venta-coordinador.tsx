@@ -45,6 +45,9 @@ type VentaCoordinadorProps = {
   modo: "admin" | "propia";
   /** Solo `admin`: lotes con stock de todos los productos, con costo. */
   lotesAdmin?: LoteDepositoAdmin[];
+  /** No se pudieron leer los productos o (admin) los lotes: la hoja avisa en
+   * vez de decir que no hay botellas. */
+  errorCarga?: string | null;
   /** Texto del botón que abre la hoja ("Vendió ella" / "Vendí yo"). */
   etiqueta: string;
   className?: string;
@@ -75,6 +78,7 @@ export function VentaCoordinador({
   productos,
   modo,
   lotesAdmin = [],
+  errorCarga,
   etiqueta,
   className,
 }: VentaCoordinadorProps) {
@@ -98,6 +102,7 @@ export function VentaCoordinador({
           productos={productos}
           modo={modo}
           lotesAdmin={lotesAdmin}
+          errorCarga={errorCarga}
           onClose={() => setAbierto(false)}
         />
       )}
@@ -111,6 +116,7 @@ function VentaCoordinadorSheet({
   productos,
   modo,
   lotesAdmin,
+  errorCarga,
   onClose,
 }: Omit<VentaCoordinadorProps, "etiqueta" | "className"> & { lotesAdmin: LoteDepositoAdmin[]; onClose: () => void }) {
   const router = useRouter();
@@ -280,9 +286,9 @@ function VentaCoordinadorSheet({
         pasar a {NEGOCIO.nombre}. El precio al que las {esAdmin ? "vendió" : "vendiste"} no hace falta.
       </p>
 
-      {errorLotes ? (
+      {errorCarga || errorLotes ? (
         <p role="alert" className="mt-3 text-[16px] text-accent">
-          {errorLotes}
+          {errorCarga || errorLotes}
         </p>
       ) : !listo ? (
         <p className="mt-3 text-[16px] text-text-muted">Consultando disponible…</p>
@@ -411,7 +417,7 @@ function VentaCoordinadorSheet({
         <BotonAccion
           cargando={saving}
           textoCargando="Guardando…"
-          disabled={!listo || !valida || fecha === ""}
+          disabled={Boolean(errorCarga) || !listo || !valida || fecha === ""}
           onClick={() => void guardar()}
           className={`${BOTON_PRIMARIO} flex-[1.6] px-4`}
         >

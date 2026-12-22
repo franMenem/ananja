@@ -38,21 +38,21 @@ function entregasDe(n: number) {
 
 describe("EntregasCoordinadora", () => {
   it("sin entregas dice que todavía no hay", () => {
-    const html = renderToStaticMarkup(<EntregasCoordinadora entregas={entregasDe(0)} />);
+    const html = renderToStaticMarkup(<EntregasCoordinadora anioActual="2026" entregas={entregasDe(0)} />);
     expect(html).toContain("Todavía no hay entregas a sus revendedoras.");
     expect(html).not.toContain("<details");
     expect(html).not.toContain("<summary");
   });
 
   it("si la lectura falló avisa, no dice que no hay entregas", () => {
-    const html = renderToStaticMarkup(<EntregasCoordinadora entregas={null} />);
+    const html = renderToStaticMarkup(<EntregasCoordinadora anioActual="2026" entregas={null} />);
     expect(html).toContain("No se pudieron cargar las entregas.");
     expect(html).not.toContain("Todavía no hay");
   });
 
-  it("muestra total y un renglón por entrega con el detalle (revendedora, lote con link, quién la cargó)", () => {
-    const html = renderToStaticMarkup(<EntregasCoordinadora entregas={entregasDe(3)} />);
-    expect(html).toContain("Entregadas en total:");
+  it("muestra total y una fila por entrega con el detalle (revendedora, lote con link, quién la cargó)", () => {
+    const html = renderToStaticMarkup(<EntregasCoordinadora anioActual="2026" entregas={entregasDe(3)} />);
+    expect(html).toContain("Entregadas en total");
     expect(html).toContain("6 botellas");
     expect(html).toContain('href="/revendedores/rev-1"');
     expect(html).toContain('href="/stock/lotes/lote-1"');
@@ -60,31 +60,29 @@ describe("EntregasCoordinadora", () => {
     expect(html).toContain("sin pedido");
     expect(html).toContain("la cargó Admin 1");
     expect(html.match(/la cargó/g)).toHaveLength(1);
-    // Un <details> por entrega, sin plegado de "anteriores".
-    expect(html.match(/<details/g)).toHaveLength(3);
+    expect(html.match(/>Detalle</g)).toHaveLength(3);
     expect(html).not.toContain("Ver las anteriores");
     expect(html).toContain("Ver ficha de Revendedora 1");
-    // Ancho: "+2" de botellas por entrega; angosto: "A Revendedora 1 · 2".
+    expect(html).toContain("A Revendedora 1");
     expect(html).toContain("+2");
-    expect(html).toContain("A Revendedora 1 · 2");
+    expect(html).toContain("30 sep");
   });
 
-  it("el summary del renglón no lleva links ni botones: van en el detalle", () => {
-    const html = renderToStaticMarkup(<EntregasCoordinadora entregas={entregasDe(2)} />);
-    for (const resumen of html.match(/<summary[\s\S]*?<\/summary>/g) ?? []) {
-      expect(resumen).not.toContain("<a ");
-      expect(resumen).not.toContain("<button");
-    }
-    expect(html.match(/<summary/g)).toHaveLength(2);
+  it("la fila se abre solo con su botón: ni links ni otros botones en la fila cerrada", () => {
+    const html = renderToStaticMarkup(<EntregasCoordinadora anioActual="2026" entregas={entregasDe(1)} />);
+    const [fila] = html.split("<tbody>")[1].split("</tr>");
+    expect(fila).not.toContain("<a ");
+    expect(fila.match(/<button/g)).toHaveLength(1);
+    expect(fila).toContain('aria-expanded="false"');
   });
 
-  it(`con más de ${ENTREGAS_COORDINADORA_VISIBLES} entregas pliega las anteriores`, () => {
-    const html = renderToStaticMarkup(<EntregasCoordinadora entregas={entregasDe(ENTREGAS_COORDINADORA_VISIBLES + 5)} />);
+  it(`con más de ${ENTREGAS_COORDINADORA_VISIBLES} entregas esconde las anteriores y el total cuenta todas`, () => {
+    const n = ENTREGAS_COORDINADORA_VISIBLES + 5;
+    const html = renderToStaticMarkup(<EntregasCoordinadora anioActual="2026" entregas={entregasDe(n)} />);
     expect(html).toContain("Ver las anteriores (5)");
-    const [antes, plegado] = html.split("Ver las anteriores");
-    // +1: el summary del "Ver las anteriores" que contiene a los 5 plegados.
-    expect(antes.match(/<summary/g)).toHaveLength(ENTREGAS_COORDINADORA_VISIBLES + 1);
-    expect(plegado.match(/<summary/g)).toHaveLength(5);
+    // Cada entrega escondida son dos <tr hidden> (la fila y su detalle).
+    expect(html.match(/<tr hidden=""/g)).toHaveLength(5);
+    expect(html).toContain(`${n * 2} botellas`);
   });
 
   it("una devolución dice 'Devolvió' y resta del total", () => {
@@ -102,7 +100,7 @@ describe("EntregasCoordinadora", () => {
       nombrePorProducto: new Map([["p1", "Botella 500 ml"]]),
       fechaPorLote: new Map(),
     });
-    const html = renderToStaticMarkup(<EntregasCoordinadora entregas={datos} />);
+    const html = renderToStaticMarkup(<EntregasCoordinadora anioActual="2026" entregas={datos} />);
     expect(html).toContain("Devolvió Revendedora 1");
     expect(html).toContain("−1");
     expect(html).toContain("4 botellas");

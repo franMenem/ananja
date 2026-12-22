@@ -1,8 +1,8 @@
 "use client";
 
+import { Aviso } from "@/components/ui/aviso";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
-import { Fila } from "@/components/ui/fila";
 import { NumeroGrande } from "@/components/ui/numero-grande";
 import { Pastilla } from "@/components/ui/pastilla";
 import { Tarjeta } from "@/components/ui/tarjeta";
@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { CantidadStepper } from "@/components/cantidad-stepper";
+import { TablaRevendedoras } from "@/components/coordinador/tabla-revendedoras";
 import { VentaCoordinador } from "@/components/coordinador/venta-coordinador";
 import { InformarDepositoCoordinador } from "@/components/mi/informar-deposito-coordinador";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
@@ -34,13 +35,19 @@ type CoordinadorHomeProps = {
   /** Id del coordinador logueado: la carpeta de Storage de sus comprobantes. */
   vendedorId: string;
   nombre: string | null;
-  revendedoras: RevendedoraCoordinador[];
+  /** `null` si no se pudo leer quiénes son. */
+  revendedoras: RevendedoraCoordinador[] | null;
+  /** Falló la lista o algún dato de sus filas. */
+  errorRevendedoras?: string | null;
   productos: Producto[];
+  /** No se pudo leer el catálogo: las hojas no pueden armarse. */
+  errorProductos?: string | null;
   /** Lo que el coordinador logueado tiene que pasar a la cuenta de
    * Ananja (`v_plata_en_manos.total_centavos`, ya filtrada a su propia
    * fila por la RLS de la vista, 0057) — desde 0058, YA es solo la parte
-   * Ananja de lo que le rindieron sus revendedoras, sin su margen. */
-  plataEnManoCentavos: number;
+   * Ananja de lo que le rindieron sus revendedoras, sin su margen.
+   * `null` si no se pudo leer (y entonces no se ofrece informar depósito). */
+  plataEnManoCentavos: number | null;
 };
 
 /**
@@ -56,7 +63,9 @@ export function CoordinadorHome({
   vendedorId,
   nombre,
   revendedoras,
+  errorRevendedoras = null,
   productos,
+  errorProductos = null,
   plataEnManoCentavos,
 }: CoordinadorHomeProps) {
   return (
@@ -66,7 +75,14 @@ export function CoordinadorHome({
         pregunta="Cuánto le entregaste a cada una y cuánto te debe."
       />
 
-      {plataEnManoCentavos > 0 && (
+      {plataEnManoCentavos === null && (
+        <Tarjeta como="section" className="flex flex-col gap-3">
+          <NumeroGrande etiqueta={`Tenés que pasarle a ${NEGOCIO.nombre}`}>—</NumeroGrande>
+          <Aviso role="alert">No se pudo cargar la plata que tenés que pasar. Volvé a entrar en un rato.</Aviso>
+        </Tarjeta>
+      )}
+
+      {plataEnManoCentavos !== null && plataEnManoCentavos > 0 && (
         <Tarjeta como="section" className="flex flex-col gap-3">
           <NumeroGrande etiqueta={`Tenés que pasarle a ${NEGOCIO.nombre}`}>
             {formatCentavos(plataEnManoCentavos)}
@@ -92,81 +108,75 @@ export function CoordinadorHome({
           coordinadorNombre={nombre ?? "Vos"}
           productos={productos.map((p) => ({ id: p.id, nombre: p.nombre }))}
           modo="propia"
+          errorCarga={errorProductos}
           etiqueta="Vendí yo"
           className={`${BOTON_SECUNDARIO} flex w-full px-4`}
         />
       </Tarjeta>
 
-      {revendedoras.length === 0 ? (
-        <Tarjeta>
-          <p className="text-[16px] text-text-muted">Todavía no tenés ninguna revendedora asignada.</p>
-        </Tarjeta>
-      ) : (
-        <Tarjeta como="section" className="flex flex-col gap-1">
-          <h2 className="font-display text-[20px] leading-tight font-bold text-text">Tus revendedoras</h2>
-          <div className="flex flex-col divide-y divide-line">
-            {revendedoras.map((r) => (
-              <RevendedoraCard key={r.id} revendedora={r} productos={productos} />
-            ))}
-          </div>
-        </Tarjeta>
-      )}
+      <section aria-labelledby="mi-revendedoras" className="flex min-w-0 flex-col gap-3">
+        <h2 id="mi-revendedoras" className="font-display text-[20px] leading-tight font-bold text-text">
+          Tus revendedoras
+        </h2>
+        {errorRevendedoras && <Aviso role="alert">{errorRevendedoras}</Aviso>}
+        {revendedoras === null ? null : revendedoras.length === 0 ? (
+          <Tarjeta>
+            <p className="text-[16px] text-text-muted">Todavía no tenés ninguna revendedora asignada.</p>
+          </Tarjeta>
+        ) : (
+          <TablaRevendedoras
+            aria-labelledby="mi-revendedoras"
+            filas={revendedoras}
+            nombre={(r) => <span className="block min-w-[6rem] break-words">{r.nombre}</span>}
+            accion={(r) => <BotonEntregar revendedora={r} productos={productos} errorProductos={errorProductos} />}
+          />
+        )}
+      </section>
     </div>
   );
 }
 
-function RevendedoraCard({
+function BotonEntregar({
   revendedora,
   productos,
+  errorProductos,
 }: {
   revendedora: RevendedoraCoordinador;
   productos: Producto[];
+  errorProductos: string | null;
 }) {
   const [abierto, setAbierto] = useState(false);
-  const debe = revendedora.debeCentavos > 0;
-
   return (
-    <div className="flex flex-col gap-2 py-2">
-      <Fila
-        titulo={<span className="break-words">{revendedora.nombre}</span>}
-        detalle={
-          <>
-            Tiene {revendedora.enPoder} {envase(revendedora.enPoder)}
-            {revendedora.valorEnPoderCentavos > 0 && (
-              <> · valen {formatCentavos(revendedora.valorEnPoderCentavos)}</>
-            )}
-          </>
-        }
-        valor={
-          debe ? (
-            <Pastilla variante="debe">Debe {formatCentavos(revendedora.debeCentavos)}</Pastilla>
-          ) : (
-            <Pastilla variante="ok">Al día</Pastilla>
-          )
-        }
-      />
-      <button type="button" onClick={() => setAbierto(true)} className={`${BOTON_SECUNDARIO} flex w-full px-4`}>
+    <>
+      <button
+        type="button"
+        onClick={() => setAbierto(true)}
+        aria-label={`Entregar a ${revendedora.nombre}`}
+        className={`${BOTON_SECUNDARIO} flex px-3`}
+      >
         Entregar
       </button>
-
       {abierto && (
         <EntregarSheet
           revendedora={revendedora}
           productos={productos}
+          errorProductos={errorProductos}
           onClose={() => setAbierto(false)}
         />
       )}
-    </div>
+    </>
   );
 }
 
 function EntregarSheet({
   revendedora,
   productos,
+  errorProductos,
   onClose,
 }: {
   revendedora: RevendedoraCoordinador;
   productos: Producto[];
+  errorProductos: string | null;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -283,8 +293,21 @@ function EntregarSheet({
       </p>
 
       <p className="mt-3 text-[14px] text-text-muted">
-        {stockError ? stockError : textoDisponible ? `Disponible: ${textoDisponible}` : "Consultando disponible…"}
+        {errorProductos ? null : stockError ? (
+          <span role="alert" className="text-accent">
+            {stockError}
+          </span>
+        ) : textoDisponible ? (
+          `Disponible: ${textoDisponible}`
+        ) : (
+          "Consultando disponible…"
+        )}
       </p>
+      {errorProductos && (
+        <p role="alert" className="text-[16px] text-accent">
+          {errorProductos}
+        </p>
+      )}
 
       <div className="mt-2 flex flex-col gap-1">
         {productos.map((producto) => {
