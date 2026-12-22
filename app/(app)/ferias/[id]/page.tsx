@@ -1,4 +1,5 @@
 import { DetalleFeria } from "@/components/ferias/detalle-feria";
+import { Aviso } from "@/components/ui/aviso";
 import { VolverLink } from "@/components/volver-link";
 import { listarProductosDeParticipante, obtenerFeria, type ProductoParticipanteRow } from "@/lib/data/ferias";
 import { listarProductos, listarRevendedorasActivas } from "@/lib/data/revendedores";
@@ -20,7 +21,11 @@ export default async function FeriaPage({ params, searchParams }: PageProps<"/fe
     return (
       <div className="flex flex-col gap-6 pb-8">
         <VolverLink href="/ferias" label="ferias" />
-        <p className="text-[16px] text-text-muted">{error ?? "No encontramos esta feria."}</p>
+        {error ? (
+          <Aviso role="alert">{error}</Aviso>
+        ) : (
+          <p className="text-[16px] text-text-muted">No encontramos esta feria.</p>
+        )}
       </div>
     );
   }
@@ -31,10 +36,14 @@ export default async function FeriaPage({ params, searchParams }: PageProps<"/fe
     Promise.all(
       completa.participantes
         .filter((p) => p.vendedor_id)
-        .map(async (p) => [p.vendedor_id as string, (await listarProductosDeParticipante(supabase, id, p.vendedor_id as string)).data] as const),
+        .map(async (p) => {
+          const vendedorId = p.vendedor_id as string;
+          const r = await listarProductosDeParticipante(supabase, id, vendedorId);
+          return [vendedorId, r.error ? null : r.data] as const;
+        }),
     ),
   ]);
-  const productosPorPersona: Record<string, ProductoParticipanteRow[]> = Object.fromEntries(porPersona);
+  const productosPorPersona: Record<string, ProductoParticipanteRow[] | null> = Object.fromEntries(porPersona);
 
   return (
     <div className="flex flex-col gap-4">
@@ -43,8 +52,8 @@ export default async function FeriaPage({ params, searchParams }: PageProps<"/fe
         feria={completa.feria}
         participantes={completa.participantes}
         productosPorPersona={productosPorPersona}
-        revendedoras={revendedoras.data}
-        productosActivos={productos.data.map((p) => ({ id: p.id, nombre: p.nombre }))}
+        revendedoras={revendedoras.error ? null : revendedoras.data}
+        productosActivos={productos.error ? null : productos.data.map((p) => ({ id: p.id, nombre: p.nombre }))}
         avisoDegustacion={
           codigoErrorDegustacion
             ? `Las botellas se cargaron, pero la degustación no: ${mensajeErrorFeria(codigoErrorDegustacion)} Cargala desde la ficha de la feria.`

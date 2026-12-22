@@ -45,7 +45,7 @@ describe("FeriaMiVista", () => {
     expect(html).toContain("Feria Palermo");
     expect(html).toContain("Plaza Italia");
     expect(html).toContain("Lo que te llevaste");
-    expect(html).toContain("Ya vendiste 2");
+    expect(html).toMatch(/Aceite 250<\/th>.*15\.000,00.*>10<\/td>.*>2<\/td>/);
     expect(html).toContain("15.000");
     expect(html).toContain('href="/mi/feria/cerrar"');
     expect(html.toLowerCase()).not.toContain("lote");
@@ -94,7 +94,7 @@ describe("FeriaMiVista", () => {
       />,
     );
     expect(html).toContain("Ya cerraste tu feria");
-    expect(html).toContain("Vendiste 7");
+    expect(html).toContain("Vendiste 7 ");
     expect(html).toContain("Te faltan");
     expect(html).toContain("Si algo está mal, pedile a un admin que reabra tu participación.");
     expect(html).not.toContain("/mi/feria/cerrar");

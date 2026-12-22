@@ -9,13 +9,23 @@ import { ParticipanteFeria } from "@/components/ferias/participante-feria";
 import { Aviso } from "@/components/ui/aviso";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { MensajeError } from "@/components/ui/campo";
-import { Dato } from "@/components/ui/dato";
 import { EncabezadoPantalla } from "@/components/ui/encabezado-pantalla";
 import { LinkBoton } from "@/components/ui/link-boton";
 import { Pastilla } from "@/components/ui/pastilla";
+import {
+  CELDA_TOTAL,
+  ContenedorTabla,
+  FILA_ENCABEZADO,
+  FILA_TOTAL,
+  TABLA,
+  TH_NUMERO,
+  TH_PRIMERA,
+  TH_TOTAL,
+} from "@/components/ui/tabla";
 import type { FeriaRow, ParticipanteFeriaRow, ProductoParticipanteRow } from "@/lib/data/ferias";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
 import { feriaAbierta, revendedorasDisponibles, sePuedeCerrarFeria, totalesFeria } from "@/lib/dominio/feria-admin";
+import { totalesTablaFeria } from "@/lib/dominio/feria-tabla";
 import { feriaAgregarParticipante, feriaCerrar, feriaReabrir } from "@/lib/ferias";
 import { formatFecha } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
@@ -24,12 +34,12 @@ import { createClient } from "@/lib/supabase/client";
 type Props = {
   feria: FeriaRow;
   participantes: ParticipanteFeriaRow[];
-  /** `vendedorId -> productos` de cada participante. */
-  productosPorPersona: Record<string, ProductoParticipanteRow[]>;
-  /** Revendedoras activas (de ahí salen las que se pueden sumar). */
-  revendedoras: { id: string; nombre: string }[];
-  /** Productos activos (para "Cargar degustación"). */
-  productosActivos?: { id: string; nombre: string }[];
+  /** `vendedorId -> productos` de cada participante; `null` = no se pudieron leer. */
+  productosPorPersona: Record<string, ProductoParticipanteRow[] | null>;
+  /** Revendedoras activas (de ahí salen las que se pueden sumar); `null` = no se pudieron leer. */
+  revendedoras: { id: string; nombre: string }[] | null;
+  /** Productos activos (para "Cargar degustación"); `null` = no se pudieron leer. */
+  productosActivos?: { id: string; nombre: string }[] | null;
   /** Aviso arriba de todo (p. ej. la degustación no se pudo cargar). */
   avisoDegustacion?: string | null;
 };
@@ -47,7 +57,8 @@ export function DetalleFeria({
   const abierta = feriaAbierta(feria.estado);
   const totales = totalesFeria(participantes);
   const puedeCerrar = sePuedeCerrarFeria(feria.estado, totales.pendientes);
-  const disponibles = revendedorasDisponibles(revendedoras, participantes);
+  const disponibles = revendedoras === null ? null : revendedorasDisponibles(revendedoras, participantes);
+  const suma = totalesTablaFeria(participantes);
 
   const [sumando, setSumando] = useState(false);
   const [trabajando, setTrabajando] = useState<string | null>(null);
@@ -82,17 +93,6 @@ export function DetalleFeria({
       {avisoDegustacion && <Aviso role="alert">{avisoDegustacion}</Aviso>}
 
       {feria.nota && <p className="text-[15px] text-text-muted">{feria.nota}</p>}
-
-      <section aria-label="Totales de la feria" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Dato etiqueta="Botellas llevadas">{totales.entregadas}</Dato>
-        <Dato etiqueta="Vendidas" detalle={formatCentavos(totales.totalVendidoCentavos)}>
-          {totales.vendidas}
-        </Dato>
-        <Dato etiqueta="Devueltas" detalle={totales.degustadas > 0 ? `${totales.degustadas} para degustación` : undefined}>
-          {totales.devueltas}
-        </Dato>
-        <Dato etiqueta="Falta devolver">{totales.faltan}</Dato>
-      </section>
 
       {error && <MensajeError>{error}</MensajeError>}
 
@@ -136,28 +136,67 @@ export function DetalleFeria({
         <p className="-mt-3 text-[14px] text-text-muted">Todavía no sumaste a nadie.</p>
       )}
 
-      {totales.participantes > 0 && (
-        <section className="flex flex-col gap-3" aria-label="Participantes">
+      <section className="flex flex-col gap-3" aria-label="Participantes">
+        {totales.participantes > 0 && (
           <h2 className="text-[17px] font-semibold text-text">
             Participantes ({totales.cerradas} de {totales.participantes} cerraron)
           </h2>
-          {participantes.map((p) => (
-            <ParticipanteFeria
-              key={p.vendedor_id}
-              feriaId={feria.id}
-              feriaAbierta={abierta}
-              participante={p}
-              productos={productosPorPersona[p.vendedor_id ?? ""] ?? []}
-              productosActivos={productosActivos}
-            />
-          ))}
-        </section>
-      )}
+        )}
+        <ContenedorTabla
+          abajo={
+            suma.degustadas === 0 ? undefined : (
+              <p className="text-[14px] text-text-muted">{suma.degustadas ?? "—"} para degustación</p>
+            )
+          }
+        >
+          <table className={TABLA}>
+            <thead>
+              <tr className={FILA_ENCABEZADO}>
+                <th scope="col" className={TH_PRIMERA}>Participante</th>
+                <th scope="col" className={TH_NUMERO}>Llevó</th>
+                <th scope="col" className={TH_NUMERO}>Vendió</th>
+                <th scope="col" className={TH_NUMERO}>Devolvió</th>
+                <th scope="col" className={TH_NUMERO}>Falta</th>
+                <th scope="col" className={TH_NUMERO}>Vendido $</th>
+              </tr>
+            </thead>
+            <tbody>
+              {participantes.map((p) => {
+                const id = p.vendedor_id ?? "";
+                return (
+                  <ParticipanteFeria
+                    key={id}
+                    feriaId={feria.id}
+                    feriaAbierta={abierta}
+                    participante={p}
+                    productos={id in productosPorPersona ? productosPorPersona[id] : []}
+                    productosActivos={productosActivos}
+                  />
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className={FILA_TOTAL}>
+                <th scope="row" className={TH_TOTAL}>Total</th>
+                <td className={CELDA_TOTAL}>{suma.entregadas ?? "—"}</td>
+                <td className={CELDA_TOTAL}>{suma.vendidas ?? "—"}</td>
+                <td className={CELDA_TOTAL}>{suma.devueltas ?? "—"}</td>
+                <td className={CELDA_TOTAL}>{suma.faltan ?? "—"}</td>
+                <td className={`${CELDA_TOTAL} whitespace-nowrap`}>
+                  {suma.totalVendidoCentavos === null ? "—" : formatCentavos(suma.totalVendidoCentavos)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </ContenedorTabla>
+      </section>
 
       <BottomSheet open={sumando} onClose={() => setSumando(false)} bloqueada={trabajando !== null} ariaLabel="Sumar participante" anchoMaximo="sm:max-w-lg">
         <div className="flex flex-col gap-4">
           <h2 className="text-[18px] font-semibold text-text">¿A quién sumás?</h2>
-          {disponibles.length === 0 ? (
+          {disponibles === null ? (
+            <Aviso role="alert">No se pudo cargar la lista de revendedoras. Recargá la página para sumar a alguien.</Aviso>
+          ) : disponibles.length === 0 ? (
             <p className="text-[15px] text-text-muted">No hay más revendedoras para sumar.</p>
           ) : (
             <ul className="flex flex-col gap-2">

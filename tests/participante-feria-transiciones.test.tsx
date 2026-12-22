@@ -51,11 +51,13 @@ const base = {
 };
 
 let root: Root | null = null;
-let contenedor: HTMLDivElement | null = null;
+let contenedor: HTMLTableElement | null = null;
 function montar(participante: Record<string, unknown>, productos: unknown[] = []) {
-  contenedor = document.createElement("div");
+  // Son filas de tabla: se montan dentro de un <tbody>.
+  contenedor = document.createElement("table");
+  const cuerpo = contenedor.appendChild(document.createElement("tbody"));
   document.body.appendChild(contenedor);
-  root = createRoot(contenedor);
+  root = createRoot(cuerpo);
   act(() =>
     root!.render(
       createElement(ParticipanteFeria, {
@@ -170,5 +172,70 @@ describe("ParticipanteFeria: errores dentro de la hoja", () => {
     expect(hoja()).not.toBeNull();
     expect(hoja()!.textContent).toContain("Aceite 250");
     expect(alertas().length).toBe(1);
+  });
+});
+
+describe("ParticipanteFeria: fila y detalle", () => {
+  const boton = () => document.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  const detalle = () => document.getElementById(boton().getAttribute("aria-controls")!)!;
+
+  it("la fila se abre y se cierra con su botón", async () => {
+    montar({});
+    expect(detalle().hidden).toBe(true);
+    await clic("Detalle");
+    expect(boton().getAttribute("aria-expanded")).toBe("true");
+    expect(detalle().hidden).toBe(false);
+    await clic("Detalle");
+    expect(detalle().hidden).toBe(true);
+  });
+
+  it("sin cerrar no hay 'Declaró'; cerrada sí", () => {
+    montar({});
+    expect(document.body.textContent).not.toContain("Declaró");
+    act(() => root?.unmount());
+    contenedor?.remove();
+    montar({ estado: "cerrada", efectivo_centavos: 100 });
+    expect(document.body.textContent).toContain("Declaró");
+  });
+
+  it("sin productos legibles avisa en la fila", () => {
+    contenedor = document.createElement("table");
+    const cuerpo = contenedor.appendChild(document.createElement("tbody"));
+    document.body.appendChild(contenedor);
+    root = createRoot(cuerpo);
+    act(() =>
+      root!.render(
+        createElement(ParticipanteFeria, {
+          feriaId: "f1",
+          feriaAbierta: true,
+          participante: base as never,
+          productos: null,
+          productosActivos: null,
+        }),
+      ),
+    );
+    expect(detalle().textContent).toContain("No se pudieron cargar los productos de Ana.");
+  });
+
+  it("sin la lista de productos, la hoja de degustación avisa y no deja cargar", async () => {
+    contenedor = document.createElement("table");
+    const cuerpo = contenedor.appendChild(document.createElement("tbody"));
+    document.body.appendChild(contenedor);
+    root = createRoot(cuerpo);
+    act(() =>
+      root!.render(
+        createElement(ParticipanteFeria, {
+          feriaId: "f1",
+          feriaAbierta: true,
+          participante: base as never,
+          productos: [],
+          productosActivos: null,
+        }),
+      ),
+    );
+    await clic("Cargar degustación");
+    expect(hoja()!.textContent).toContain("No se pudieron cargar los productos.");
+    expect(hoja()!.querySelector("select")).toBeNull();
+    expect(botones("Cargar degustación").at(-1)!.disabled).toBe(true);
   });
 });

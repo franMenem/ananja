@@ -226,8 +226,9 @@ describe("lado de la revendedora con degustación cargada", () => {
 
   it("/mi/feria separa lo que va para vender de la degustación de Ananja", () => {
     const html = renderToStaticMarkup(<FeriaMiVista feria={datos} />);
-    expect(html).toContain("10 para vender");
-    expect(html).toContain("3 para degustación (a cargo de Ananja)");
+    expect(html).toContain("Llevaste");
+    expect(html).toContain("tación</th>");
+    expect(html).toContain("La degustación cargada es a cargo de Ananja.");
   });
 
   it("cerrada: degustación con desglose", () => {
@@ -240,7 +241,7 @@ describe("lado de la revendedora con degustación cargada", () => {
         }}
       />,
     );
-    expect(html).toContain("degustación 4 (3 de Ananja · 1 en el cierre)");
+    expect(html).toContain("4 (3 de Ananja · 1 en el cierre)");
   });
 
   it("tarjeta de Inicio", () => {
