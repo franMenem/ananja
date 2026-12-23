@@ -260,6 +260,41 @@ describe("CorregirEntregaForm", () => {
       vi.useRealTimers();
     });
 
+    it.each([
+      ["cerca del límite, sin tiempo para releer", 19_500, 0],
+      ["con poco tiempo, relee lo que entra", 17_000, 1],
+    ])("un rechazo %s no pasa por corte", async (_, demora, lecturas) => {
+      vi.useFakeTimers();
+      rpc.mockImplementation(
+        () =>
+          new Promise((resolver) =>
+            setTimeout(() => resolver({ error: { message: "STOCK_LOTE_INSUFICIENTE", code: "P0001", details: '{"disponible":1}' } }), demora),
+          ),
+      );
+      leerLotes.mockReturnValue(new Promise(() => {}));
+      await subirLosDosYGuardar();
+      await act(async () => vi.advanceTimersByTimeAsync(20_000));
+      expect(alerta()).toBe("De ese pedido queda 1 en el depósito.");
+      expect(leerLotes).toHaveBeenCalledTimes(lecturas);
+      vi.useRealTimers();
+    });
+
+    it("vale lo último que llegó: las props de un refresh pisan lo anterior, y una relectura posterior a ellas", async () => {
+      pintar({ items });
+      const quedan = () => selects()[1].textContent;
+      expect(quedan()).toContain("quedan 5");
+      pintar({ items, lotes: leido(3, 9) });
+      expect(quedan()).toContain("quedan 3");
+      rechazo("STOCK_LOTE_INSUFICIENTE");
+      leerLotes.mockResolvedValue({ data: leido(1, 0), error: null });
+      await subirLosDosYGuardar();
+      await tocar("Cancelar");
+      expect(quedan()).toContain("quedan 1");
+      pintar({ items, lotes: leido(7, 9) });
+      expect(quedan()).toContain("quedan 7");
+      expect(cantidades()).toEqual(["4", "4"]);
+    });
+
     it("otro rechazo no relee", async () => {
       rechazo("FERIA_CERRADA");
       await subirLosDosYGuardar();

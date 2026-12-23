@@ -96,10 +96,10 @@ describe("revisionAlReabrir", () => {
     expect(conGuardado.cambioLaCuenta).toBe(true);
   });
 
-  it("una clave que ya no existe también se cae", () => {
+  it("una clave que ya no existe también se cae, sin avisar: no hay qué volver a poner", () => {
     const r = revisionAlReabrir({ entrada: entrada("100", "0"), montosIniciales: {}, recordada: memoria() });
     expect(Object.keys(r.montos)).not.toContain(CLAVE_TRANSPORTE);
-    expect(r.cambioLaCuenta).toBe(true);
+    expect(r.cambioLaCuenta).toBe(false);
   });
 
   it("un campo abierto sin monto que se cae no avisa", () => {

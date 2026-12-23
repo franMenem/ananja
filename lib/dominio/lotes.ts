@@ -1005,7 +1005,7 @@ export function calculadosPorClave(entrada: CalcularPedidoInput): Record<string,
  * solo si existe y su calculado sin redondeos es el mismo, y manda sobre
  * `montosIniciales` (lo guardado, ver `montosInicialesRevision`). Lo cerrado
  * no revive; lo que se cayó vuelve a `montosIniciales`. `cambioLaCuenta`: se
- * cayó algún monto que estaba a la vista.
+ * cayó algún monto escrito cuya clave sigue en la revisión.
  */
 export function revisionAlReabrir(args: {
   entrada: CalcularPedidoInput;
@@ -1031,7 +1031,8 @@ export function revisionAlReabrir(args: {
     abiertos.add(clave);
     if (clave in recordada.montos) montos[clave] = recordada.montos[clave];
   }
-  const cambioLaCuenta = Object.keys(recordada.montos).some((clave) => !vigente(clave));
+  // Lo que ya no existe en la revisión no se pide volver a poner.
+  const cambioLaCuenta = Object.keys(recordada.montos).some((clave) => clave in calculados && !vigente(clave));
   return { montos, abiertos: [...abiertos], cerradas, cambioLaCuenta };
 }
 
