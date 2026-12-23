@@ -20,10 +20,13 @@ import {
 } from "@/lib/dominio/costos-lote";
 import {
   CLAVE_TRANSPORTE,
+  calculadosPorClave,
   claveEnvase,
   redondeosDesdeMontos,
   redondeosPedidoDesdeMontos,
+  revisionAlReabrir,
   type RedondeoCosto,
+  type RevisionRecordada,
 } from "@/lib/dominio/lotes";
 import { MontoInput } from "@/components/monto-input";
 import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
@@ -49,8 +52,10 @@ type RevisionPedidoProps = {
   onCargarOtro?: () => void;
   /** Se cambió un monto real. */
   onEditar?: () => void;
-  onVolver: () => void;
-  onConfirmar: (redondeos: RedondeoCosto[]) => void;
+  /** Lo que se había puesto la vez anterior (ver `revisionAlReabrir`). */
+  recordada?: RevisionRecordada | null;
+  onVolver: (recordada: RevisionRecordada) => void;
+  onConfirmar: (redondeos: RedondeoCosto[], recordada: RevisionRecordada) => void;
 };
 
 function Fila({
@@ -183,27 +188,31 @@ export function RevisionPedido({
   reintentar = false,
   onCargarOtro,
   onEditar,
+  recordada = null,
   onVolver,
   onConfirmar,
 }: RevisionPedidoProps) {
   const proveedor = useProveedor();
+  // Con qué arranca: lo guardado y lo recordado de la vez anterior.
+  const [inicial] = useState(() => revisionAlReabrir({ entrada, montosIniciales, recordada }));
   // Solo las claves tocadas (o prefijadas con lo guardado) viven acá; el
   // resto muestra el calculado en vivo — así el transporte sigue a un
   // cambio de redondeo del envase mientras nadie lo edite a mano.
-  const [montos, setMontos] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      Object.entries(montosIniciales).map(([clave, monto]) => [clave, formatMontoDisplay(monto)]),
-    ),
-  );
+  const [montos, setMontos] = useState<Record<string, string>>(inicial.montos);
+  const [cerradas, setCerradas] = useState<Set<string>>(() => new Set(inicial.cerradas));
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
 
   // Qué renglones de "Monto real" están destapados — arrancan abiertos
   // solo los que el lote YA tenía guardados con un número distinto del
-  // calculado (`montosIniciales`); el resto queda detrás de "el proveedor
-  // me cobró otro número" hasta que el dueño lo toque (`MontoReal`).
-  const [abiertos, setAbiertos] = useState<Set<string>>(
-    () => new Set(Object.keys(montosIniciales)),
-  );
+  // calculado (`montosIniciales`) y los que quedaron abiertos la vez
+  // anterior; el resto queda detrás de "el proveedor me cobró otro número"
+  // hasta que el dueño lo toque (`MontoReal`).
+  const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set(inicial.abiertos));
+
+  /** Lo que se le entrega al padre para la próxima vez. */
+  function recordar(): RevisionRecordada {
+    return { montos, abiertos: [...abiertos], cerradas: [...cerradas], calculados: calculadosPorClave(entrada) };
+  }
 
   function abrirMonto(clave: string) {
     setAbiertos((prev) => new Set(prev).add(clave));
@@ -211,6 +220,7 @@ export function RevisionPedido({
 
   function cerrarMonto(clave: string) {
     if (clave in montos) onEditar?.();
+    setCerradas((prev) => new Set(prev).add(clave));
     setAbiertos((prev) => {
       const siguiente = new Set(prev);
       siguiente.delete(clave);
@@ -249,13 +259,14 @@ export function RevisionPedido({
     const antes = montos[clave];
     // El campo reformatea al salir: con el mismo monto no es un cambio.
     if (antes === undefined || parseMontoInput(antes) !== parseMontoInput(valor)) onEditar?.();
+    setCerradas((prev) => new Set([...prev].filter((k) => k !== clave)));
     setMontos((prev) => ({ ...prev, [clave]: valor }));
   }
 
   function confirmar() {
     // El padre reenvía lo que ya mandó: no se valida de nuevo.
     if (reintentar) {
-      onConfirmar([]);
+      onConfirmar([], recordar());
       return;
     }
     const invalido = Object.values(montos).some((texto) => {
@@ -266,7 +277,7 @@ export function RevisionPedido({
       setErrorLocal("Revisá los montos reales: tienen que ser mayores a cero.");
       return;
     }
-    onConfirmar(redondeosDesdeMontos(calculo, montosValidos));
+    onConfirmar(redondeosDesdeMontos(calculo, montosValidos), recordar());
   }
 
   const hayYaComprado = calculo.aceiteCentavos > 0 || calculo.etiquetas.length > 0;
@@ -288,6 +299,12 @@ export function RevisionPedido({
             costo de cada renglón.
           </p>
         </div>
+
+        {inicial.cambioLaCuenta && (
+          <p role="status" className="text-[16px] leading-snug text-accent">
+            Cambió la cuenta: volvé a poner lo que te cobraron.
+          </p>
+        )}
 
         {hayYaComprado && (
           <div className="flex flex-col">
@@ -485,7 +502,7 @@ export function RevisionPedido({
       <div className="flex flex-col gap-2 sm:flex-row">
         <button
           type="button"
-          onClick={onVolver}
+          onClick={() => onVolver(recordar())}
           disabled={saving}
           className="min-h-14 flex-1 border border-primary px-4 text-[16px] font-medium text-primary disabled:opacity-45 rounded-xl"
         >

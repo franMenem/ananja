@@ -40,6 +40,7 @@ import {
   type CostosLoteState,
   type LoteCostoRow,
   type RedondeoCosto,
+  type RevisionRecordada,
 } from "@/lib/dominio/lotes";
 import { EN_PEDIDOS } from "@/lib/dominio/corte";
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
@@ -206,6 +207,8 @@ function Formulario({
     ),
   );
   const [revisando, setRevisando] = useState(false);
+  // Los montos reales puestos en la revisión sobreviven a volver a editar.
+  const [recordada, setRecordada] = useState<RevisionRecordada | null>(null);
 
   const hayAlMenosUno = Object.values(cantidades).some((c) => c > 0);
 
@@ -437,11 +440,17 @@ function Formulario({
           saving={saving}
           error={error?.mensaje ?? null}
           lugar={error?.lugar}
-          onVolver={() => {
+          recordada={recordada}
+          onVolver={(memoria) => {
+            setRecordada(memoria);
             guardado.limpiarError();
             setRevisando(false);
           }}
-          onConfirmar={(redondeos) => void enviar(clave.envioAReintentar() ?? armarIntento(redondeos))}
+          onConfirmar={(redondeos, memoria) => {
+            // El aviso de insumo también vuelve a editar, sin pasar por `onVolver`.
+            setRecordada(memoria);
+            void enviar(clave.envioAReintentar() ?? armarIntento(redondeos));
+          }}
           guardado={clave}
           reintentar={clave.reintentar}
           onCargarOtro={cargarOtro}

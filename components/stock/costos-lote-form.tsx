@@ -31,6 +31,7 @@ import {
   montosInicialesRevision,
   type CostosLoteState,
   type RedondeoCosto,
+  type RevisionRecordada,
 } from "@/lib/dominio/lotes";
 import { fijarCostosLote } from "@/lib/lotes";
 import { createClient } from "@/lib/supabase/client";
@@ -97,6 +98,8 @@ export function CostosLoteForm({
   const router = useRouter();
   const [costos, setCostos] = useState<CostosLoteState>(valorInicial);
   const [revisando, setRevisando] = useState(false);
+  // Los montos reales puestos en la revisión sobreviven a volver a editar.
+  const [recordada, setRecordada] = useState<RevisionRecordada | null>(null);
   // Sin clave: guardar reemplaza los costos, repetirlo no duplica.
   const envio = useEnvio();
   const saving = envio.ocupado;
@@ -195,7 +198,9 @@ export function CostosLoteForm({
           montosIniciales={montosIniciales}
           saving={saving}
           error={error}
-          onVolver={() => {
+          recordada={recordada}
+          onVolver={(memoria) => {
+            setRecordada(memoria);
             setError(null);
             setRevisando(false);
           }}
