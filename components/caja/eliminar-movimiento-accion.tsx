@@ -17,6 +17,7 @@ import {
   type AccionEliminar,
 } from "@/lib/dominio/eliminar-movimientos";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 /**
  * "Eliminar" para una fila de cobro, pago de deuda, transferencia entre
@@ -51,6 +52,7 @@ export function EliminarMovimientoAccion({
               : accion.tipo === "rendicion"
                 ? await supabase.rpc("eliminar_rendicion_revendedor", { p_rendicion_id: id })
                 : await supabase.rpc("eliminar_transferencia_caja", { p_transferencia_id: id });
+        lanzarSiEsCorte(error);
         if (error && accion.tipo === "rendicion") {
           return mensajeErrorEliminarRendicion(error.message, error.details);
         }

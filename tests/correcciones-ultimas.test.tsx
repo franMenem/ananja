@@ -23,13 +23,15 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }));
 vi.mock("@/components/app/form-header-desktop", () => ({ FormHeaderDesktop: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc: llamar }) }));
-vi.mock("@/lib/material", () => ({ actualizarMaterial: () => llamar(), crearMaterial: () => llamar() }));
 vi.mock("@/lib/revendedores", () => ({
   informarPagoRevendedor: () => llamar(),
   registrarVentaRevendedor: () => llamar(),
 }));
 vi.mock("@/lib/storage", () => ({ ArchivoInvalidoError: class extends Error {}, subirComprobantePagoRevendedor: vi.fn() }));
-vi.mock("@/lib/ferias", () => ({ feriaCerrarParticipacion: () => llamar(), feriaCrear: () => llamar() }));
+vi.mock("@/lib/ferias", async (original) => ({
+  ...(await original<typeof import("@/lib/ferias")>()),
+  feriaCerrarParticipacion: () => llamar(),
+}));
 
 import { ClienteForm } from "@/components/cliente-form";
 import { CierreFeriaForm, textosCierreFeriaAdmin } from "@/components/ferias/cierre-feria-form";

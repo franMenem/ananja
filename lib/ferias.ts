@@ -13,6 +13,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database } from "@/lib/types";
 
 type Supa = SupabaseClient<Database>;
@@ -41,15 +42,19 @@ export type DatosFeria = {
   precios: PrecioFeria[];
 };
 
-/** `feria_crear` -> `{ feria_id }`. Solo admin. */
-export async function feriaCrear(supabase: Supa, datos: DatosFeria) {
-  return supabase.rpc("feria_crear", {
+export function argsFeriaCrear(datos: DatosFeria): ArgsUnaVez<"feria_crear"> {
+  return {
     p_nombre: datos.nombre,
     p_lugar: sinValor(datos.lugar),
     p_fecha: datos.fecha,
     p_nota: sinValor(datos.nota),
     p_precios: precios(datos.precios),
-  });
+  };
+}
+
+/** `feria_crear` -> `{ feria_id }`, sin duplicar al repetir. Solo admin. */
+export async function feriaCrear(supabase: Supa, clave: string, args: ArgsUnaVez<"feria_crear">) {
+  return guardarUnaVez(supabase, clave, "feria_crear", args);
 }
 
 /** `feria_editar` -> `{ feria_id }`. Solo admin, solo con la feria abierta. */

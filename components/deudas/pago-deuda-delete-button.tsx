@@ -9,6 +9,7 @@ import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { eliminarPagoDeuda } from "@/lib/deudas";
 import { formatMonto } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type PagoDeudaDeleteButtonProps = {
   pagoId: string;
@@ -39,6 +40,7 @@ export function PagoDeudaDeleteButton({
       async () => {
         const supabase = createClient();
         const { error: rpcError } = await eliminarPagoDeuda(supabase, pagoId);
+        lanzarSiEsCorte(rpcError);
         return rpcError ? traducirErrorRpc(rpcError.message, ERRORES, "No se pudo eliminar el pago. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },

@@ -6,6 +6,8 @@ import { useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { createClient } from "@/lib/supabase/client";
 
@@ -59,7 +61,8 @@ export function EncargadoRevendedor({
   /** Opción elegida en el select y todavía no confirmada (`null` = nada
    * pendiente, el select muestra el coordinador actual). */
   const [propuesto, setPropuesto] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
 
   const opciones = coordinadores.filter((a) => a.id !== vendedorId);
@@ -82,23 +85,23 @@ export function EncargadoRevendedor({
   }
 
   async function confirmar() {
-    if (propuesto === null) return;
-    setSaving(true);
+    if (propuesto === null || !envio.empezar()) return;
     setError(null);
 
-    const supabase = createClient();
-    const { error: rpcError } = await supabase.rpc("asignar_encargado_revendedor", {
-      p_vendedor_id: vendedorId,
-      p_encargado_id: propuesto || undefined,
-    });
+    const { error: rpcError } = await conLimite(
+      createClient().rpc("asignar_encargado_revendedor", {
+        p_vendedor_id: vendedorId,
+        p_encargado_id: propuesto || undefined,
+      }),
+    );
 
     if (rpcError) {
       setError(traducirErrorRpc(rpcError.message, ERRORES, "No se pudo guardar. Probá de nuevo."));
-      setSaving(false);
+      envio.liberar();
       return;
     }
 
-    setSaving(false);
+    envio.liberar();
     setPropuesto(null);
     setEditando(false);
     router.refresh();

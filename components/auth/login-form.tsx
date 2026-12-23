@@ -10,6 +10,9 @@ import {
   resolverUrlSitio,
 } from "@/lib/dominio/invitaciones";
 import { BotonAccion } from "@/components/boton-accion";
+import { MENSAJE_SIN_CONEXION } from "@/components/ui/use-confirmacion";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { NEGOCIO } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
 
@@ -36,7 +39,8 @@ export function LoginForm({ aviso }: LoginFormProps) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviado, setEnviado] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const envio = useEnvio();
+  const loading = envio.ocupado;
 
   function cambiarModo(nuevo: "ingresar" | "recuperar") {
     setModo(nuevo);
@@ -46,18 +50,19 @@ export function LoginForm({ aviso }: LoginFormProps) {
 
   async function handleIngresar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!envio.empezar()) return;
     setError(null);
-    setLoading(true);
 
-    const supabase = createClient();
-    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+    const { error: signInError } = await conLimite(createClient().auth.signInWithPassword({ email, password }));
 
     if (signInError) {
-      setLoading(false);
-      setError("Email o contraseña incorrectos.");
+      envio.liberar();
+      // "Incorrectos" solo cuando el servidor lo dijo.
+      setError(signInError.code === "invalid_credentials" ? "Email o contraseña incorrectos." : MENSAJE_SIN_CONEXION);
       return;
     }
 
+    envio.completar();
     router.replace("/");
     router.refresh();
   }
@@ -72,13 +77,21 @@ export function LoginForm({ aviso }: LoginFormProps) {
       return;
     }
 
-    setLoading(true);
+    if (!envio.empezar()) return;
     const sitio = resolverUrlSitio(process.env.NEXT_PUBLIC_SITE_URL, window.location.origin);
-    const supabase = createClient();
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(emailNormalizado, {
-      redirectTo: `${sitio}/auth/confirm?next=/cambiar-password`,
-    });
-    setLoading(false);
+    const respuesta = await conLimite(
+      createClient().auth.resetPasswordForEmail(emailNormalizado, {
+        redirectTo: `${sitio}/auth/confirm?next=/cambiar-password`,
+      }),
+    );
+    envio.liberar();
+    const resetError = respuesta.error;
+
+    // Sin conexión no salió ningún mail (supabase-js lo devuelve con estado 0).
+    if (esRespuestaCorte(respuesta) || (resetError && "status" in resetError && resetError.status === 0)) {
+      setError(MENSAJE_SIN_CONEXION);
+      return;
+    }
 
     // Neutro: nunca revela si el email tiene cuenta (ver
     // `mensajeErrorRecuperacion` — el límite por persona se trata como

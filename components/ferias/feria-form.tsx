@@ -6,14 +6,23 @@ import { useState } from "react";
 import { MontoInput } from "@/components/monto-input";
 import { useEnvio } from "@/components/ui/use-envio";
 import { AccionesForm } from "@/components/ui/acciones-form";
-import { AreaTexto, Campo, Entrada, MensajeError } from "@/components/ui/campo";
+import { AreaTexto, Campo, Entrada } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
 import { campoNumericoInvalido } from "@/lib/dominio/campo-numerico";
-import { feriaCrear, feriaEditar, type DatosFeria } from "@/lib/ferias";
+import { argsFeriaCrear, feriaCrear, feriaEditar, type DatosFeria } from "@/lib/ferias";
+import { conLimite } from "@/lib/con-limite";
+import type { LugarCorte } from "@/lib/dominio/corte";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { hoyISO } from "@/lib/fechas";
 import { formatMontoDisplay, parseMontoInput } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
+
+const EN_FERIAS: LugarCorte = { nombre: "Ferias", href: "/ferias" };
 
 export type FeriaFormInicial = {
   nombre: string;
@@ -49,13 +58,14 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
   const envio = useEnvio();
   const [error, setError] = useState<string | null>(null);
 
-  async function guardar(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
+  const clave = useClaveGuardado<ArgsUnaVez<"feria_crear">>();
+  const recordarFoco = useDevolverFoco(envio.ocupado);
 
+  /** Los datos según los campos; `null` (con el error puesto) si algo está mal. */
+  function armar(): DatosFeria | null {
     if (!nombre.trim()) {
       setError("Poné un nombre para la feria.");
-      return;
+      return null;
     }
     const lista: DatosFeria["precios"] = [];
     for (const p of productos) {
@@ -64,49 +74,86 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
       const centavos = campoNumericoInvalido(texto) ? null : parseMontoInput(texto);
       if (centavos === null || centavos <= 0) {
         setError(`Revisá el precio de ${p.nombre}: tiene que ser mayor a cero.`);
-        return;
+        return null;
       }
       lista.push({ productoId: p.id, precioCentavos: centavos });
     }
 
-    const datos: DatosFeria = {
+    return {
       nombre: nombre.trim(),
       fecha,
       lugar: lugar.trim() || null,
       nota: nota.trim() || null,
       precios: lista,
     };
+  }
 
-    if (!envio.empezar()) return;
-    try {
-      const supabase = createClient();
-      const { data, error: rpcError } = feriaId
-        ? await feriaEditar(supabase, feriaId, datos)
-        : await feriaCrear(supabase, datos);
-      if (rpcError) {
-        envio.liberar();
-        setError(mensajeErrorFeria(rpcError.message));
-        return;
-      }
-      envio.completar();
-      const id = (data as { feria_id?: string } | null)?.feria_id ?? feriaId;
-      router.push(id ? `/ferias/${id}` : "/ferias");
-      router.refresh();
-    } catch {
-      envio.liberar();
-      setError(mensajeErrorFeria(null));
+  function vaciarCampos() {
+    setNombre("");
+    setFecha(hoyISO());
+    setLugar("");
+    setNota("");
+    setPrecios(Object.fromEntries(productos.map((p) => [p.id, ""])));
+  }
+
+  function irA(data: unknown) {
+    envio.completar();
+    const id = (data as { feria_id?: string } | null)?.feria_id ?? feriaId;
+    router.push(id ? `/ferias/${id}` : "/ferias");
+    router.refresh();
+  }
+
+  async function crear() {
+    let args = clave.envioAReintentar();
+    if (!args) {
+      const datos = armar();
+      if (!datos) return;
+      args = argsFeriaCrear(datos);
     }
+    recordarFoco();
+    if (!envio.empezar()) return;
+
+    const { data, error: rpcError } = await feriaCrear(createClient(), clave.clave(), args);
+    const resultado = clave.recibir(rpcError, args, EN_FERIAS);
+    if (resultado === "exito") return irA(data);
+    if (resultado === "error") setError(mensajeErrorFeria(rpcError!.message));
+    envio.liberar();
+  }
+
+  async function editar(id: string) {
+    const datos = armar();
+    if (!datos) return;
+    recordarFoco();
+    if (!envio.empezar()) return;
+
+    const { data, error: rpcError } = await conLimite(feriaEditar(createClient(), id, datos));
+    if (rpcError) {
+      envio.liberar();
+      setError(mensajeErrorFeria(rpcError.message));
+      return;
+    }
+    irA(data);
+  }
+
+  async function guardar(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+    await (feriaId ? editar(feriaId) : crear());
   }
 
   return (
     <form onSubmit={guardar} className="flex flex-col gap-5 pb-8">
+      <CamposBloqueables bloqueado={envio.ocupado}>
       <SeccionForm titulo="¿Qué feria es?">
         <Campo id="feria-nombre" etiqueta="Nombre">
           <Entrada
             type="text"
             required
             value={nombre}
-            onChange={(e) => setNombre(e.target.value)}
+            onChange={(e) => {
+              setNombre(e.target.value);
+              clave.editar();
+            }}
             placeholder="Ej: Feria de diciembre"
           />
         </Campo>
@@ -115,12 +162,18 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
             type="date"
             required
             value={fecha}
-            onChange={(e) => setFecha(e.target.value)}
+            onChange={(e) => {
+              setFecha(e.target.value);
+              clave.editar();
+            }}
             className="tabular-nums"
           />
         </Campo>
         <Campo id="feria-lugar" etiqueta="Lugar" opcional>
-          <Entrada type="text" value={lugar} onChange={(e) => setLugar(e.target.value)} />
+          <Entrada type="text" value={lugar} onChange={(e) => {
+              setLugar(e.target.value);
+              clave.editar();
+            }} />
         </Campo>
       </SeccionForm>
 
@@ -138,7 +191,11 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
                 id={`feria-precio-${p.id}`}
                 label={p.nombre}
                 value={precios[p.id] ?? ""}
-                onChange={(v) => setPrecios((prev) => ({ ...prev, [p.id]: v }))}
+                onChange={(v) => {
+                  setPrecios((prev) => ({ ...prev, [p.id]: v }));
+                  // Al salir del campo solo se reescribe el formato: eso no es editar.
+                  if (parseMontoInput(v) !== parseMontoInput(precios[p.id] ?? "")) clave.editar();
+                }}
                 placeholder="Sin precio"
               />
             ))}
@@ -148,14 +205,27 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
 
       <MasDatos abierto={nota.trim() !== ""}>
         <Campo id="feria-nota" etiqueta="Nota" opcional>
-          <AreaTexto value={nota} onChange={(e) => setNota(e.target.value)} rows={3} />
+          <AreaTexto value={nota} onChange={(e) => {
+              setNota(e.target.value);
+              clave.editar();
+            }} rows={3} />
         </Campo>
       </MasDatos>
 
-      {error && <MensajeError>{error}</MensajeError>}
+      </CamposBloqueables>
+
+      <ErrorDeGuardado
+        error={error ? { mensaje: error } : null}
+        guardado={clave}
+        ocupado={envio.ocupado}
+        onCargarOtro={() => {
+          clave.cargarOtro(vaciarCampos);
+          setError(null);
+        }}
+      />
 
       <AccionesForm
-        etiqueta={feriaId ? "Guardar cambios" : "Crear feria"}
+        etiqueta={feriaId ? "Guardar cambios" : clave.reintentar ? "Reintentar" : "Crear feria"}
         cargando={envio.ocupado}
         cancelarHref={feriaId ? `/ferias/${feriaId}` : "/ferias"}
       />

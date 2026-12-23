@@ -5,6 +5,8 @@ import { useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { MontoInput } from "@/components/monto-input";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
 import { BOTON_PRIMARIO } from "@/components/ui/boton";
 import { parseEnteroInput } from "@/lib/dominio/calculo-monto";
 import { textoInicialCampoNumerico } from "@/lib/dominio/campo-numerico";
@@ -20,7 +22,8 @@ export function UmbralEditable({ productoId, umbralMinimo }: { productoId: strin
 
   const [editando, setEditando] = useState(false);
   const [umbralInput, setUmbralInput] = useState(textoInicialCampoNumerico(umbralMinimo, "entero"));
-  const [guardando, setGuardando] = useState(false);
+  const envio = useEnvio();
+  const guardando = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
 
   async function guardar() {
@@ -32,14 +35,12 @@ export function UmbralEditable({ productoId, umbralMinimo }: { productoId: strin
       return;
     }
 
-    setGuardando(true);
+    if (!envio.empezar()) return;
     setError(null);
-    const supabase = createClient();
-    const { error: updateError } = await supabase.rpc("actualizar_umbral_producto", {
-      p_producto_id: productoId,
-      p_umbral_minimo: umbral,
-    });
-    setGuardando(false);
+    const { error: updateError } = await conLimite(
+      createClient().rpc("actualizar_umbral_producto", { p_producto_id: productoId, p_umbral_minimo: umbral }),
+    );
+    envio.liberar();
 
     if (updateError) {
       setError("No se pudo guardar el umbral.");

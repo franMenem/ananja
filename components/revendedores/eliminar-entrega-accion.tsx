@@ -9,6 +9,7 @@ import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { textoConfirmarEliminar, textoErrorEntrega } from "@/lib/dominio/corregir-entrega";
 import { hoyISO } from "@/lib/fechas";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 /** "Eliminar" de una entrega o devolución cargada a mano, con su hoja. */
 export function EliminarEntregaAccion({
@@ -35,6 +36,7 @@ export function EliminarEntregaAccion({
     return confirmacion.confirmar(
       async () => {
         const { error } = await createClient().rpc("eliminar_entrega_revendedor", { p_entrega_id: entregaId });
+        lanzarSiEsCorte(error);
         return error ? textoErrorEntrega(error, { accion: "eliminar", tipo, hoy }) : null;
       },
       { alExito: () => router.refresh() },

@@ -11,6 +11,7 @@ import { MEDIO_PAGO_LABELS, type MedioPago } from "@/lib/dominio/caja";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { createClient } from "@/lib/supabase/client";
 import { MEDIOS_DESTINO_TRANSFERENCIA } from "@/lib/dominio/transferencias";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type DestinoEfectivoButtonProps = {
   destinoActual: MedioPago;
@@ -39,6 +40,7 @@ export function DestinoEfectivoButton({ destinoActual }: DestinoEfectivoButtonPr
         const { error: rpcError } = await supabase.rpc("fijar_destino_efectivo", {
           p_medio_pago: medio,
         });
+        lanzarSiEsCorte(rpcError);
         return rpcError
           ? traducirErrorRpc(rpcError.message, ERRORES, "No se pudo cambiar la cuenta destino. Probá de nuevo.")
           : null;

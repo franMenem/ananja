@@ -122,14 +122,15 @@ describe("el código ya no escribe directo en las tablas revocadas", () => {
         /\.from\("(categorias_gasto|clientes|materiales_venta|productos|push_subscriptions|cajas|vendedores)"\)\s*\.(insert|update|delete|upsert)\(/,
       );
     }
-    expect(lee("app/(app)/gastos/categoria-select.tsx")).toContain('rpc("crear_categoria_gasto"');
-    expect(lee("components/cliente-select.tsx")).toContain('rpc("crear_cliente"');
-    expect(lee("components/cliente-form.tsx")).toContain('rpc("crear_cliente"');
+    expect(lee("app/(app)/gastos/categoria-select.tsx")).toContain('"crear_categoria_gasto"');
+    expect(lee("components/cliente-select.tsx")).toContain('"crear_cliente"');
+    expect(lee("components/cliente-form.tsx")).toContain('"crear_cliente"');
     expect(lee("components/cliente-form.tsx")).toContain('rpc("editar_cliente"');
     expect(lee("components/cliente-baja-button.tsx")).toContain('rpc("cambiar_estado_cliente"');
     expect(lee("components/stock/umbral-editable.tsx")).toContain('rpc("actualizar_umbral_producto"');
     const material = lee("lib/material.ts");
-    for (const f of ["crear_material", "actualizar_material", "eliminar_material", "reordenar_materiales"]) {
+    expect(material).toContain('"crear_material"');
+    for (const f of ["actualizar_material", "eliminar_material", "reordenar_materiales"]) {
       expect(material).toContain(`rpc("${f}"`);
     }
     expect(lee("app/api/push/subscribe/route.ts")).toContain('rpc("guardar_suscripcion_push"');

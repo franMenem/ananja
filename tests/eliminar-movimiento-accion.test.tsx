@@ -59,7 +59,7 @@ describe("EliminarMovimientoAccion", () => {
   });
 
   it("si la RPC no existe todavía muestra el error genérico y no refresca", async () => {
-    rpc.mockResolvedValue({ error: { message: "Could not find the function public.eliminar_transferencia_caja" } });
+    rpc.mockResolvedValue({ error: { message: "Could not find the function public.eliminar_transferencia_caja", code: "PGRST202" } });
     montar();
     await act(async () => boton("Eliminar")!.click());
     const confirmar = [...document.querySelectorAll("button")].filter((b) => b.textContent?.startsWith("Eliminar")).at(-1)!;
@@ -73,7 +73,7 @@ describe("EliminarMovimientoAccion", () => {
   });
 
   it("traduce SALDO_INSUFICIENTE", async () => {
-    rpc.mockResolvedValue({ error: { message: "SALDO_INSUFICIENTE" } });
+    rpc.mockResolvedValue({ error: { message: "SALDO_INSUFICIENTE", code: "P0001" } });
     montar();
     await act(async () => boton("Eliminar")!.click());
     const confirmar = [...document.querySelectorAll("button")].filter((b) => b.textContent?.startsWith("Eliminar")).at(-1)!;
@@ -108,6 +108,7 @@ describe("EliminarMovimientoAccion", () => {
       rpc.mockResolvedValue({
         error: {
           message: "PLATA_YA_DEPOSITADA",
+          code: "P0001",
           details: JSON.stringify({ tenedor: "Ana", en_mano_centavos: -1, pendiente_centavos: 0 }),
         },
       });
@@ -122,7 +123,7 @@ describe("EliminarMovimientoAccion", () => {
     });
 
     it("si la RPC no existe todavía muestra el error genérico", async () => {
-      rpc.mockResolvedValue({ error: { message: "Could not find the function public.eliminar_rendicion_revendedor" } });
+      rpc.mockResolvedValue({ error: { message: "Could not find the function public.eliminar_rendicion_revendedor", code: "PGRST202" } });
       montar(pago);
       await act(async () => boton("Eliminar")!.click());
       await act(async () => {

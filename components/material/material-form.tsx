@@ -7,16 +7,26 @@ import { useState } from "react";
 import { FormHeaderDesktop } from "@/components/app/form-header-desktop";
 import { BotonAccion } from "@/components/boton-accion";
 import { AccionesForm } from "@/components/ui/acciones-form";
-import { AreaTexto, Campo, Entrada, MensajeError } from "@/components/ui/campo";
+import { AreaTexto, Campo, Entrada } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { SetFormHeader } from "@/components/page-header-context";
 import { TextoMaterial } from "@/components/texto-material";
 import type { Material } from "@/lib/data/material";
-import { actualizarMaterial, crearMaterial, eliminarMaterial } from "@/lib/material";
+import { conLimite } from "@/lib/con-limite";
+import { lanzarSiEsCorte, type LugarCorte } from "@/lib/dominio/corte";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { actualizarMaterial, argsCrearMaterial, crearMaterial, eliminarMaterial } from "@/lib/material";
 import { createClient } from "@/lib/supabase/client";
 import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { useEnvio } from "@/components/ui/use-envio";
+
+const EN_MATERIAL: LugarCorte = { nombre: "Material", href: "/material" };
+const ERROR_GUARDAR = "No se pudo guardar el material.";
 
 type MaterialFormProps = {
   /** `null`/`undefined` = modo alta (`/material/nuevo`). Con un material,
@@ -55,47 +65,71 @@ export function MaterialForm({ material = null, siguienteOrden = 0 }: MaterialFo
   // que la navegación desmonte la pantalla (no hay hueco para un 2º toque).
   const borrado = useConfirmacion();
 
+  const clave = useClaveGuardado<ArgsUnaVez<"crear_material">>();
+  const recordarFoco = useDevolverFoco(saving);
+
+  /** Los campos listos para mandar; `null` (con el error puesto) sin título. */
+  function armar() {
+    if (titulo.trim() === "") {
+      setError("Poné un título.");
+      return null;
+    }
+    return { titulo: titulo.trim(), cuerpo, publicado };
+  }
+
+  function vaciarCampos() {
+    setTitulo("");
+    setCuerpo("");
+    setPublicado(false);
+  }
+
+  function volver() {
+    envio.completar();
+    router.push("/material");
+    router.refresh();
+  }
+
+  async function crear() {
+    let args = clave.envioAReintentar();
+    if (!args) {
+      const datos = armar();
+      if (!datos) return;
+      args = argsCrearMaterial({ ...datos, orden: siguienteOrden });
+    }
+    recordarFoco();
+    if (!envio.empezar()) return;
+
+    const { error: dbError } = await crearMaterial(createClient(), clave.clave(), args);
+    const resultado = clave.recibir(dbError, args, EN_MATERIAL);
+    if (resultado === "exito") return volver();
+    if (resultado === "error") {
+      console.error("MaterialForm.crear", dbError);
+      setError(ERROR_GUARDAR);
+    }
+    envio.liberar();
+  }
+
+  async function editar(id: string) {
+    const datos = armar();
+    if (!datos) return;
+    recordarFoco();
+    if (!envio.empezar()) return;
+
+    const { error: dbError } = await conLimite(actualizarMaterial(createClient(), id, datos));
+    if (dbError) {
+      console.error("MaterialForm.editar", dbError);
+      setError(ERROR_GUARDAR);
+      envio.liberar();
+      return;
+    }
+    volver();
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (saving) return;
     setError(null);
-
-    if (titulo.trim() === "") {
-      setError("Poné un título.");
-      return;
-    }
-
-    if (!envio.empezar()) return;
-    try {
-      const supabase = createClient();
-
-      const { error: dbError } = esEdicion
-        ? await actualizarMaterial(supabase, material.id, {
-            titulo: titulo.trim(),
-            cuerpo,
-            publicado,
-          })
-        : await crearMaterial(supabase, {
-            titulo: titulo.trim(),
-            cuerpo,
-            orden: siguienteOrden,
-            publicado,
-          });
-
-      if (dbError) {
-        console.error("MaterialForm.handleSubmit", dbError);
-        setError("No se pudo guardar el material.");
-        envio.liberar();
-        return;
-      }
-
-      envio.completar();
-      router.push("/material");
-      router.refresh();
-    } catch {
-      setError("No se pudo guardar el material.");
-      envio.liberar();
-    }
+    await (material ? editar(material.id) : crear());
   }
 
   function handleEliminar() {
@@ -104,6 +138,7 @@ export function MaterialForm({ material = null, siguienteOrden = 0 }: MaterialFo
     void borrado.confirmar(
       async () => {
         const { error: dbError } = await eliminarMaterial(createClient(), id);
+        lanzarSiEsCorte(dbError);
         if (dbError) {
           console.error("MaterialForm.handleEliminar", dbError);
           return "No se pudo eliminar.";
@@ -134,9 +169,13 @@ export function MaterialForm({ material = null, siguienteOrden = 0 }: MaterialFo
       </p>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <CamposBloqueables bloqueado={saving}>
         <SeccionForm titulo="El mensaje">
           <Campo id="titulo" etiqueta="Título">
-            <Entrada type="text" required value={titulo} onChange={(event) => setTitulo(event.target.value)} />
+            <Entrada type="text" required value={titulo} onChange={(event) => {
+                setTitulo(event.target.value);
+                clave.editar();
+              }} />
           </Campo>
 
           <Campo
@@ -149,7 +188,10 @@ export function MaterialForm({ material = null, siguienteOrden = 0 }: MaterialFo
               </>
             }
           >
-            <AreaTexto value={cuerpo} onChange={(event) => setCuerpo(event.target.value)} rows={12} />
+            <AreaTexto value={cuerpo} onChange={(event) => {
+                setCuerpo(event.target.value);
+                clave.editar();
+              }} rows={12} />
           </Campo>
         </SeccionForm>
 
@@ -170,7 +212,10 @@ export function MaterialForm({ material = null, siguienteOrden = 0 }: MaterialFo
             <input
               type="checkbox"
               checked={publicado}
-              onChange={(event) => setPublicado(event.target.checked)}
+              onChange={(event) => {
+                setPublicado(event.target.checked);
+                clave.editar();
+              }}
               className="h-5 w-5 shrink-0 accent-[var(--color-primary)]"
             />
             Publicado
@@ -179,10 +224,24 @@ export function MaterialForm({ material = null, siguienteOrden = 0 }: MaterialFo
             Sin publicar queda guardado, pero ninguna revendedora lo ve.
           </p>
         </SeccionForm>
+        </CamposBloqueables>
 
-        {error && <MensajeError>{error}</MensajeError>}
+        <ErrorDeGuardado
+          error={error ? { mensaje: error } : null}
+          guardado={clave}
+          ocupado={saving}
+          onCargarOtro={() => {
+            clave.cargarOtro(vaciarCampos);
+            setError(null);
+          }}
+        />
 
-        <AccionesForm etiqueta="Guardar material" cargando={saving} cancelarHref="/material" fija />
+        <AccionesForm
+          etiqueta={clave.reintentar ? "Reintentar" : "Guardar material"}
+          cargando={saving}
+          cancelarHref="/material"
+          fija
+        />
 
         {esEdicion && (
           <button

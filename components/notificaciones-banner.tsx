@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { InstruccionesInstalarIOS } from "@/components/instrucciones-instalar-ios";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { esStandalone } from "@/lib/instalar-app";
 import { urlBase64ToUint8Array } from "@/lib/vapid";
 
@@ -66,6 +67,19 @@ export function NotificacionesBanner({ compact = false }: { compact?: boolean })
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
+  async function suscribir(vapidPublicKey: string) {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) as BufferSource,
+    });
+    return fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(subscription.toJSON()),
+    });
+  }
+
   async function handleActivar() {
     setEstado("activando");
 
@@ -82,21 +96,10 @@ export function NotificacionesBanner({ compact = false }: { compact?: boolean })
         return;
       }
 
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(
-          vapidPublicKey,
-        ) as BufferSource,
-      });
-
-      const response = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(subscription.toJSON()),
-      });
-
-      if (!response.ok) {
+      // Desde acá no se espera a la persona: con límite, para no quedar
+      // en "Activando…" para siempre.
+      const response = await conLimite(suscribir(vapidPublicKey));
+      if (esRespuestaCorte(response) || !response.ok) {
         setEstado("error");
         return;
       }

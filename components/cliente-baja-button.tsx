@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
 import { createClient } from "@/lib/supabase/client";
 
 type ClienteBajaButtonProps = {
@@ -24,20 +26,19 @@ type ClienteBajaButtonProps = {
 export function ClienteBajaButton({ clienteId, nombre, activo }: ClienteBajaButtonProps) {
   const router = useRouter();
   const [confirmando, setConfirmando] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
 
   async function handleToggle() {
-    setSaving(true);
+    if (!envio.empezar()) return;
     setError(null);
 
-    const supabase = createClient();
-    const { error: updateError } = await supabase.rpc("cambiar_estado_cliente", {
-      p_cliente_id: clienteId,
-      p_activo: !activo,
-    });
+    const { error: updateError } = await conLimite(
+      createClient().rpc("cambiar_estado_cliente", { p_cliente_id: clienteId, p_activo: !activo }),
+    );
 
-    setSaving(false);
+    envio.liberar();
 
     if (updateError) {
       setError("No se pudo actualizar. Probá de nuevo.");

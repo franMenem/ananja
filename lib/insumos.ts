@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { TipoInsumo, UnidadInsumo } from "@/lib/dominio/insumos";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database } from "@/lib/types";
 
 // Los tipos (`StockInsumo`, `Insumo`, etc.), las funciones puras
@@ -87,15 +88,20 @@ export type CrearInsumoArgs = {
   umbralMinimo: number;
 };
 
-/** Alta de un insumo nuevo vía RPC `crear_insumo`. */
-export async function crearInsumo(
-  supabase: SupabaseClient<Database>,
-  args: CrearInsumoArgs,
-) {
-  return supabase.rpc("crear_insumo", {
+export function argsCrearInsumo(args: CrearInsumoArgs): ArgsUnaVez<"crear_insumo"> {
+  return {
     p_nombre: args.nombre,
     p_tipo: args.tipo,
     p_unidad: args.unidad,
     p_umbral_minimo: args.umbralMinimo,
-  });
+  };
+}
+
+/** Alta de un insumo nuevo vía RPC `crear_insumo`, sin duplicar al repetir. */
+export async function crearInsumo(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  args: ArgsUnaVez<"crear_insumo">,
+) {
+  return guardarUnaVez(supabase, clave, "crear_insumo", args);
 }

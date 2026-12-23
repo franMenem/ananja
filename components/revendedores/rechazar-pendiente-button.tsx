@@ -8,6 +8,7 @@ import { BottomSheet } from "@/components/bottom-sheet";
 import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type RechazarPendienteButtonProps = {
   vendedorId: string;
@@ -45,6 +46,7 @@ export function RechazarPendienteButton({
         const { error: rpcError } = await supabase.rpc("rechazar_pendiente", {
           p_vendedor_id: vendedorId,
         });
+        lanzarSiEsCorte(rpcError);
         return rpcError ? traducirErrorRpc(rpcError.message, ERRORES, "No se pudo rechazar. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },

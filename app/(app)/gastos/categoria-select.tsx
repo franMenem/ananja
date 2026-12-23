@@ -4,13 +4,18 @@ import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { useMemo, useState } from "react";
 
 import { CLASE_ETIQUETA, MensajeError } from "@/components/ui/campo";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useEnvio } from "@/components/ui/use-envio";
 import { BotonAccion } from "@/components/boton-accion";
 import { AvisoCarga } from "@/components/ui/aviso-carga";
 import { useCarga } from "@/components/ui/use-carga";
 import { listarCategoriasActivas, obtenerCategoria, type CategoriaGasto } from "@/lib/data/gastos";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { createClient } from "@/lib/supabase/client";
 
 const NUEVA_VALUE = "__nueva__";
+const YA_CREADA = "Ya se había creado con el nombre anterior: elegila de la lista.";
 
 type CategoriaSelectProps = {
   /** Id de la categoría seleccionada, o `null` si todavía no hay selección. */
@@ -24,8 +29,8 @@ type CategoriaSelectProps = {
  * Selector de categoría de gasto con alta rápida inline ("+ Nueva
  * categoría").
  *
- * `categorias_gasto` permite insert/update directo desde el cliente (ver
- * contracts/database.md), por eso el alta se hace acá sin pasar por RPC.
+ * El alta usa clave contra duplicados. Con un corte sin resolver, "Cancelar"
+ * conserva el nombre; elegir una categoría de la lista lo da por resuelto.
  */
 export function CategoriaSelect({
   value,
@@ -37,7 +42,9 @@ export function CategoriaSelect({
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
+  const clave = useClaveGuardado<ArgsUnaVez<"crear_categoria_gasto">>();
 
   // Un fallo de la lista no se confunde con "no hay categorías": en el lugar
   // del select se avisa y se puede reintentar, sin trabar el resto del form.
@@ -66,30 +73,51 @@ export function CategoriaSelect({
       setAdding(true);
       return;
     }
+    clave.renovar();
+    setNewName("");
+    setError(null);
     onChange(id);
   }
 
   async function handleAdd() {
-    const nombre = newName.trim();
-    if (!nombre) return;
-
-    setSaving(true);
+    let args = clave.envioAReintentar();
+    if (!args) {
+      const nombre = newName.trim();
+      if (!nombre) return;
+      args = { p_nombre: nombre };
+    }
+    if (!envio.empezar()) return;
     setError(null);
 
-    const supabase = createClient();
-    const { data, error: insertError } = await supabase.rpc("crear_categoria_gasto", { p_nombre: nombre });
+    const { data, error: insertError } = await guardarUnaVez(
+      createClient(),
+      clave.clave(),
+      "crear_categoria_gasto",
+      args,
+    );
+    const resultado = clave.recibir(insertError, args);
+    envio.liberar();
 
-    setSaving(false);
-
-    if (insertError || !data) {
-      setError("No se pudo agregar la categoría.");
+    if (resultado === "exito" && data) {
+      setNuevas((prev) => [...prev, data]);
+      setNewName("");
+      setAdding(false);
+      onChange(data.id);
       return;
     }
-
-    setNuevas((prev) => [...prev, data]);
-    setNewName("");
-    setAdding(false);
-    onChange(data.id);
+    if (resultado === "corte") {
+      reintentar();
+      return;
+    }
+    if (resultado === "ya_guardada") {
+      clave.renovar();
+      setNewName("");
+      setAdding(false);
+      setError(YA_CREADA);
+      reintentar();
+      return;
+    }
+    setError("No se pudo agregar la categoría.");
   }
 
   return (
@@ -127,37 +155,60 @@ export function CategoriaSelect({
             autoFocus
             type="text"
             value={newName}
-            onChange={(event) => setNewName(event.target.value)}
+            onChange={(event) => {
+              setNewName(event.target.value);
+              clave.editar();
+            }}
+            readOnly={saving}
             placeholder="Nombre de la categoría"
-            className="min-h-12 min-w-0 flex-1 border border-[#d0cec8] bg-surface px-3 text-[16px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded-xl"
+            className="min-h-12 min-w-[9rem] flex-1 border border-[#d0cec8] bg-surface px-3 text-[16px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded-xl"
           />
           <BotonAccion
             cargando={saving}
             textoCargando="Guardando…"
             type="button"
             onClick={handleAdd}
-            disabled={!newName.trim()}
+            disabled={!clave.reintentar && !newName.trim()}
             className={`${BOTON_PRIMARIO} px-3 disabled:opacity-60`}
           >
-            Agregar
+            {clave.reintentar ? "Reintentar" : "Agregar"}
           </BotonAccion>
           <button
             type="button"
             onClick={() => {
+              // Con un corte sin resolver, lo escrito queda.
+              if (clave.cerrar()) {
+                setNewName("");
+                setError(null);
+              }
               setAdding(false);
-              setNewName("");
             }}
-            className={`${BOTON_SECUNDARIO} px-3`}
+            disabled={saving}
+            className={`${BOTON_SECUNDARIO} px-3 disabled:opacity-45`}
           >
             Cancelar
           </button>
         </div>
       )}
 
-      {error && (
+      {adding ? (
         <div className="mt-1.5">
-          <MensajeError>{error}</MensajeError>
+          <ErrorDeGuardado
+            error={error ? { mensaje: error } : null}
+            guardado={clave}
+            ocupado={saving}
+            onCargarOtro={() => {
+              clave.cargarOtro(() => setNewName(""));
+              setError(null);
+            }}
+          />
         </div>
+      ) : (
+        error && (
+          <div className="mt-1.5">
+            <MensajeError>{error}</MensajeError>
+          </div>
+        )
       )}
     </div>
   );

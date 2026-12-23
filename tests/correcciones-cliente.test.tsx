@@ -17,6 +17,7 @@ vi.mock("@/lib/data/clientes", () => ({
 }));
 
 import { SeccionCliente } from "@/components/comprobante-form/seccion-cliente";
+import { MENSAJE_CORTE_REINTENTAR } from "@/lib/dominio/corte";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -129,16 +130,17 @@ describe("alta rápida de cliente en vuelo", () => {
   it.each([
     ["corte sin código", () => Promise.resolve({ data: null, error: { message: "x", code: "" } })],
     ["excepción", () => Promise.reject(new Error("sin red"))],
-  ])("%s: no sabemos si se creó y se vuelve a leer la lista", async (_, respuesta) => {
+  ])("%s: ofrece Reintentar y se vuelve a leer la lista", async (_, respuesta) => {
     rpc.mockImplementation(respuesta);
     await empezarAlta(() => {});
 
-    expect(document.body.textContent).toContain("No sabemos si se creó. Fijate en la lista antes de repetir.");
+    expect(document.body.textContent).toContain(MENSAJE_CORTE_REINTENTAR);
+    expect(boton("Reintentar")).toBeDefined();
     expect(listar).toHaveBeenCalledTimes(2);
     expect(boton("Cerrar").disabled).toBe(false);
   });
 
-  it("colgada: a los 20 s se libera; si llega después se suma sin elegirse", async () => {
+  it("colgada: a los 20 s se libera; si llega después se ignora", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let terminar!: (r: { data: unknown; error: unknown }) => void;
     rpc.mockImplementation(() => new Promise((ok) => (terminar = ok)));
@@ -149,11 +151,11 @@ describe("alta rápida de cliente en vuelo", () => {
     expect(boton("Cerrar").disabled).toBe(true);
     await act(async () => vi.advanceTimersByTime(1));
     expect(boton("Cerrar").disabled).toBe(false);
-    expect(document.body.textContent).toContain("No sabemos si se creó");
+    expect(document.body.textContent).toContain(MENSAJE_CORTE_REINTENTAR);
     expect(listar).toHaveBeenCalledTimes(2);
 
     await act(async () => terminar({ data: { id: "c2", nombre: "Alta Tardía" }, error: null }));
-    expect(boton("Alta Tardía")).toBeDefined();
+    expect(boton("Alta Tardía")).toBeUndefined();
     expect(onChange).not.toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledTimes(1);
   });
@@ -228,7 +230,7 @@ describe("alta sin respuesta con una búsqueda puesta", () => {
     await escribir(document.querySelector<HTMLInputElement>('input[placeholder="Nombre o empresa"]')!, "Alta Inventada");
     await clic("Crear y usar");
 
-    expect(document.body.textContent).toContain("No sabemos si se creó");
+    expect(document.body.textContent).toContain(MENSAJE_CORTE_REINTENTAR);
     expect(buscador().value).toBe("");
     expect(boton("Persona Inventada")).toBeDefined();
   });

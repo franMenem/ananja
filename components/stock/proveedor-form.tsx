@@ -5,6 +5,12 @@ import { useState } from "react";
 
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { Campo, Entrada, MensajeError } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
+import { esCorte } from "@/lib/dominio/corte";
+import { MENSAJE_SIN_CONEXION } from "@/components/ui/use-confirmacion";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import {
   formasProveedor,
@@ -30,7 +36,9 @@ export function ProveedorForm({ nombreInicial }: ProveedorFormProps) {
   const router = useRouter();
   const [nombre, setNombre] = useState(nombreInicial ?? "");
   const [guardado, setGuardado] = useState<string | null>(normalizarNombreProveedor(nombreInicial));
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
+  const recordarFoco = useDevolverFoco(saving);
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);
 
@@ -43,33 +51,26 @@ export function ProveedorForm({ nombreInicial }: ProveedorFormProps) {
     setError(null);
     setExito(null);
 
-    setSaving(true);
-    try {
-      const supabase = createClient();
-      // Vacío = volver al valor por defecto: la RPC recibe '' (el generador
-      // de tipos no admite null en sus argumentos).
-      const { error: rpcError } = await guardarProveedor(supabase, limpio ?? "");
-      if (rpcError) {
-        setError(mensajeErrorProveedor(rpcError));
-        return;
-      }
-      setGuardado(limpio);
-      setNombre(limpio ?? "");
-      setExito(
-        limpio
-          ? "Listo, guardamos el nombre. Ya se ve en toda la app."
-          : "Listo, volvimos a «el proveedor».",
-      );
-      router.refresh();
-    } catch {
-      setError("No se pudo conectar. Verificá tu conexión e intentá de nuevo.");
-    } finally {
-      setSaving(false);
+    recordarFoco();
+    if (!envio.empezar()) return;
+
+    // Vacío = volver al valor por defecto: la RPC recibe '' (el generador de
+    // tipos no admite null en sus argumentos). Repetir no duplica.
+    const respuesta = await conLimite(guardarProveedor(createClient(), limpio ?? ""));
+    envio.liberar();
+    if (respuesta.error) {
+      setError(esCorte(respuesta.error) ? MENSAJE_SIN_CONEXION : mensajeErrorProveedor(respuesta.error));
+      return;
     }
+    setGuardado(limpio);
+    setNombre(limpio ?? "");
+    setExito(limpio ? "Listo, guardamos el nombre. Ya se ve en toda la app." : "Listo, volvimos a «el proveedor».");
+    router.refresh();
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <CamposBloqueables bloqueado={saving}>
       <SeccionForm titulo="¿Cómo se llama?">
         <Campo
           id="proveedor-nombre"
@@ -96,6 +97,7 @@ export function ProveedorForm({ nombreInicial }: ProveedorFormProps) {
           </p>
         </div>
       </SeccionForm>
+      </CamposBloqueables>
 
       {error && <MensajeError>{error}</MensajeError>}
       {exito && (

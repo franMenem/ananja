@@ -5,6 +5,9 @@ import { useState, type FormEvent } from "react";
 
 import { guardarPasswordNueva } from "@/app/(auth)/cambiar-password/actions";
 import { BotonAccion } from "@/components/boton-accion";
+import { AvisoRecargar } from "@/components/ui/error-de-guardado";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { PASSWORD_MIN_LENGTH, validarPassword } from "@/lib/dominio/invitaciones";
 import { resetVendedorActualCache } from "@/lib/vendedor-actual";
 
@@ -44,7 +47,10 @@ export function PasswordForm({ etiqueta, textoBoton, destino, pedirPasswordActua
   const [confirmacion, setConfirmacion] = useState("");
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const envio = useEnvio();
+  const loading = envio.ocupado;
+  // Server Action sin respuesta: un segundo intento quedaría en cola.
+  const [vencio, setVencio] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,16 +62,25 @@ export function PasswordForm({ etiqueta, textoBoton, destino, pedirPasswordActua
       return;
     }
 
-    setLoading(true);
-    const resultado = await guardarPasswordNueva(password, confirmacion, pedirActual ? passwordActual : undefined);
+    if (vencio || !envio.empezar()) return;
+    const resultado = await conLimite(
+      guardarPasswordNueva(password, confirmacion, pedirActual ? passwordActual : undefined),
+    );
+
+    if (esRespuestaCorte(resultado)) {
+      envio.liberar();
+      setVencio(true);
+      return;
+    }
 
     if (!resultado.ok) {
-      setLoading(false);
+      envio.liberar();
       if (resultado.pedirActual) setPedirActual(true);
       setError(resultado.mensaje ?? "No se pudo guardar la contraseña. Probá de nuevo.");
       return;
     }
 
+    envio.completar();
     resetVendedorActualCache();
     router.replace(destino);
     router.refresh();
@@ -159,8 +174,11 @@ export function PasswordForm({ etiqueta, textoBoton, destino, pedirPasswordActua
         </p>
       )}
 
+      {vencio && <AvisoRecargar />}
+
       <BotonAccion
         type="submit"
+        disabled={vencio}
         cargando={loading}
         textoCargando="Guardando…"
         className="mt-1 flex min-h-[54px] items-center justify-center bg-primary text-[16px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45"

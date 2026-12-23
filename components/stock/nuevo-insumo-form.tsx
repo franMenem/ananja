@@ -9,11 +9,18 @@ import {
   type TipoInsumo,
   type UnidadInsumo,
 } from "@/lib/dominio/insumos";
-import { crearInsumo } from "@/lib/insumos";
+import { argsCrearInsumo, crearInsumo } from "@/lib/insumos";
+import type { LugarCorte } from "@/lib/dominio/corte";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { MontoInput } from "@/components/monto-input";
 import { AccionesForm } from "@/components/ui/acciones-form";
-import { Campo, Entrada, MensajeError } from "@/components/ui/campo";
+import { Campo, Entrada } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import { Segmentos } from "@/components/ui/segmentos";
 import { parseCantidadInput } from "@/lib/money";
@@ -22,6 +29,8 @@ import { createClient } from "@/lib/supabase/client";
 /** Sin "envase": los envases los pone el proveedor. */
 const TIPOS: TipoInsumo[] = ["materia_prima", "etiqueta"];
 const UNIDADES: UnidadInsumo[] = ["litro", "kilo", "unidad"];
+
+const EN_INSUMOS: LugarCorte = { nombre: "Insumos", href: "/stock/insumos" };
 
 const ERRORES: Record<string, string> = {
   VENDEDOR_NO_REGISTRADO: "Tu usuario no está vinculado a un vendedor. Pedile al dueño que te dé de alta.",
@@ -44,64 +53,71 @@ export function NuevoInsumoForm() {
   const [tipo, setTipo] = useState<TipoInsumo>("materia_prima");
   const [unidad, setUnidad] = useState<UnidadInsumo>("unidad");
   const [umbral, setUmbral] = useState("0");
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const envio = useEnvio();
+  const clave = useClaveGuardado<ArgsUnaVez<"crear_insumo">>();
+  const recordarFoco = useDevolverFoco(envio.ocupado);
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-
+  /** Los argumentos según los campos; `null` (con el error puesto) si algo está mal. */
+  function armar(): ArgsUnaVez<"crear_insumo"> | null {
     if (!nombre.trim()) {
       setError("Poné un nombre.");
-      return;
+      return null;
     }
-
     const umbralTrim = umbral.trim();
     let umbralNum = 0;
     if (umbralTrim !== "") {
       const umbralParseado = parseCantidadInput(umbralTrim);
       if (umbralParseado === null) {
         setError("Revisá el umbral.");
-        return;
+        return null;
       }
       umbralNum = umbralParseado;
     }
+    return argsCrearInsumo({ nombre: nombre.trim(), tipo, unidad, umbralMinimo: umbralNum });
+  }
 
-    setSaving(true);
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await crearInsumo(supabase, {
-        nombre: nombre.trim(),
-        tipo,
-        unidad,
-        umbralMinimo: umbralNum,
-      });
+  function vaciarCampos() {
+    setNombre("");
+    setTipo("materia_prima");
+    setUnidad("unidad");
+    setUmbral("0");
+  }
 
-      if (rpcError) {
-        setSaving(false);
-        setError(mensajeErrorInsumo(rpcError.message));
-        return;
-      }
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
 
+    const args = clave.envioAReintentar() ?? armar();
+    if (!args) return;
+    recordarFoco();
+    if (!envio.empezar()) return;
+
+    const { error: rpcError } = await crearInsumo(createClient(), clave.clave(), args);
+    const resultado = clave.recibir(rpcError, args, EN_INSUMOS);
+    if (resultado === "exito") {
+      envio.completar();
       router.push("/stock/insumos");
       router.refresh();
-    } catch {
-      setSaving(false);
-      setError(
-        "No se pudo conectar. Verificá tu conexión e intentá de nuevo — no perdiste los datos cargados.",
-      );
+      return;
     }
+    if (resultado === "error") setError(mensajeErrorInsumo(rpcError!.message));
+    envio.liberar();
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <CamposBloqueables bloqueado={envio.ocupado}>
       <SeccionForm titulo="¿Qué insumo es?">
         <Campo id="nombre" etiqueta="Nombre">
           <Entrada
             type="text"
             required
             value={nombre}
-            onChange={(event) => setNombre(event.target.value)}
+            onChange={(event) => {
+              setNombre(event.target.value);
+              clave.editar();
+            }}
             placeholder="Ej. Tapa metálica"
           />
         </Campo>
@@ -110,14 +126,20 @@ export function NuevoInsumoForm() {
           etiqueta="Tipo"
           opciones={TIPOS.map((t) => ({ value: t, label: TIPO_INSUMO_LABELS[t] }))}
           valor={tipo}
-          onChange={setTipo}
+          onChange={(valor) => {
+            setTipo(valor);
+            clave.editar();
+          }}
         />
 
         <Segmentos
           etiqueta="Unidad"
           opciones={UNIDADES.map((u) => ({ value: u, label: UNIDAD_INSUMO_LABELS[u] }))}
           valor={unidad}
-          onChange={setUnidad}
+          onChange={(valor) => {
+            setUnidad(valor);
+            clave.editar();
+          }}
         />
       </SeccionForm>
 
@@ -127,14 +149,31 @@ export function NuevoInsumoForm() {
           tipo="cantidad"
           label="Umbral mínimo (opcional)"
           value={umbral}
-          onChange={setUmbral}
+          onChange={(valor) => {
+            setUmbral(valor);
+            // Al salir del campo solo se reescribe el formato: eso no es editar.
+            if (parseCantidadInput(valor) !== parseCantidadInput(umbral)) clave.editar();
+          }}
           hint="Si queda esta cantidad o menos, aparece como “Queda poco”."
         />
       </SeccionForm>
+      </CamposBloqueables>
 
-      {error && <MensajeError>{error}</MensajeError>}
+      <ErrorDeGuardado
+        error={error ? { mensaje: error } : null}
+        guardado={clave}
+        ocupado={envio.ocupado}
+        onCargarOtro={() => {
+          clave.cargarOtro(vaciarCampos);
+          setError(null);
+        }}
+      />
 
-      <AccionesForm etiqueta="Guardar insumo" cargando={saving} cancelarHref="/stock/insumos" />
+      <AccionesForm
+        etiqueta={clave.reintentar ? "Reintentar" : "Guardar insumo"}
+        cargando={envio.ocupado}
+        cancelarHref="/stock/insumos"
+      />
     </form>
   );
 }

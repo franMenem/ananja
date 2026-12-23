@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { MontoInput } from "@/components/monto-input";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
 import { CLASE_CAJA_MONTO, CLASE_INPUT_EN_CAJA } from "@/components/ui/campo";
 import { textoInicialCampoNumerico } from "@/lib/dominio/campo-numerico";
 import { formatNumeroInsumo } from "@/lib/dominio/insumos";
@@ -32,7 +34,8 @@ export function InsumoUmbral({ insumoId, umbralMinimo }: InsumoUmbralProps) {
   const textoInicial = textoInicialCampoNumerico(umbralMinimo, "cantidad");
   const [editing, setEditing] = useState(false);
   const [input, setInput] = useState(textoInicial);
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
 
   async function guardar() {
@@ -43,15 +46,10 @@ export function InsumoUmbral({ insumoId, umbralMinimo }: InsumoUmbralProps) {
       return;
     }
 
-    setSaving(true);
+    if (!envio.empezar()) return;
     setError(null);
-    const supabase = createClient();
-    const { error: updateError } = await actualizarUmbralInsumo(
-      supabase,
-      insumoId,
-      valor,
-    );
-    setSaving(false);
+    const { error: updateError } = await conLimite(actualizarUmbralInsumo(createClient(), insumoId, valor));
+    envio.liberar();
 
     if (updateError) {
       setError("No se pudo guardar el umbral.");

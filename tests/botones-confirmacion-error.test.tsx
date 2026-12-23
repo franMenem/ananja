@@ -49,7 +49,7 @@ const clic = async (t: string, cual: "primero" | "ultimo" = "primero") => {
 
 describe("botones con hoja de confirmación: el error no sobrevive a cancelar", () => {
   it("CobroDeleteButton: falla → cancelar → reabrir → sin error", async () => {
-    eliminarCobro.mockResolvedValue({ error: { message: "COBRO_NO_ENCONTRADO" } });
+    eliminarCobro.mockResolvedValue({ error: { message: "COBRO_NO_ENCONTRADO", code: "P0001" } });
     montar(createElement(CobroDeleteButton, { cobroId: "c1", montoCentavos: 1000 }));
     await clic("Eliminar");
     const hoja = () => document.querySelector('[role="dialog"]');
@@ -65,7 +65,7 @@ describe("botones con hoja de confirmación: el error no sobrevive a cancelar", 
   });
 
   it("RechazarPendienteButton: falla → cancelar → reabrir → sin error; éxito refresca y cierra", async () => {
-    rpcMock.mockResolvedValueOnce({ error: { message: "NO_PENDIENTE" } });
+    rpcMock.mockResolvedValueOnce({ error: { message: "NO_PENDIENTE", code: "P0001" } });
     montar(createElement(RechazarPendienteButton, { vendedorId: "v1", nombre: "Ana" }));
     await clic("Rechazar");
     await clic("Sí, rechazar");

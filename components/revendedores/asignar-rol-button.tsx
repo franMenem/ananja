@@ -8,6 +8,7 @@ import { BottomSheet } from "@/components/bottom-sheet";
 import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type AsignarRolButtonProps = {
   vendedorId: string;
@@ -72,6 +73,7 @@ export function AsignarRolButton({
           p_vendedor_id: vendedorId,
           p_rol: rolDestino,
         });
+        lanzarSiEsCorte(rpcError);
         return rpcError ? traducirErrorRpc(rpcError.message, ERRORES, "No se pudo cambiar el rol. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },
