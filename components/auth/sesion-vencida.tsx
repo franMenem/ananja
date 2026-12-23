@@ -8,7 +8,7 @@ import { BottomSheet } from "@/components/bottom-sheet";
 import { MensajeError } from "@/components/ui/campo";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { useEnvio } from "@/components/ui/use-envio";
-import { conLimite } from "@/lib/con-limite";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import {
   avisarSesionRecuperada,
   prenderAvisoSesion,
@@ -30,6 +30,8 @@ import { resetVendedorActualCache } from "@/lib/vendedor-actual";
  *   Entra la misma persona → se cierra, sin recargar ni navegar, y avisa
  *   "sesión recuperada" (lo leído sin sesión se vuelve a pedir).
  *   Entra otra, o no se sabe quién era → a `/` con recarga completa.
+ *   Lo mismo si el ingreso contesta bien después de los 20 s y no hubo otro
+ *   intento, aunque ya se haya tocado "Ahora no".
  *
  * DOS PERSONAS en memoria, con reglas distintas (las cookies son comunes a
  * las pestañas):
@@ -48,6 +50,8 @@ export function SesionVencida() {
   const envio = useEnvio();
   const duenio = useRef<Persona | null>(null);
   const vencio = useRef(false);
+  /** Último ingreso pedido; al desmontar avanza, y lo tardío no hace nada. */
+  const intento = useRef(0);
 
   useEffect(() => {
     // Salir y entrar no recarga la página: el aviso puede haber quedado apagado.
@@ -79,6 +83,7 @@ export function SesionVencida() {
       setAbierta(true);
     });
     return () => {
+      intento.current += 1;
       escucha.data.subscription.unsubscribe();
       window.removeEventListener("online", releer);
       document.removeEventListener("visibilitychange", releer);
@@ -93,17 +98,7 @@ export function SesionVencida() {
     setError(null);
   }
 
-  async function entrar(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!envio.empezar()) return;
-    setError(null);
-    const respuesta = await conLimite(createClient().auth.signInWithPassword({ email, password }));
-    if (respuesta.error) {
-      envio.liberar();
-      setError(mensajeErrorIngreso(respuesta));
-      return;
-    }
-    const user = respuesta.data?.user;
+  function alEntrar(user: { id: string; email?: string } | null | undefined) {
     if (!user || user.id !== duenio.current?.userId) {
       // Lo que hay en pantalla puede ser de otra persona.
       // Con recarga completa a propósito: no queda nada en memoria.
@@ -116,7 +111,31 @@ export function SesionVencida() {
     envio.liberar();
     setAbierta(false);
     setPassword("");
+    setError(null);
     avisarSesionRecuperada();
+  }
+
+  async function entrar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!envio.empezar()) return;
+    setError(null);
+    const numero = ++intento.current;
+    const pedido = createClient().auth.signInWithPassword({ email, password });
+    const respuesta = await conLimite(pedido);
+    if (esRespuestaCorte(respuesta)) {
+      // Puede terminar bien más tarde; un error tardío no cambia nada.
+      void pedido
+        .then((tarde) => {
+          if (numero === intento.current && !tarde.error) alEntrar(tarde.data?.user);
+        })
+        .catch(() => {});
+    }
+    if (respuesta.error) {
+      envio.liberar();
+      setError(mensajeErrorIngreso(respuesta));
+      return;
+    }
+    alEntrar(respuesta.data?.user);
   }
 
   return (

@@ -11,9 +11,6 @@ import { olvidarReenlacePush } from "@/lib/push-client";
 import { apagarAvisoSesion, personaActual, prenderAvisoSesion, recordarPersona } from "@/lib/sesion-vencida";
 import { resetVendedorActualCache } from "@/lib/vendedor-actual";
 
-/** Cuenta cada vez que alguien vuelve a tocar "Cerrar sesión". */
-let intentoDeSalida = 0;
-
 /**
  * Cierra la sesión y lleva a `/login`. Lo usan todos los botones "Cerrar
  * sesión" (rails, cabecera de `/mi` y la salida de `/bienvenida`);
@@ -25,8 +22,8 @@ let intentoDeSalida = 0;
  * Solo se borran cuando la salida se hizo de verdad.
  *
  * Si `signOut` no contesta a tiempo el botón vuelve y el aviso de sesión se
- * prende; si después termina bien y nadie volvió a tocar la salida, se
- * completa (a `/login`) en vez de decir "Se cerró tu sesión".
+ * prende. Lo que termine después no borra ni navega: la persona puede estar
+ * trabajando. Si la sesión se fue, el próximo pedido abre "Entrá de nuevo".
  */
 export function useCerrarSesion() {
   const router = useRouter();
@@ -44,20 +41,7 @@ export function useCerrarSesion() {
     }
   }
 
-  /** `false` si la sesión sigue (o no se sabe): no se borra nada. */
-  async function completar(userId: string | null): Promise<boolean> {
-    const despues = await conLimite(createClient().auth.getSession());
-    if (despues.error || despues.data?.session) return false;
-    if (userId) borrarPendientesDe(userId);
-    recordarPersona(null);
-    resetVendedorActualCache();
-    router.replace("/login");
-    router.refresh();
-    return true;
-  }
-
   async function salir(userId: string | null) {
-    const numero = ++intentoDeSalida;
     setSaliendo(true);
     // Mientras sale, los pedidos sin sesión son esperables.
     apagarAvisoSesion();
@@ -67,19 +51,17 @@ export function useCerrarSesion() {
     }
     try {
       olvidarReenlacePush();
-      const salida = Promise.resolve(createClient().auth.signOut());
+      const { auth } = createClient();
       // Sin respuesta, el botón vuelve a estar disponible.
-      if (esRespuestaCorte(await conLimite(salida))) {
-        void salida
-          .then(async () => {
-            if (numero !== intentoDeSalida) return;
-            apagarAvisoSesion();
-            if (!(await completar(userId))) prenderAvisoSesion();
-          })
-          .catch(() => {});
-        return quedarse();
-      }
-      if (!(await completar(userId))) quedarse();
+      if (esRespuestaCorte(await conLimite(auth.signOut()))) return quedarse();
+      const despues = await conLimite(auth.getSession());
+      // La sesión sigue (o no se sabe): no se borra nada.
+      if (despues.error || despues.data?.session) return quedarse();
+      if (userId) borrarPendientesDe(userId);
+      recordarPersona(null);
+      resetVendedorActualCache();
+      router.replace("/login");
+      router.refresh();
     } catch {
       quedarse();
     }
@@ -87,7 +69,6 @@ export function useCerrarSesion() {
 
   async function cerrarSesion() {
     if (saliendo) return;
-    intentoDeSalida += 1;
     setSaliendo(true);
     const userId = await quienEs();
     if (userId && leerPendientes(userId).length > 0) {

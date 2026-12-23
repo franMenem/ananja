@@ -36,7 +36,13 @@ import { BottomSheet } from "@/components/bottom-sheet";
 import { useCarga, type ResultadoCarga } from "@/components/ui/use-carga";
 import { MENSAJE_SIN_CONEXION } from "@/components/ui/use-confirmacion";
 import { conLibreta, leerPendientes } from "@/lib/guardados-pendientes";
-import { avisarSesionRecuperada, avisarSesionVencida, personaActual, recordarPersona } from "@/lib/sesion-vencida";
+import {
+  avisarSesionRecuperada,
+  avisarSesionVencida,
+  personaActual,
+  recordarPersona,
+  suscribirSesionRecuperada,
+} from "@/lib/sesion-vencida";
 import { resetVendedorActualCache, useVendedorActual } from "@/lib/vendedor-actual";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -302,6 +308,82 @@ describe("hoja «Entrá de nuevo»", () => {
   }
 });
 
+describe("ingreso que contesta después de los 20 s", () => {
+  const OTRA = { id: "u2", email: "otra@inventada.test" };
+
+  /** Cada ingreso queda esperando hasta que se le dice con qué contestar. */
+  function ingresoLento() {
+    const contestar: ((r: unknown) => void)[] = [];
+    signIn.mockImplementation(() => new Promise((resolver) => contestar.push(resolver)));
+    return contestar;
+  }
+  async function intentar() {
+    await entrar();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
+  }
+  async function preparar() {
+    await montar(<SesionVencida />);
+    await vencer();
+    vi.useFakeTimers();
+    return ingresoLento();
+  }
+  const conUsuario = (user: unknown) => ({ data: { user }, error: null });
+  let recuperadas = 0;
+  let soltar: () => void;
+  beforeEach(() => {
+    recuperadas = 0;
+    soltar = suscribirSesionRecuperada(() => (recuperadas += 1));
+  });
+  afterEach(() => soltar());
+
+  it.each([false, true])("otra persona: va al inicio (tocando «Ahora no»: %s)", async (cerrando) => {
+    const contestar = await preparar();
+    await intentar();
+    if (cerrando) await clic("Ahora no");
+    await act(async () => contestar[0](conUsuario(OTRA)));
+    expect(irA).toHaveBeenCalledWith("/");
+    expect(recuperadas).toBe(0);
+  });
+
+  it.each([false, true])("la misma: cierra y avisa la recuperación (tocando «Ahora no»: %s)", async (cerrando) => {
+    const contestar = await preparar();
+    await intentar();
+    if (cerrando) await clic("Ahora no");
+    await act(async () => contestar[0](conUsuario(PERSONA)));
+    expect(hoja()).toBeNull();
+    expect(irA).not.toHaveBeenCalled();
+    expect(recuperadas).toBe(1);
+  });
+
+  it("un error tardío no cambia nada", async () => {
+    const contestar = await preparar();
+    await intentar();
+    await act(async () => contestar[0]({ data: {}, error: { code: "invalid_credentials", status: 400 } }));
+    expect(hoja()!.textContent).toContain(MENSAJE_SIN_CONEXION);
+    expect(irA).not.toHaveBeenCalled();
+    expect(recuperadas).toBe(0);
+  });
+
+  it("un intento reemplazado por otro no hace nada", async () => {
+    const contestar = await preparar();
+    await intentar();
+    await intentar();
+    await act(async () => contestar[0](conUsuario(OTRA)));
+    expect(irA).not.toHaveBeenCalled();
+    expect(hoja()).not.toBeNull();
+  });
+
+  it("desmontada no hace nada", async () => {
+    const contestar = await preparar();
+    await intentar();
+    act(() => root!.unmount());
+    root = null;
+    await act(async () => contestar[0](conUsuario(OTRA)));
+    expect(irA).not.toHaveBeenCalled();
+    expect(recuperadas).toBe(0);
+  });
+});
+
 describe("cerrar sesión", () => {
   let apretar: () => Promise<void>;
   function Salir() {
@@ -377,46 +459,28 @@ describe("cerrar sesión", () => {
     getSession.mockReset().mockImplementation(async () => ({ data: { session: sesion }, error: null }));
   });
 
-  /** `signOut` que contesta recién cuando se le dice. */
-  function salidaLenta() {
-    let terminar!: () => Promise<void>;
+  it.each([
+    ["bien", null],
+    ["con error", { message: "boom" }],
+  ])("una salida que termina después de los 20 s (%s) no borra ni navega", async (_, error) => {
+    let terminar!: () => void;
     signOut.mockImplementation(
       () =>
         new Promise((resolver) => {
-          terminar = () =>
-            act(async () => {
-              sesion = null;
-              resolver({ error: null });
-            });
+          terminar = () => {
+            sesion = null;
+            resolver({ error });
+          };
         }),
     );
-    return () => terminar();
-  }
-  async function salirConDemora() {
     await montar(<Marco />);
     vi.useFakeTimers();
     await act(async () => void apretar());
     await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
     expect(boton("Salir").disabled).toBe(false);
-    expect(replace).not.toHaveBeenCalled();
-  }
-
-  it("si la salida termina tarde, se completa: va a /login sin decir que se cerró la sesión", async () => {
-    const terminar = salidaLenta();
-    await salirConDemora();
-    await terminar();
-    expect(replace).toHaveBeenCalledWith("/login");
-    await vencer();
-    expect(hoja()).toBeNull();
-  });
-
-  it("si mientras tanto volvió a tocar la salida, la tardía no hace nada y el aviso queda prendido", async () => {
-    const terminar = salidaLenta();
-    await salirConDemora();
     await anotar();
-    await act(async () => apretar());
-    await clic("Cancelar");
-    await terminar();
+    await act(async () => terminar());
+    expect(leerPendientes("u1")).toHaveLength(1);
     expect(replace).not.toHaveBeenCalled();
     await vencer();
     expect(hoja()).not.toBeNull();
