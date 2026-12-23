@@ -64,7 +64,7 @@ export function ResolverPago({
       {
         erroresPorCodigo: ERRORES,
         mensajeErrorGenerico: "No se pudo guardar. Probá de nuevo.",
-          onExito: volverATareas,
+        onExito: volverATareas,
       },
     );
   }

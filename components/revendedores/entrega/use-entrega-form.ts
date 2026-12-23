@@ -55,6 +55,8 @@ const ENTREGA_HECHA = "La entrega ya quedó guardada. Falta la degustación.";
 const ENTREGA_HECHA_SIN_DEGUSTACION = "La entrega ya quedó guardada.";
 // Ya estaba guardada: este formulario no la vuelve a mandar.
 const DEGUSTACION_DESDE_LA_FERIA = "La degustación no se cargó: cargala desde la feria.";
+/** Lo que dice el aviso de guardados sin confirmar si la entrega sí quedó. */
+const FALTA_DEGUSTACION = "La degustación no se cargó: cargala desde la feria.";
 
 /** Todo lo que manda un guardado: el aviso lo guarda entero. */
 type Intento = {
@@ -94,9 +96,6 @@ function avisoDevolucion(details: string | undefined): AvisoStock {
  * entrega, no una devolución) → `registrar_entrega_revendedor`. Se movió tal
  * cual estaba, sin cambiar mensajes, condiciones ni el payload del RPC.
  */
-/** Lo que dice el aviso de guardados sin confirmar si la entrega sí quedó. */
-const FALTA_DEGUSTACION = "La degustación no se cargó: cargala desde la feria.";
-
 export function useEntregaForm({
   vendedorId,
   productos,

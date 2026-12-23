@@ -11,14 +11,14 @@ export function SalirButton({ texto }: { texto: string }) {
   return (
     <>
       {confirmacion}
-    <BotonAccion
-      onClick={cerrarSesion}
-      cargando={saliendo}
-      textoCargando="Cerrando sesión…"
-      className="flex min-h-11 items-center justify-center text-[14px] text-text-muted underline-offset-4 hover:text-primary hover:underline disabled:opacity-45"
-    >
-      {texto}
-    </BotonAccion>
+      <BotonAccion
+        onClick={cerrarSesion}
+        cargando={saliendo}
+        textoCargando="Cerrando sesión…"
+        className="flex min-h-11 items-center justify-center text-[14px] text-text-muted underline-offset-4 hover:text-primary hover:underline disabled:opacity-45"
+      >
+        {texto}
+      </BotonAccion>
     </>
   );
 }
