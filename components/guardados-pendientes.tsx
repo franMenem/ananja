@@ -27,6 +27,7 @@ import {
 } from "@/lib/guardados-pendientes";
 import { personaActual, suscribirPersona } from "@/lib/sesion-vencida";
 import { createClient } from "@/lib/supabase/client";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 
 /**
  * Aviso de guardados sin confirmar, arriba del contenido en los dos marcos.
@@ -126,6 +127,10 @@ export function GuardadosPendientes() {
   const [lineas, setLineas] = useState<Record<string, Linea>>({});
   const [descartando, setDescartando] = useState<GuardadoPendiente | null>(null);
   const enVuelo = useRef(new Set<string>());
+  const seccion = useRef<HTMLElement>(null);
+  /** Las claves sin confirmar que ya se mostraron. */
+  const mostradas = useRef(new Set<string>());
+  const cancelarTraida = useRef<() => void>(undefined);
 
   const entradas = userId ? parsearPendientes(texto, userId) : [];
   const maduraEn = (e: GuardadoPendiente) => e.ultimoEnvio + ESPERA_ENVIADO_MS;
@@ -168,6 +173,19 @@ export function GuardadosPendientes() {
     if (linea.entrada.userId === userId && (linea.ocupada || linea.terminada)) porClave.set(clave, linea);
   }
   const lista = [...porClave.values()].sort((a, b) => a.entrada.desde - b.entrada.desde);
+
+  // Una entrada que recién aparece puede quedar fuera de la pantalla: se trae
+  // a la vista una sola vez, no con cada cambio de su línea.
+  const sinConfirmar = lista.filter((l) => !l.terminada).map((l) => l.entrada.clave).join(" ");
+  useEffect(() => {
+    const claves = sinConfirmar ? sinConfirmar.split(" ") : [];
+    const hayNueva = claves.some((clave) => !mostradas.current.has(clave));
+    mostradas.current = new Set(claves);
+    if (!hayNueva) return;
+    cancelarTraida.current?.();
+    cancelarTraida.current = traerALaVista(() => seccion.current);
+  }, [sinConfirmar]);
+  useEffect(() => () => cancelarTraida.current?.(), []);
 
   function poner(clave: string, linea: Linea | null) {
     setLineas((antes) => {
@@ -244,7 +262,11 @@ export function GuardadosPendientes() {
   if (lista.length === 0) return null;
 
   return (
-    <section aria-label="Guardados sin confirmar" className="mb-4 flex shrink-0 flex-col gap-2">
+    <section
+      ref={seccion}
+      aria-label="Guardados sin confirmar"
+      className="mb-4 flex shrink-0 scroll-mt-24 scroll-mb-28 flex-col gap-2"
+    >
       {lista.map(({ entrada, ocupada, mensaje, terminada }) => {
         const lo = esMasculino(entrada) ? "lo" : "la";
         const costo = entrada.operacion === "actualizar_costo_lote_vigente";

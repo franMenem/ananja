@@ -46,6 +46,7 @@ vi.mock("@/lib/data/clientes", () => ({
   obtenerCliente: async () => null,
 }));
 
+import { BottomSheet } from "@/components/bottom-sheet";
 import { AjustarSaldoButton } from "@/components/caja/ajustar-saldo-button";
 import { ClienteForm } from "@/components/cliente-form";
 import { ClienteSelect } from "@/components/cliente-select";
@@ -460,5 +461,121 @@ describe("aviso de guardados sin confirmar", () => {
     expect(segundo.vendedorId).toBe("v1");
     expect(segundo.pedido).toEqual(primero.pedido);
     expect(texto()).toContain("Ya estaba guardado");
+  });
+});
+
+describe("el aviso que aparece fuera de la pantalla se trae a la vista", () => {
+  const traer = vi.fn<(opciones: ScrollIntoViewOptions) => void>();
+  let arriba = -1138;
+  const esperar = () => act(() => new Promise<void>((r) => setTimeout(r, 150)));
+
+  beforeEach(() => {
+    arriba = -1138;
+    traer.mockReset();
+    Element.prototype.scrollIntoView = traer as Element["scrollIntoView"];
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ top: arriba, bottom: arriba + 100 }) as DOMRect,
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it("una sola vez por aparición: no al cambiar el estado de la línea", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    await esperar();
+    expect(traer).toHaveBeenCalledTimes(1);
+    expect(traer).toHaveBeenLastCalledWith({ block: "start", behavior: "smooth" });
+
+    await clic("Reintentar"); // otro corte
+    await clic("Descartar");
+    await clic("Cancelar");
+    rpc.mockResolvedValue(OK);
+    await clic("Reintentar"); // resultado
+    await esperar();
+    expect(traer).toHaveBeenCalledTimes(1);
+
+    await cortado(gasto("k2"));
+    await esperar();
+    expect(traer).toHaveBeenCalledTimes(2);
+  });
+
+  it("si ya se ve entero no se mueve", async () => {
+    arriba = 100;
+    await montar();
+    await cortado(gasto("k1"));
+    await esperar();
+    expect(traer).not.toHaveBeenCalled();
+  });
+
+  it("con «reducir movimiento» salta sin animar", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    await montar();
+    await cortado(gasto("k1"));
+    await esperar();
+    expect(traer).toHaveBeenLastCalledWith({ block: "start", behavior: "auto" });
+  });
+
+  it.each(["input", "textarea", "select", "div"])("mientras se escribe en un %s no se mueve", async (tipo) => {
+    await montar();
+    const campo = document.body.appendChild(document.createElement(tipo));
+    if (tipo === "div") {
+      campo.setAttribute("contenteditable", "true");
+      campo.tabIndex = 0;
+    }
+    campo.focus();
+    await cortado(gasto("k1"));
+    await esperar();
+    expect(traer).not.toHaveBeenCalled();
+  });
+
+  it("al cerrar la hoja que dejó el corte; con la hoja abierta, no", async () => {
+    await montar(<AjustarSaldoButton />);
+    await clic("Ajustar saldo");
+    await escribir('input[inputmode="decimal"]', "100");
+    await escribir("textarea", "Nota inventada");
+    await act(async () => {
+      document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    // Otra entrada aparece con la hoja puesta: espera.
+    await cortado(gasto("k9"));
+    await esperar();
+    expect(traer).not.toHaveBeenCalled();
+    await clic("Cerrar");
+    await esperar();
+    expect(traer).toHaveBeenCalledTimes(1);
+  });
+
+  it("lo que apareció detrás de una hoja se trae al cerrarla", async () => {
+    function ConHoja() {
+      const [abierta, setAbierta] = useState(true);
+      return (
+        <BottomSheet open={abierta} ariaLabel="Otra cosa">
+          <button type="button" onClick={() => setAbierta(false)}>
+            Listo
+          </button>
+        </BottomSheet>
+      );
+    }
+    await montar(<ConHoja />);
+    await cortado(gasto("k1"));
+    await esperar();
+    expect(traer).not.toHaveBeenCalled();
+    await clic("Listo");
+    await esperar();
+    expect(traer).toHaveBeenCalledTimes(1);
+  });
+
+  it("un «enviado» que cumple los 30 s", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2020-03-01T12:00:00Z"));
+    await montar();
+    await act(async () => void conLibreta(gasto("k1"), () => new Promise<{ error: null }>(() => {})));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(31_000)));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(200)));
+    expect(traer).toHaveBeenCalledTimes(1);
   });
 });
