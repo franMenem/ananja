@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { TipoInsumo, UnidadInsumo } from "@/lib/dominio/insumos";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database } from "@/lib/types";
 
 // Los tipos (`StockInsumo`, `Insumo`, etc.), las funciones puras
@@ -36,15 +37,14 @@ export type RegistrarCompraFacturaArgs = {
   totalEsperadoCentavos: number;
 };
 
-/** Alta de una factura con varias líneas vía RPC
- * `registrar_compra_insumos_factura`: un gasto + un ingreso de insumo por
+/** Argumentos de una factura con varias líneas
+ * (`registrar_compra_insumos_factura`): un gasto + un ingreso de insumo por
  * línea, con IVA y envío repartidos (espejo en `lib/dominio/factura-insumos.ts`),
- * todo en una transacción. */
-export async function registrarCompraFactura(
-  supabase: SupabaseClient<Database>,
+ * todo en una transacción. Se manda con `guardarUnaVez`. */
+export function argsCompraFactura(
   args: RegistrarCompraFacturaArgs,
-) {
-  return supabase.rpc("registrar_compra_insumos_factura", {
+): ArgsUnaVez<"registrar_compra_insumos_factura"> {
+  return {
     p_fecha: args.fecha,
     p_medio_pago: args.medioPago,
     p_lineas: args.lineas.map((l) => ({
@@ -58,7 +58,7 @@ export async function registrarCompraFactura(
     p_nota: args.nota ?? undefined,
     p_imagen_path: args.imagenPath ?? undefined,
     p_total_esperado_centavos: args.totalEsperadoCentavos,
-  });
+  };
 }
 
 export type AjustarInsumoArgs = {
@@ -68,16 +68,10 @@ export type AjustarInsumoArgs = {
   nota: string;
 };
 
-/** Ajuste manual vía RPC `ajustar_insumo` (sin costo asociado). */
-export async function ajustarInsumo(
-  supabase: SupabaseClient<Database>,
-  args: AjustarInsumoArgs,
-) {
-  return supabase.rpc("ajustar_insumo", {
-    p_insumo_id: args.insumoId,
-    p_cantidad: args.cantidad,
-    p_nota: args.nota,
-  });
+/** Argumentos del ajuste manual (`ajustar_insumo`, sin costo asociado). Se
+ * manda con `guardarUnaVez`. */
+export function argsAjusteInsumo(args: AjustarInsumoArgs): ArgsUnaVez<"ajustar_insumo"> {
+  return { p_insumo_id: args.insumoId, p_cantidad: args.cantidad, p_nota: args.nota };
 }
 
 export type CrearInsumoArgs = {

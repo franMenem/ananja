@@ -7,7 +7,7 @@ import { formatPresentacion, NEGOCIO, type NegocioConfig } from "@/lib/negocio";
  * revendedora (sin stock propio, no vende) ni carga ventas/pagos — "solo
  * mirar y entregar" (pedido del dueño). Las lecturas/escrituras
  * (`listarMisRevendedoras`, `listarLotesDisponiblesCoordinador`,
- * `entregarComoCoordinador`) viven en `lib/coordinador.ts`.
+ * `argsEntregaCoordinador`) viven en `lib/coordinador.ts`.
  */
 
 export type RevendedoraCoordinador = {

@@ -6,15 +6,23 @@ import { useRouter } from "next/navigation";
 import { MedioPagoChips } from "@/components/medio-pago-chips";
 import { MontoInput } from "@/components/monto-input";
 import { AccionesForm } from "@/components/ui/acciones-form";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { useFotoSubida } from "@/components/ui/use-foto-subida";
 import { Campo, Entrada, MensajeError } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
 import { listarInsumosActivos } from "@/lib/data/insumos";
+import { MENSAJE_SUBIDA_FALLIDA, MENSAJE_SUBIDA_FALLIDA_CON_CORTE } from "@/lib/dominio/corte";
 import { calcularFacturaInsumos, evaluarLineaFactura } from "@/lib/dominio/factura-insumos";
 import { hoyISO } from "@/lib/fechas";
 import type { Insumo } from "@/lib/dominio/insumos";
 import { subirFotoCompra } from "@/lib/foto-compra";
-import { registrarCompraFactura } from "@/lib/insumos";
-import { formatCentavos, parseMontoInput, parsePorcentaje } from "@/lib/money";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { argsCompraFactura } from "@/lib/insumos";
+import { formatCentavos, parseCantidadInput, parseMontoInput, parsePorcentaje } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 import { useVendedorActual } from "@/lib/vendedor-actual";
 
@@ -27,6 +35,15 @@ import {
   type LineaValida,
   type MedioPago,
 } from "@/components/stock/compra-factura-form/tipos";
+
+/** Adónde mirar si no se sabe si la compra quedó guardada. */
+const EN_INSUMOS = { nombre: "Insumos", href: "/stock/insumos" };
+
+/** ¿El campo numérico cambió de valor? Al salir solo se le da formato. */
+function cambioNumero(antes: string, despues: string, parsear: (texto: string) => number | null): boolean {
+  const valor = parsear(antes);
+  return valor === null ? antes !== despues : parsear(despues) !== valor;
+}
 
 type CompraFacturaFormProps = {
   /** Con `?insumo=<id>` (link "Sin stock — registrá la compra" de
@@ -75,8 +92,12 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
   ]);
   const [foto, setFoto] = useState<File | null>(null);
   const [fotoError, setFotoError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const enviando = useEnvio();
+  const saving = enviando.ocupado;
+  const c = useClaveGuardado<ArgsUnaVez<"registrar_compra_insumos_factura">>();
+  const subirFoto = useFotoSubida();
   const [error, setError] = useState<string | null>(null);
+  const recordarFoco = useDevolverFoco(saving);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,10 +156,20 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
 
   function actualizarLinea(key: number, cambios: Partial<Omit<LineaEditable, "key">>) {
     setError(null);
+    const linea = lineas.find((l) => l.key === key);
+    if (
+      linea &&
+      ((cambios.insumoId !== undefined && cambios.insumoId !== linea.insumoId) ||
+        (cambios.cantidad !== undefined && cambioNumero(linea.cantidad, cambios.cantidad, parseCantidadInput)) ||
+        (cambios.precio !== undefined && cambioNumero(linea.precio, cambios.precio, parseMontoInput)))
+    ) {
+      c.editar();
+    }
     setLineas((prev) => prev.map((l) => (l.key === key ? { ...l, ...cambios } : l)));
   }
 
   function agregarLinea() {
+    c.editar();
     const key = siguienteKey.current;
     siguienteKey.current += 1;
     setLineas((prev) => [...prev, { key, insumoId: "", cantidad: "", precio: "" }]);
@@ -146,29 +177,28 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
 
   function quitarLinea(key: number) {
     setError(null);
+    c.editar();
     setLineas((prev) => (prev.length > 1 ? prev.filter((l) => l.key !== key) : prev));
   }
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-
+  /** Valida el formulario. `false` deja el error. */
+  function validar(): boolean {
     if (!fecha) {
       setError("Ingresá la fecha de la factura.");
-      return;
+      return false;
     }
     if (!medioPago) {
       setError("Elegí un medio de pago.");
-      return;
+      return false;
     }
     if (lineas.some((l) => !l.insumoId)) {
       setError("Elegí el insumo de cada línea.");
-      return;
+      return false;
     }
     const ids = lineas.map((l) => l.insumoId);
     if (new Set(ids).size !== ids.length) {
       setError("Hay un insumo repetido en dos líneas. Juntalas en una sola.");
-      return;
+      return false;
     }
     const indiceConProblema = estadosLineas.findIndex((e) => e.linea === null);
     if (indiceConProblema >= 0) {
@@ -176,51 +206,86 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
       const detalle =
         estado.errorCantidad ?? estado.errorPrecio ?? "completá la cantidad y el precio unitario.";
       setError(`Revisá la línea ${indiceConProblema + 1}: ${detalle}`);
-      return;
+      return false;
     }
     if (!ivaValido) {
       setError("Revisá el porcentaje de IVA.");
-      return;
+      return false;
     }
     if (!envioValido) {
       setError("Revisá el monto del envío.");
+      return false;
+    }
+    return true;
+  }
+
+  /** Valida, sube la foto (una sola vez por archivo) y arma lo que se manda.
+   * `null` deja el error; un corte anterior sigue pendiente. */
+  async function armar() {
+    if (!validar() || !calculo || !medioPago) return null;
+    let imagenPath: string | null = null;
+    if (foto) {
+      try {
+        imagenPath = await subirFoto(foto, subirFotoCompra);
+      } catch {
+        setError(c.cortePendiente ? MENSAJE_SUBIDA_FALLIDA_CON_CORTE : MENSAJE_SUBIDA_FALLIDA);
+        return null;
+      }
+    }
+    return argsCompraFactura({
+      fecha,
+      medioPago,
+      lineas: lineasValidas,
+      preciosSinIva,
+      ivaPct: ivaPctNum ?? 0,
+      envioCentavos: envioCentavos ?? 0,
+      nota: nota.trim() || null,
+      imagenPath,
+      totalEsperadoCentavos: calculo.totalPagadoCentavos,
+    });
+  }
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    recordarFoco();
+    if (!enviando.empezar()) return;
+    setError(null);
+
+    const args = c.envioAReintentar() ?? (await armar());
+    if (!args) {
+      enviando.liberar();
       return;
     }
-    if (!calculo) return;
 
-    setSaving(true);
-    try {
-      let imagenPath: string | null = null;
-      if (foto) {
-        imagenPath = await subirFotoCompra(foto);
-      }
+    const { error: rpcError } = await guardarUnaVez(
+      createClient(),
+      c.clave(),
+      "registrar_compra_insumos_factura",
+      args,
+    );
+    const resultado = c.recibir(rpcError, args, EN_INSUMOS);
 
-      const { error: rpcError } = await registrarCompraFactura(createClient(), {
-        fecha,
-        medioPago,
-        lineas: lineasValidas,
-        preciosSinIva,
-        ivaPct: ivaPctNum ?? 0,
-        envioCentavos: envioCentavos ?? 0,
-        nota: nota.trim() || null,
-        imagenPath,
-        totalEsperadoCentavos: calculo.totalPagadoCentavos,
-      });
-
-      if (rpcError) {
-        setSaving(false);
-        setError(mensajeErrorFactura(rpcError.message));
-        return;
-      }
-
+    if (resultado === "exito") {
+      enviando.completar();
       router.push("/stock/insumos");
       router.refresh();
-    } catch {
-      setSaving(false);
-      setError(
-        "No se pudo conectar. Verificá tu conexión e intentá de nuevo — no perdiste los datos cargados.",
-      );
+      return;
     }
+    if (resultado === "error") setError(mensajeErrorFactura(rpcError!.message));
+    enviando.liberar();
+  }
+
+  /** "Cargar otro": el formulario como recién abierto. */
+  function vaciar() {
+    setFecha(hoyISO());
+    setNota("");
+    setMedioPago(null);
+    setPreciosSinIva(true);
+    setIvaPct("21");
+    setEnvio("");
+    setLineas([{ key: siguienteKey.current++, insumoId: "", cantidad: "", precio: "" }]);
+    setFoto(null);
+    setFotoError(null);
   }
 
   const nombresRevision = lineasValidas.map((l) => insumosPorId[l.insumoId]?.nombre ?? "Insumo");
@@ -228,18 +293,28 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <CamposBloqueables bloqueado={saving}>
       <SeccionForm titulo="La factura">
         <Campo id="factura-fecha" etiqueta="Fecha de la factura">
           <Entrada
             type="date"
             required
             value={fecha}
-            onChange={(event) => setFecha(event.target.value)}
+            onChange={(event) => {
+              setFecha(event.target.value);
+              c.editar();
+            }}
             className="tabular-nums"
           />
         </Campo>
 
-        <MedioPagoChips value={medioPago} onChange={setMedioPago} />
+        <MedioPagoChips
+          value={medioPago}
+          onChange={(medio) => {
+            if (medio !== medioPago) c.editar();
+            setMedioPago(medio);
+          }}
+        />
       </SeccionForm>
 
       <SeccionForm
@@ -280,20 +355,31 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
           <input
             type="checkbox"
             checked={preciosSinIva}
-            onChange={(event) => setPreciosSinIva(event.target.checked)}
+            onChange={(event) => {
+              setPreciosSinIva(event.target.checked);
+              c.editar();
+            }}
             className="h-5 w-5 shrink-0 accent-[var(--color-primary)]"
           />
           Los precios de la factura son sin IVA
         </label>
         {preciosSinIva && (
-          <MontoInput id="factura-iva" tipo="porcentaje" label="IVA %" value={ivaPct} onChange={setIvaPct} />
+          <MontoInput id="factura-iva" tipo="porcentaje" label="IVA %" value={ivaPct}
+            onChange={(valor) => {
+              if (cambioNumero(ivaPct, valor, parsePorcentaje)) c.editar();
+              setIvaPct(valor);
+            }}
+          />
         )}
 
         <MontoInput
           id="factura-envio"
           label="Envío total (opcional, sin IVA)"
           value={envio}
-          onChange={setEnvio}
+          onChange={(valor) => {
+            if (cambioNumero(envio, valor, parseMontoInput)) c.editar();
+            setEnvio(valor);
+          }}
           placeholder="0,00"
           hint="Lo que pagaste por el envío de esta factura."
         />
@@ -304,7 +390,10 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
           <Entrada
             type="text"
             value={nota}
-            onChange={(event) => setNota(event.target.value)}
+            onChange={(event) => {
+              setNota(event.target.value);
+              c.editar();
+            }}
             placeholder="Ej. Imprenta Ejemplo S.A. — factura 0003-00012345"
           />
         </Campo>
@@ -313,11 +402,13 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
           foto={foto}
           error={fotoError}
           onChange={(nuevoFoto, nuevoError) => {
+            c.editar();
             setFoto(nuevoFoto);
             setFotoError(nuevoError);
           }}
         />
       </MasDatos>
+      </CamposBloqueables>
 
       <div aria-live="polite">
         <SeccionForm titulo="Revisá la factura">
@@ -360,14 +451,26 @@ export function CompraFacturaForm({ insumoInicial }: CompraFacturaFormProps) {
         </MensajeError>
       )}
 
-      {error && <MensajeError>{error}</MensajeError>}
+      <ErrorDeGuardado
+        error={error ? { mensaje: error } : null}
+        guardado={c}
+        ocupado={saving}
+        onCargarOtro={() => {
+          c.cargarOtro(vaciar);
+          setError(null);
+        }}
+      />
 
       <AccionesForm
         etiqueta={
-          calculo ? `Confirmar compra · ${formatCentavos(calculo.totalPagadoCentavos)}` : "Confirmar compra"
+          c.reintentar
+            ? "Reintentar"
+            : calculo
+              ? `Confirmar compra · ${formatCentavos(calculo.totalPagadoCentavos)}`
+              : "Confirmar compra"
         }
         cargando={saving}
-        disabled={!calculo}
+        disabled={!c.reintentar && !calculo}
         cancelarHref="/stock/insumos"
         fija
       />

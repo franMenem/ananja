@@ -10,6 +10,7 @@ import {
 import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { EntregaItemFifo } from "@/lib/dominio/revendedor-stock";
 import { obtenerVendedorPorUserId } from "@/lib/rol-vendedor";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database, Enums, Tables } from "@/lib/types";
 import { normalizarTipoEntrega, type TipoEntrega } from "@/lib/dominio/tipo-entrega";
 
@@ -114,7 +115,7 @@ export type InformarPagoArgs = {
 };
 
 /** Alta de un pago informado — RPC `informar_pago_revendedor`. Devuelve el
- * `{data, error}` crudo, mismo criterio que `registrarVentaRevendedor`. */
+ * `{data, error}` crudo. */
 export async function informarPagoRevendedor(
   supabase: SupabaseClient<Database>,
   args: InformarPagoArgs,
@@ -326,22 +327,20 @@ export type RegistrarVentaRevendedorArgs = {
   nota: string | null;
 };
 
-/** Alta de una venta — RPC `registrar_venta_revendedor` (el propio
- * revendedor, sin `p_vendedor_id`: se resuelve por `auth.uid()`). Devuelve
- * el `{data, error}` crudo de supabase-js, igual que `crearVersionPrecio`
- * de `lib/precios.ts`, para que el caller traduzca el error. */
-export async function registrarVentaRevendedor(
-  supabase: SupabaseClient<Database>,
+/** Argumentos de una venta propia (`registrar_venta_revendedor`, sin
+ * `p_vendedor_id`: se resuelve por `auth.uid()`). Se manda con
+ * `guardarUnaVez`. */
+export function argsVentaRevendedor(
   args: RegistrarVentaRevendedorArgs,
-) {
-  return supabase.rpc("registrar_venta_revendedor", {
+): ArgsUnaVez<"registrar_venta_revendedor"> {
+  return {
     p_producto_id: args.productoId,
     p_cantidad: args.cantidad,
     p_precio_venta_centavos: args.precioVentaCentavos,
     p_medio_pago: args.medioPago,
     p_fecha: args.fecha,
     p_nota: args.nota ?? undefined,
-  });
+  };
 }
 
 export type RegistrarVentaAdminArgs = {
@@ -360,7 +359,7 @@ export type RegistrarVentaAdminArgs = {
 
 /** Venta cargada por un admin en nombre de una revendedora — RPC
  * `registrar_venta_revendedor_admin` (0040). Mismo reparto FIFO que
- * `registrarVentaRevendedor`. */
+ * la venta propia. */
 export async function registrarVentaRevendedorAdmin(
   supabase: SupabaseClient<Database>,
   args: RegistrarVentaAdminArgs,

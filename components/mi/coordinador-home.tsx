@@ -15,6 +15,12 @@ import { CantidadStepper } from "@/components/cantidad-stepper";
 import { TablaRevendedoras } from "@/components/coordinador/tabla-revendedoras";
 import { VentaCoordinador } from "@/components/coordinador/venta-coordinador";
 import { InformarDepositoCoordinador } from "@/components/mi/informar-deposito-coordinador";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado, type ClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import {
   armarItemsEntregaCoordinador,
@@ -23,13 +29,20 @@ import {
   totalDisponible,
   type RevendedoraCoordinador,
 } from "@/lib/dominio/coordinador";
-import { entregarComoCoordinador, listarLotesDisponiblesCoordinador } from "@/lib/coordinador";
+import { argsEntregaCoordinador, listarLotesDisponiblesCoordinador } from "@/lib/coordinador";
 import { hoyISO } from "@/lib/fechas";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { formatCentavos } from "@/lib/money";
 import { NEGOCIO, envase } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
 
 type Producto = { id: string; nombre: string; presentacionMl: number | null };
+
+/** Lo que hay que recuperar si la hoja se cierra con un corte sin resolver. */
+type CamposEntrega = { cantidades: Record<string, number>; fecha: string; nota: string };
+type ClaveEntrega = ClaveGuardado<ArgsUnaVez<"registrar_entrega_revendedor">, CamposEntrega>;
+
+const ERROR_STOCK = "No pudimos consultar el stock disponible. Probá de nuevo.";
 
 type CoordinadorHomeProps = {
   /** Id del coordinador logueado: la carpeta de Storage de sus comprobantes. */
@@ -145,6 +158,12 @@ function BotonEntregar({
   errorProductos: string | null;
 }) {
   const [abierto, setAbierto] = useState(false);
+  // La hoja se desmonta al cerrar: la clave y el corte sin resolver viven acá.
+  const clave = useClaveGuardado<ArgsUnaVez<"registrar_entrega_revendedor">, CamposEntrega>();
+  function cerrar() {
+    clave.cerrar();
+    setAbierto(false);
+  }
   return (
     <>
       <button
@@ -160,7 +179,8 @@ function BotonEntregar({
           revendedora={revendedora}
           productos={productos}
           errorProductos={errorProductos}
-          onClose={() => setAbierto(false)}
+          clave={clave}
+          onClose={cerrar}
         />
       )}
     </>
@@ -171,21 +191,33 @@ function EntregarSheet({
   revendedora,
   productos,
   errorProductos,
+  clave,
   onClose,
 }: {
   revendedora: RevendedoraCoordinador;
   productos: Producto[];
   errorProductos: string | null;
+  clave: ClaveEntrega;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const [cantidades, setCantidades] = useState<Record<string, number>>(() =>
-    Object.fromEntries(productos.map((p) => [p.id, 0])),
-  );
-  const [fecha, setFecha] = useState(hoyISO());
-  const [nota, setNota] = useState("");
-  const [saving, setSaving] = useState(false);
+  function inicial(): CamposEntrega {
+    return { cantidades: Object.fromEntries(productos.map((p) => [p.id, 0])), fecha: hoyISO(), nota: "" };
+  }
+  const [campos, setCampos] = useState<CamposEntrega>(() => clave.borrador ?? inicial());
+  const { cantidades, fecha, nota } = campos;
+  const envio = useEnvio();
+  const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
+  const recordarFoco = useDevolverFoco(saving);
+
+  /** Un cambio de la persona: queda guardado para reabrir y vuelve a "Confirmar". */
+  function cambiar(cambios: Partial<CamposEntrega>) {
+    const nuevos = { ...campos, ...cambios };
+    setCampos(nuevos);
+    clave.guardarBorrador(nuevos);
+    clave.editar();
+  }
 
   // Disponible por producto (0057, pedido del dueño: "sabiendo cuántas hay"
   // antes de entregar) — se pide una sola vez al abrir la hoja, para TODOS
@@ -200,10 +232,16 @@ function EntregarSheet({
     let cancelado = false;
     async function cargarDisponible() {
       const supabase = createClient();
-      const entradas = await Promise.all(
-        productos.map(async (p) => [p.id, await listarLotesDisponiblesCoordinador(supabase, p.id)] as const),
+      const entradas = await conLimite(
+        Promise.all(
+          productos.map(async (p) => [p.id, await listarLotesDisponiblesCoordinador(supabase, p.id)] as const),
+        ),
       );
       if (cancelado) return;
+      if (esRespuestaCorte(entradas)) {
+        setStockError(ERROR_STOCK);
+        return;
+      }
       const falla = entradas.find(([, r]) => r.error !== null);
       if (falla) {
         setStockError(falla[1].error);
@@ -229,11 +267,8 @@ function EntregarSheet({
       })),
     );
 
-  async function handleGuardar() {
-    setError(null);
-    setSaving(true);
-    const supabase = createClient();
-
+  /** Valida y reparte entre lotes. `null` si no se puede (deja el error). */
+  async function armar(supabase: ReturnType<typeof createClient>) {
     // Reparto por lote (0055, decisión del dueño: si un pedido no entra en
     // un solo lote, se divide entre varios — reusa `repartirCantidadEntreLotes`,
     // `lib/lotes-split.ts`, la misma función que ya usa un admin). Solo se
@@ -241,11 +276,17 @@ function EntregarSheet({
     // lee ni se muestra un costo acá, `lotes_disponibles_coordinador` no
     // los expone.
     const productosConCantidad = productos.filter((p) => (cantidades[p.id] ?? 0) > 0);
-    const lotesPorProductoEntries = await Promise.all(
-      productosConCantidad.map(
-        async (p) => [p.id, await listarLotesDisponiblesCoordinador(supabase, p.id)] as const,
+    const lotesPorProductoEntries = await conLimite(
+      Promise.all(
+        productosConCantidad.map(
+          async (p) => [p.id, await listarLotesDisponiblesCoordinador(supabase, p.id)] as const,
+        ),
       ),
     );
+    if (esRespuestaCorte(lotesPorProductoEntries)) {
+      setError(ERROR_STOCK);
+      return null;
+    }
 
     // Si no se pudo CONSULTAR el stock de algún producto, no hay que decir
     // "no hay stock" (mentira, ni siquiera se pudo preguntar) — mensaje
@@ -253,8 +294,7 @@ function EntregarSheet({
     const fallaConsulta = lotesPorProductoEntries.find(([, r]) => r.error !== null);
     if (fallaConsulta) {
       setError(fallaConsulta[1].error);
-      setSaving(false);
-      return;
+      return null;
     }
 
     const lotesPorProducto = Object.fromEntries(lotesPorProductoEntries.map(([id, r]) => [id, r.data]));
@@ -262,26 +302,54 @@ function EntregarSheet({
     const resultado = armarItemsEntregaCoordinador(cantidades, lotesPorProducto, nombrePorProducto);
     if (resultado.items === null) {
       setError(resultado.error);
-      setSaving(false);
-      return;
+      return null;
     }
 
-    const { error: rpcError } = await entregarComoCoordinador(supabase, {
+    return argsEntregaCoordinador({
       vendedorId: revendedora.id,
       fecha,
       nota: nota.trim() || null,
       items: resultado.items,
     });
+  }
 
-    if (rpcError) {
-      setError(traducirErrorRpc(rpcError.message, ERRORES_ENTREGA_COORDINADOR, "No se pudo guardar. Probá de nuevo."));
-      setSaving(false);
+  async function handleGuardar() {
+    recordarFoco();
+    if (!envio.empezar()) return;
+    setError(null);
+    const supabase = createClient();
+
+    let args = clave.envioAReintentar();
+    if (!args) {
+      clave.guardarBorrador(campos);
+      args = await armar(supabase);
+    }
+    if (!args) {
+      envio.liberar();
       return;
     }
 
-    setSaving(false);
+    const { error: rpcError } = await guardarUnaVez(supabase, clave.clave(), "registrar_entrega_revendedor", args);
+    const resultado = clave.recibir(rpcError, args);
+
+    if (resultado !== "exito") {
+      if (resultado === "error") {
+        setError(
+          traducirErrorRpc(rpcError!.message, ERRORES_ENTREGA_COORDINADOR, "No se pudo guardar. Probá de nuevo."),
+        );
+      }
+      envio.liberar();
+      return;
+    }
+
+    envio.completar();
     onClose();
     router.refresh();
+  }
+
+  function cargarOtro() {
+    clave.cargarOtro(() => setCampos(inicial()));
+    setError(null);
   }
 
   return (
@@ -308,6 +376,7 @@ function EntregarSheet({
         </p>
       )}
 
+      <CamposBloqueables bloqueado={saving}>
       <div className="mt-2 flex flex-col gap-1">
         {productos.map((producto) => {
           const disponible = disponiblePorProducto?.[producto.id] ?? 0;
@@ -316,7 +385,7 @@ function EntregarSheet({
               <span className="text-[16px] text-text">{producto.nombre}</span>
               <CantidadStepper
                 value={cantidades[producto.id] ?? 0}
-                onChange={(value) => setCantidades((prev) => ({ ...prev, [producto.id]: value }))}
+                onChange={(value) => cambiar({ cantidades: { ...cantidades, [producto.id]: value } })}
                 max={disponible}
                 ariaLabelSufijo={` de ${producto.nombre}`}
                 disableAtMin={false}
@@ -336,7 +405,7 @@ function EntregarSheet({
           type="date"
           required
           value={fecha}
-          onChange={(event) => setFecha(event.target.value)}
+          onChange={(event) => cambiar({ fecha: event.target.value })}
           className="mt-1.5 min-h-12 w-full border border-[#d0cec8] bg-surface px-3 text-[16px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded-xl"
         />
       </div>
@@ -348,27 +417,32 @@ function EntregarSheet({
         <textarea
           id="nota-entrega"
           value={nota}
-          onChange={(event) => setNota(event.target.value)}
+          onChange={(event) => cambiar({ nota: event.target.value })}
           rows={2}
           className="mt-1.5 min-h-24 w-full border border-[#d0cec8] bg-surface px-3 py-3 text-[16px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded-xl"
         />
       </div>
 
-      {error && (
-        <p role="alert" className="mt-3 text-[16px] text-accent">
-          {error}
-        </p>
-      )}
+      </CamposBloqueables>
+
+      <div className="mt-3">
+        <ErrorDeGuardado
+          error={error ? { mensaje: error } : null}
+          guardado={clave}
+          ocupado={saving}
+          onCargarOtro={cargarOtro}
+        />
+      </div>
 
       <div className="mt-5 flex gap-2">
         <BotonAccion
           cargando={saving}
           textoCargando="Guardando…"
-          disabled={totalUnidades === 0}
+          disabled={!clave.reintentar && totalUnidades === 0}
           onClick={() => void handleGuardar()}
           className={`${BOTON_PRIMARIO} flex-[1.6] px-4`}
         >
-          Confirmar entrega
+          {clave.reintentar ? "Reintentar" : "Confirmar entrega"}
         </BotonAccion>
         <button
           type="button"

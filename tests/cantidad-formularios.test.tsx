@@ -66,7 +66,11 @@ async function borrarYEscribir12() {
   expect(campo.value).toBe("12");
 }
 
-const mandado = () => rpc.mock.calls[0][1] as Record<string, unknown>;
+/** Los argumentos de la operación, vayan directo o por `guardar_una_vez`. */
+const mandado = () => {
+  const args = rpc.mock.calls[0][1] as Record<string, unknown>;
+  return (args.p_args ?? args) as Record<string, unknown>;
+};
 
 describe("borrar y escribir 12 manda 12", () => {
   it("venta de /mi", async () => {

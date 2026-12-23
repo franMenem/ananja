@@ -26,7 +26,7 @@ vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc: llamar }) 
 vi.mock("@/lib/material", () => ({ actualizarMaterial: () => llamar(), crearMaterial: () => llamar() }));
 vi.mock("@/lib/revendedores", () => ({
   informarPagoRevendedor: () => llamar(),
-  registrarVentaRevendedor: () => llamar(),
+  argsVentaRevendedor: () => ({}),
 }));
 vi.mock("@/lib/storage", () => ({ ArchivoInvalidoError: class extends Error {}, subirComprobantePagoRevendedor: vi.fn() }));
 vi.mock("@/lib/ferias", () => ({ feriaCerrarParticipacion: () => llamar(), feriaCrear: () => llamar() }));

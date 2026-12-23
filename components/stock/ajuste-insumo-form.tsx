@@ -6,10 +6,16 @@ import { useRouter } from "next/navigation";
 import { envasesConMovimientos, listarInsumosActivos, listarStockInsumos } from "@/lib/data/insumos";
 import { esInsumoVisible, UNIDAD_INSUMO_LABELS, type Insumo } from "@/lib/dominio/insumos";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
-import { ajustarInsumo } from "@/lib/insumos";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { argsAjusteInsumo } from "@/lib/insumos";
 import { MontoInput } from "@/components/monto-input";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { AreaTexto, Campo, MensajeError, Selector } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import { Segmentos } from "@/components/ui/segmentos";
 import { useProveedor } from "@/components/stock/proveedor-context";
@@ -18,6 +24,9 @@ import { createClient } from "@/lib/supabase/client";
 import { useVendedorActual } from "@/lib/vendedor-actual";
 
 type Signo = "suma" | "resta";
+
+/** Adónde mirar si no se sabe si el ajuste quedó guardado. */
+const EN_INSUMOS = { nombre: "Insumos", href: "/stock/insumos" };
 
 const ERRORES: Record<string, string> = {
   VENDEDOR_NO_REGISTRADO: "Tu usuario no está vinculado a un vendedor. Pedile al dueño que te dé de alta.",
@@ -48,8 +57,11 @@ export function AjusteInsumoForm() {
   const [signo, setSigno] = useState<Signo>("suma");
   const [cantidad, setCantidad] = useState("");
   const [nota, setNota] = useState("");
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
+  const c = useClaveGuardado<ArgsUnaVez<"ajustar_insumo">>();
   const [error, setError] = useState<string | null>(null);
+  const recordarFoco = useDevolverFoco(saving);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,60 +94,72 @@ export function AjusteInsumoForm() {
 
   const insumoSeleccionado = insumos.find((i) => i.id === insumoId) ?? null;
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-
+  /** Valida el formulario y arma lo que se manda. `null` deja el error. */
+  function armar() {
     if (!insumoId) {
       setError("Elegí un insumo.");
-      return;
+      return null;
     }
     const cantidadAbs = parseCantidadInput(cantidad);
     if (cantidadAbs === null || cantidadAbs <= 0) {
       setError("Revisá la cantidad.");
-      return;
+      return null;
     }
     if (!nota.trim()) {
       setError("Explicá el ajuste en la nota.");
-      return;
+      return null;
     }
 
     const cantidadConSigno = signo === "resta" ? -cantidadAbs : cantidadAbs;
+    return argsAjusteInsumo({ insumoId, cantidad: cantidadConSigno, nota: nota.trim() });
+  }
 
-    setSaving(true);
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await ajustarInsumo(supabase, {
-        insumoId,
-        cantidad: cantidadConSigno,
-        nota: nota.trim(),
-      });
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    recordarFoco();
+    if (!envio.empezar()) return;
+    setError(null);
 
-      if (rpcError) {
-        setSaving(false);
-        setError(mensajeErrorAjuste(rpcError.message));
-        return;
-      }
+    const args = c.envioAReintentar() ?? armar();
+    if (!args) {
+      envio.liberar();
+      return;
+    }
 
+    const { error: rpcError } = await guardarUnaVez(createClient(), c.clave(), "ajustar_insumo", args);
+    const resultado = c.recibir(rpcError, args, EN_INSUMOS);
+
+    if (resultado === "exito") {
+      envio.completar();
       router.push("/stock/insumos");
       router.refresh();
-    } catch {
-      setSaving(false);
-      setError(
-        "No se pudo conectar. Verificá tu conexión e intentá de nuevo — no perdiste los datos cargados.",
-      );
+      return;
     }
+    if (resultado === "error") setError(mensajeErrorAjuste(rpcError!.message));
+    envio.liberar();
+  }
+
+  /** "Cargar otro": el formulario como recién abierto. */
+  function vaciar() {
+    setInsumoId("");
+    setSigno("suma");
+    setCantidad("");
+    setNota("");
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <CamposBloqueables bloqueado={saving}>
       <SeccionForm titulo="¿Qué insumo y cuánto cambia?">
         <Campo id="insumo" etiqueta="Insumo">
           <Selector
             required
             disabled={insumosLoading}
             value={insumoId}
-            onChange={(event) => setInsumoId(event.target.value)}
+            onChange={(event) => {
+              setInsumoId(event.target.value);
+              c.editar();
+            }}
             className="disabled:opacity-60"
           >
             <option value="" disabled>
@@ -156,7 +180,10 @@ export function AjusteInsumoForm() {
             { value: "resta", label: "Restar" },
           ]}
           valor={signo}
-          onChange={setSigno}
+          onChange={(valor) => {
+            if (valor !== signo) c.editar();
+            setSigno(valor);
+          }}
         />
 
         <MontoInput
@@ -171,7 +198,12 @@ export function AjusteInsumoForm() {
             </>
           }
           value={cantidad}
-          onChange={setCantidad}
+          onChange={(valor) => {
+            // Al salir del campo solo se da formato: eso no es editar.
+            const antes = parseCantidadInput(cantidad);
+            if (antes === null || parseCantidadInput(valor) !== antes) c.editar();
+            setCantidad(valor);
+          }}
           required
           placeholder="0"
         />
@@ -182,7 +214,10 @@ export function AjusteInsumoForm() {
           <AreaTexto
             required
             value={nota}
-            onChange={(event) => setNota(event.target.value)}
+            onChange={(event) => {
+              setNota(event.target.value);
+              c.editar();
+            }}
             rows={2}
             placeholder={`Ej. conteo ${proveedor.loDe}, 3 etiquetas falladas`}
           />
@@ -201,9 +236,23 @@ export function AjusteInsumoForm() {
         </MensajeError>
       )}
 
-      {error && <MensajeError>{error}</MensajeError>}
+      </CamposBloqueables>
 
-      <AccionesForm etiqueta="Guardar ajuste" cargando={saving} cancelarHref="/stock/insumos" />
+      <ErrorDeGuardado
+        error={error ? { mensaje: error } : null}
+        guardado={c}
+        ocupado={saving}
+        onCargarOtro={() => {
+          c.cargarOtro(vaciar);
+          setError(null);
+        }}
+      />
+
+      <AccionesForm
+        etiqueta={c.reintentar ? "Reintentar" : "Guardar ajuste"}
+        cargando={saving}
+        cancelarHref="/stock/insumos"
+      />
     </form>
   );
 }

@@ -9,7 +9,6 @@ import {
   CLASE_INPUT_MONTO_GRANDE,
   Campo,
   Entrada,
-  MensajeError,
 } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
 import { useState } from "react";
@@ -20,6 +19,10 @@ import { CantidadStepper } from "@/components/cantidad-stepper";
 import { MedioPagoChips } from "@/components/medio-pago-chips";
 import { MontoInput } from "@/components/monto-input";
 import { SetFormHeader } from "@/components/page-header-context";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { formatFecha, hoyISO } from "@/lib/fechas";
 import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
 import { NEGOCIO, concordar, envase } from "@/lib/negocio";
@@ -31,12 +34,16 @@ import {
   resumirVentaPropia,
   topeCantidadVenta,
 } from "@/lib/dominio/venta-directa";
-import { registrarVentaRevendedor } from "@/lib/revendedores";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { argsVentaRevendedor } from "@/lib/revendedores";
 import { createClient } from "@/lib/supabase/client";
 import type { Enums, Tables } from "@/lib/types";
 import { useEnvio } from "@/components/ui/use-envio";
 
 type MedioPago = Enums<"medio_pago">;
+
+/** Adónde mirar si no se sabe si la venta quedó guardada. */
+const EN_MIS_VENTAS = { nombre: "tus ventas", href: "/mi/ventas" };
 
 // `v_productos_publicos` reporta `id` como nullable en los tipos generados
 // (toda vista lo hace), pero es la PK de `productos` — nunca es null en la
@@ -99,13 +106,17 @@ export function VentaForm({
   tomaDirecto?: boolean;
 }) {
   const router = useRouter();
-  const disponibles = tomaDirecto ? productos : productos.filter((p) => p.enPoder > 0);
+  const c = useClaveGuardado<ArgsUnaVez<"registrar_venta_revendedor">>();
+  const primero = productos.find((p) => tomaDirecto || p.enPoder > 0);
 
-  const [productoId, setProductoId] = useState<string | null>(
-    disponibles[0]?.producto.id ?? null,
-  );
+  const [productoId, setProductoId] = useState<string | null>(primero?.producto.id ?? null);
+  // Con un corte sin resolver, el producto que se mandó sigue a la vista aunque
+  // ya no le queden.
+  const disponibles = tomaDirecto
+    ? productos
+    : productos.filter((p) => p.enPoder > 0 || (c.cortePendiente && p.producto.id === productoId));
   const [cantidad, setCantidad] = useState(1);
-  const [precioVenta, setPrecioVenta] = useState(precioInputInicial(sugeridoDe(disponibles[0])));
+  const [precioVenta, setPrecioVenta] = useState(precioInputInicial(sugeridoDe(primero)));
   const [medioPago, setMedioPago] = useState<MedioPago | null>(null);
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
@@ -113,10 +124,12 @@ export function VentaForm({
   const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
   const [alerta, setAlerta] = useState<StockAlert | null>(null);
+  const recordarFoco = useDevolverFoco(saving);
 
   const seleccionado = disponibles.find((p) => p.producto.id === productoId) ?? null;
 
   function handleElegirProducto(id: string) {
+    if (id !== productoId) c.editar();
     setProductoId(id);
     setCantidad(1);
     setPrecioVenta(precioInputInicial(sugeridoDe(disponibles.find((d) => d.producto.id === id))));
@@ -136,72 +149,87 @@ export function VentaForm({
     : null;
   const resumen = atribucion ? resumirVentaPropia(atribucion, precioVentaCentavos, tomaDirecto) : null;
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-
+  /** Valida el formulario y arma lo que se manda. `null` deja el error. */
+  function armar() {
     if (!seleccionado) {
       setError("Elegí un producto.");
-      return;
+      return null;
     }
     if (!cantidadDeVentaValida(cantidad, seleccionado.enPoder, tomaDirecto)) {
       setError("Revisá la cantidad.");
-      return;
+      return null;
     }
     if (precioVentaCentavos === null || precioVentaCentavos <= 0) {
       setError("Ingresá a cuánto la vendiste.");
-      return;
+      return null;
     }
     if (!medioPago) {
       setError("Elegí un medio de pago.");
-      return;
+      return null;
     }
     if (atribucion?.entregaPosterior) {
       setError(
         `La venta es del ${formatFecha(fecha)} pero esas ${envase(2)} te las entregaron el ${formatFecha(atribucion.entregaPosterior)}. Revisá la fecha.`,
       );
+      return null;
+    }
+    return argsVentaRevendedor({
+      productoId: seleccionado.producto.id,
+      cantidad,
+      precioVentaCentavos,
+      medioPago,
+      fecha,
+      nota: nota.trim() || null,
+    });
+  }
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    recordarFoco();
+    if (!envio.empezar()) return;
+    setError(null);
+
+    const args = c.envioAReintentar() ?? armar();
+    if (!args) {
+      envio.liberar();
       return;
     }
 
-    if (!envio.empezar()) return;
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await registrarVentaRevendedor(supabase, {
-        productoId: seleccionado.producto.id,
-        cantidad,
-        precioVentaCentavos,
-        medioPago,
-        fecha,
-        nota: nota.trim() || null,
-      });
+    const { error: rpcError } = await guardarUnaVez(createClient(), c.clave(), "registrar_venta_revendedor", args);
+    const resultado = c.recibir(rpcError, args, EN_MIS_VENTAS);
 
-      if (rpcError) {
-        const detalleCrudo = (rpcError as { details?: string }).details;
-        if (rpcError.message === "STOCK_REVENDEDOR_INSUFICIENTE") {
-          // sin detalle parseable, se muestra el mensaje genérico igual
-          const detalle = leerDetalleError(detalleCrudo);
-          setAlerta({
-            producto: typeof detalle.producto === "string" ? detalle.producto : "un producto",
-            disponible: typeof detalle.disponible === "number" ? Math.max(detalle.disponible, 0) : null,
-          });
-          envio.liberar();
-          return;
-        }
-        setError(mensajeErrorVentaPropia(rpcError.message, detalleCrudo));
-        envio.liberar();
-        return;
-      }
-
+    if (resultado === "exito") {
       envio.completar();
       router.push("/mi/ventas");
       router.refresh();
-    } catch {
-      setError(mensajeErrorVentaPropia(undefined, undefined));
-      envio.liberar();
+      return;
     }
+    envio.liberar();
+    if (resultado !== "error") return;
+
+    if (rpcError!.message === "STOCK_REVENDEDOR_INSUFICIENTE") {
+      // sin detalle parseable, se muestra el mensaje genérico igual
+      const detalle = leerDetalleError(rpcError!.details);
+      setAlerta({
+        producto: typeof detalle.producto === "string" ? detalle.producto : "un producto",
+        disponible: typeof detalle.disponible === "number" ? Math.max(detalle.disponible, 0) : null,
+      });
+      return;
+    }
+    setError(mensajeErrorVentaPropia(rpcError!.message, rpcError!.details));
   }
 
-  if (disponibles.length === 0) {
+  /** "Cargar otro": el formulario como recién abierto. */
+  function vaciar() {
+    setProductoId(primero?.producto.id ?? null);
+    setCantidad(1);
+    setPrecioVenta(precioInputInicial(sugeridoDe(primero)));
+    setMedioPago(null);
+    setFecha(hoyISO());
+    setNota("");
+  }
+
+  if (disponibles.length === 0 && !c.ofrecerCargarOtro) {
     return (
       <>
         <SetFormHeader title="Registrar una venta" backHref="/mi/ventas" backLabel="Volver a ventas" />
@@ -217,6 +245,7 @@ export function VentaForm({
       <SetFormHeader title="Registrar una venta" backHref="/mi/ventas" backLabel="Volver a ventas" />
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <CamposBloqueables bloqueado={saving}>
         <SeccionForm titulo="¿Qué vendiste?">
         <div>
           <span className={CLASE_ETIQUETA}>Producto</span>
@@ -248,7 +277,10 @@ export function VentaForm({
               <div className="mt-1.5">
                 <CantidadStepper
                   value={cantidad}
-                  onChange={setCantidad}
+                  onChange={(valor) => {
+                    setCantidad(valor);
+                    c.editar();
+                  }}
                   min={1}
                   max={topeCantidadVenta(seleccionado.enPoder, tomaDirecto)}
                 />
@@ -265,7 +297,11 @@ export function VentaForm({
                 id="precio-venta"
                 label={`¿A cuánto la vendiste? (por ${envase(1)})`}
                 value={precioVenta}
-                onChange={setPrecioVenta}
+                onChange={(valor) => {
+                  // Al salir del campo solo se da formato: eso no es editar.
+                  if (parseMontoInput(valor) !== precioVentaCentavos || precioVentaCentavos === null) c.editar();
+                  setPrecioVenta(valor);
+                }}
                 required
                 placeholder="$ 0,00"
                 simbolo={null}
@@ -359,7 +395,14 @@ export function VentaForm({
         </SeccionForm>
 
         <SeccionForm titulo="¿Cómo te pagaron?">
-          <MedioPagoChips value={medioPago} onChange={setMedioPago} ocultarRotulo />
+          <MedioPagoChips
+            value={medioPago}
+            onChange={(medio) => {
+              if (medio !== medioPago) c.editar();
+              setMedioPago(medio);
+            }}
+            ocultarRotulo
+          />
         </SeccionForm>
 
         <MasDatos abierto={nota.trim() !== "" || (fecha !== "" && fecha !== hoyISO())}>
@@ -369,18 +412,42 @@ export function VentaForm({
               required
               max={hoyISO()}
               value={fecha}
-              onChange={(event) => setFecha(event.target.value)}
+              onChange={(event) => {
+                setFecha(event.target.value);
+                c.editar();
+              }}
               className="tabular-nums"
             />
           </Campo>
           <Campo id="nota" etiqueta="Nota" opcional>
-            <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={2} />
+            <AreaTexto
+              value={nota}
+              onChange={(event) => {
+                setNota(event.target.value);
+                c.editar();
+              }}
+              rows={2}
+            />
           </Campo>
         </MasDatos>
+        </CamposBloqueables>
 
-        {error && <MensajeError>{error}</MensajeError>}
+        <ErrorDeGuardado
+          error={error ? { mensaje: error } : null}
+          guardado={c}
+          ocupado={saving}
+          onCargarOtro={() => {
+            c.cargarOtro(vaciar);
+            setError(null);
+          }}
+        />
 
-        <AccionesForm etiqueta="Guardar venta" cargando={saving} cancelarHref="/mi/ventas" fija />
+        <AccionesForm
+          etiqueta={c.reintentar ? "Reintentar" : "Guardar venta"}
+          cargando={saving}
+          cancelarHref="/mi/ventas"
+          fija
+        />
       </form>
 
       <BottomSheet
