@@ -2,12 +2,19 @@
 
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { CantidadStepper } from "@/components/cantidad-stepper";
-import { listarLotesDisponiblesCoordinador, registrarVentaCoordinador } from "@/lib/coordinador";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado, type ClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
+import { argsVentaCoordinador, listarLotesDisponiblesCoordinador } from "@/lib/coordinador";
+import { enLaFicha } from "@/lib/dominio/corte";
 import {
   avisoVentaCoordinadorAdmin,
   avisoVentaCoordinadoraPropia,
@@ -21,6 +28,7 @@ import {
   type LoteVentaCoordinador,
 } from "@/lib/dominio/venta-coordinador";
 import { hoyISO } from "@/lib/fechas";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { NEGOCIO } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
 
@@ -34,6 +42,19 @@ export type LoteDepositoAdmin = {
   quedan: number;
   costoAnanjaCentavos: number | null;
 };
+
+/** Lo que hay que recuperar si la hoja se cierra con un corte sin resolver. */
+type Campos = {
+  productoId: string;
+  loteElegido: string | null;
+  cantidad: number;
+  fecha: string;
+  nota: string;
+  /** El lote que se mandó: se sigue mostrando aunque ya no tenga botellas. */
+  loteEnviado: LoteVentaCoordinador | null;
+};
+
+type Clave = ClaveGuardado<ArgsUnaVez<"registrar_venta_coordinador">, Campos>;
 
 type VentaCoordinadorProps = {
   /** La coordinadora que vendió (en `/mi`, la propia persona logueada). */
@@ -68,9 +89,10 @@ const ROTULO = "text-[13px] text-text-muted";
  * los lotes salen de `lotes_disponibles_coordinador`; el monto se le muestra
  * DESPUÉS de guardar, con lo que responde el servidor).
  *
- * El RPC no es idempotente: el envío se protege con `BotonAccion` (deshabilita
- * mientras guarda) y con una traba síncrona (`enviando`) por si dos toques
- * llegan antes de que React pinte el estado.
+ * La hoja se desmonta al cerrar, así que la clave contra duplicados (que es
+ * también el `p_grupo_id` de la venta) y el corte sin resolver viven acá: al
+ * reabrir siguen los datos, el mensaje, "Reintentar" y "Cargar otro", y
+ * reintentar manda exactamente lo mismo aunque el stock haya cambiado.
  */
 export function VentaCoordinador({
   coordinadorId,
@@ -83,6 +105,11 @@ export function VentaCoordinador({
   className,
 }: VentaCoordinadorProps) {
   const [abierto, setAbierto] = useState(false);
+  const clave = useClaveGuardado<ArgsUnaVez<"registrar_venta_coordinador">, Campos>();
+  function cerrar() {
+    clave.cerrar();
+    setAbierto(false);
+  }
   return (
     <>
       <button
@@ -103,7 +130,8 @@ export function VentaCoordinador({
           modo={modo}
           lotesAdmin={lotesAdmin}
           errorCarga={errorCarga}
-          onClose={() => setAbierto(false)}
+          clave={clave}
+          onClose={cerrar}
         />
       )}
     </>
@@ -117,8 +145,13 @@ function VentaCoordinadorSheet({
   modo,
   lotesAdmin,
   errorCarga,
+  clave,
   onClose,
-}: Omit<VentaCoordinadorProps, "etiqueta" | "className"> & { lotesAdmin: LoteDepositoAdmin[]; onClose: () => void }) {
+}: Omit<VentaCoordinadorProps, "etiqueta" | "className"> & {
+  lotesAdmin: LoteDepositoAdmin[];
+  clave: Clave;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const esAdmin = modo === "admin";
 
@@ -127,21 +160,46 @@ function VentaCoordinadorSheet({
   const [lotesPropia, setLotesPropia] = useState<Record<string, LoteVentaCoordinador[]> | null>(null);
   const [errorLotes, setErrorLotes] = useState<string | null>(null);
 
-  // Admin: los lotes ya están al montar, así que arranca en el primer producto
-  // con stock. Propia: arranca en el primero y se corrige al llegar los lotes.
-  const [productoId, setProductoId] = useState<string>(
-    () => (esAdmin ? productos.find((p) => lotesDe(p.id).length > 0)?.id : undefined) ?? productos[0]?.id ?? "",
-  );
+  function inicial(): Campos {
+    // Admin: los lotes ya están al montar, así que arranca en el primer producto
+    // con stock. Propia: arranca en el primero y se corrige al llegar los lotes.
+    const conStock = productos.find((p) => lotesDe(p.id).length > 0)?.id;
+    return {
+      productoId: conStock ?? productos[0]?.id ?? "",
+      loteElegido: null,
+      cantidad: 1,
+      fecha: hoyISO(),
+      nota: "",
+      loteEnviado: null,
+    };
+  }
+  const [campos, setCampos] = useState<Campos>(() => clave.borrador ?? inicial());
+  const { productoId, loteElegido, cantidad, fecha, nota } = campos;
+
+  /** Un cambio de la persona: queda guardado para reabrir y vuelve a "Confirmar". */
+  function cambiar(cambios: Partial<Campos>) {
+    const nuevos = { ...campos, ...cambios };
+    setCampos(nuevos);
+    clave.guardarBorrador(nuevos);
+    clave.editar();
+    setError(null);
+  }
 
   useEffect(() => {
     if (esAdmin) return;
     let cancelado = false;
     async function cargar() {
       const supabase = createClient();
-      const entradas = await Promise.all(
-        productos.map(async (p) => [p.id, await listarLotesDisponiblesCoordinador(supabase, p.id)] as const),
+      const entradas = await conLimite(
+        Promise.all(
+          productos.map(async (p) => [p.id, await listarLotesDisponiblesCoordinador(supabase, p.id)] as const),
+        ),
       );
       if (cancelado) return;
+      if (esRespuestaCorte(entradas)) {
+        setErrorLotes("No pudimos consultar el stock disponible. Probá de nuevo.");
+        return;
+      }
       const falla = entradas.find(([, r]) => r.error !== null);
       if (falla) {
         setErrorLotes(falla[1].error);
@@ -158,10 +216,16 @@ function VentaCoordinadorSheet({
       );
       setLotesPropia(porProducto);
       // Si el producto con el que arrancó no tiene stock, pasa al primero que sí.
-      setProductoId((actual) =>
-        (porProducto[actual]?.length ?? 0) > 0
+      // No si se está recuperando lo que ya se cargó.
+      if (clave.borrador) return;
+      setCampos((actual) =>
+        (porProducto[actual.productoId]?.length ?? 0) > 0
           ? actual
-          : (productos.find((p) => (porProducto[p.id]?.length ?? 0) > 0)?.id ?? actual),
+          : {
+              ...actual,
+              productoId:
+                productos.find((p) => (porProducto[p.id]?.length ?? 0) > 0)?.id ?? actual.productoId,
+            },
       );
     }
     void cargar();
@@ -189,75 +253,87 @@ function VentaCoordinadorSheet({
   }
 
   const listo = esAdmin || lotesPropia !== null;
-  const [loteElegido, setLoteElegido] = useState<string | null>(null);
-  const [cantidad, setCantidad] = useState(1);
-  const [fecha, setFecha] = useState(hoyISO());
-  const [nota, setNota] = useState("");
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
   const [guardado, setGuardado] = useState<string | null>(null);
-  const enviando = useRef(false);
-  // Id de la venta: se genera una vez al abrir la hoja y se renueva si cambia
-  // cualquier dato del formulario. Un reintento tras un error de red reusa el
-  // mismo, así un doble envío no crea dos ventas (el servidor devuelve la ya
-  // guardada).
-  const [grupoId, setGrupoId] = useState(() => crypto.randomUUID());
-  const renovarGrupo = () => setGrupoId(crypto.randomUUID());
+  const recordarFoco = useDevolverFoco(saving);
+  const lugar = esAdmin ? enLaFicha(coordinadorId) : undefined;
 
-  const lotes = lotesDe(productoId);
+  // Con un corte sin resolver, el lote que se mandó sigue a la vista aunque ya
+  // no tenga botellas o no se hayan podido leer los lotes.
+  const enviado = clave.cortePendiente ? campos.loteEnviado : null;
+  const leidos = lotesDe(productoId);
+  const lotes =
+    enviado && campos.loteElegido === enviado.loteId && !leidos.some((l) => l.loteId === enviado.loteId)
+      ? [...leidos, enviado]
+      : leidos;
   // Si no eligió ninguno (o el elegido ya no existe), el más viejo con stock.
   const lote = lotes.find((l) => l.loteId === loteElegido) ?? loteInicialVentaCoordinador(lotes);
-  const cantidadEfectiva = lote ? Math.min(Math.max(cantidad, 1), lote.quedan) : cantidad;
+  // Al reintentar se muestra lo que se mandó, sin recortarlo a lo que queda.
+  const cantidadEfectiva =
+    lote && !clave.reintentar ? Math.min(Math.max(cantidad, 1), lote.quedan) : cantidad;
   const valida = cantidadValidaVentaCoordinador(cantidadEfectiva, lote);
   const costo = lote?.costoAnanjaCentavos ?? null;
 
-  function elegirProducto(id: string) {
-    setProductoId(id);
-    setLoteElegido(null);
-    setCantidad(1);
-    setError(null);
-    renovarGrupo();
-  }
-
-  function elegirLote(id: string) {
-    setLoteElegido(id);
-    setError(null);
-    renovarGrupo();
-  }
-
-  async function guardar() {
-    if (enviando.current || !lote || !valida) return;
-    enviando.current = true;
-    setError(null);
-    setSaving(true);
-
-    const supabase = createClient();
-    const { data, error: rpcError } = await registrarVentaCoordinador(supabase, {
+  function armar() {
+    if (!lote || !valida) return null;
+    // Queda a la vista el lote que sale de verdad, no "el más viejo".
+    const enviados = { ...campos, loteElegido: lote.loteId, cantidad: cantidadEfectiva, loteEnviado: lote };
+    setCampos(enviados);
+    clave.guardarBorrador(enviados);
+    return argsVentaCoordinador({
       coordinadorId,
       productoId,
       cantidad: cantidadEfectiva,
       loteId: lote.loteId,
       fecha,
       nota: nota.trim() || null,
-      grupoId,
+      grupoId: clave.clave(),
     });
+  }
 
-    if (rpcError) {
-      setError(mensajeErrorVentaCoordinador(rpcError.message, (rpcError as { details?: string }).details));
-      setSaving(false);
-      enviando.current = false;
+  async function guardar() {
+    recordarFoco();
+    if (!envio.empezar()) return;
+    setError(null);
+    const args = clave.envioAReintentar() ?? armar();
+    if (!args) {
+      envio.liberar();
       return;
     }
 
-    setSaving(false);
+    const { data, error: rpcError } = await guardarUnaVez(
+      createClient(),
+      clave.clave(),
+      "registrar_venta_coordinador",
+      args,
+    );
+    const resultado = clave.recibir(rpcError, args, lugar);
+
+    if (resultado !== "exito") {
+      if (resultado === "error") {
+        setError(mensajeErrorVentaCoordinador(rpcError!.message, rpcError!.details));
+      }
+      envio.liberar();
+      return;
+    }
+
     if (esAdmin) {
+      envio.completar();
       onClose();
       router.refresh();
       return;
     }
     // Ella no ve costos: se le dice cuánto se sumó con lo que responde el servidor.
+    envio.liberar();
     setGuardado(textoVentaPropiaGuardada(leerResultadoVentaCoordinador(data).montoCentavos));
     router.refresh();
+  }
+
+  function cargarOtro() {
+    clave.cargarOtro(() => setCampos(inicial()));
+    setError(null);
   }
 
   const titulo = esAdmin ? `${coordinadorNombre} vendió botellas` : "Vendí botellas";
@@ -286,11 +362,13 @@ function VentaCoordinadorSheet({
         pasar a {NEGOCIO.nombre}. El precio al que las {esAdmin ? "vendió" : "vendiste"} no hace falta.
       </p>
 
-      {errorCarga || errorLotes ? (
+      <CamposBloqueables bloqueado={saving}>
+      {(errorCarga || errorLotes) && (
         <p role="alert" className="mt-3 text-[16px] text-accent">
           {errorCarga || errorLotes}
         </p>
-      ) : !listo ? (
+      )}
+      {!enviado && (errorCarga || errorLotes) ? null : !enviado && !listo ? (
         <p className="mt-3 text-[16px] text-text-muted">Consultando disponible…</p>
       ) : (
         <>
@@ -301,7 +379,9 @@ function VentaCoordinadorSheet({
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => elegirProducto(p.id)}
+                  onClick={() => {
+                    if (p.id !== productoId) cambiar({ productoId: p.id, loteElegido: null, cantidad: 1 });
+                  }}
                   aria-pressed={productoId === p.id}
                   className={`min-h-11 px-4 text-[16px] font-medium ${
                     productoId === p.id ? "bg-primary text-primary-foreground" : "border border-border text-text"
@@ -329,7 +409,7 @@ function VentaCoordinadorSheet({
                   <select
                     id="lote-venta-coordinador"
                     value={lote?.loteId ?? ""}
-                    onChange={(event) => elegirLote(event.target.value)}
+                    onChange={(event) => cambiar({ loteElegido: event.target.value })}
                     className={CAMPO}
                   >
                     {lotes.map((l) => (
@@ -346,11 +426,7 @@ function VentaCoordinadorSheet({
                 <div className="mt-1.5">
                   <CantidadStepper
                     value={cantidadEfectiva}
-                    onChange={(v) => {
-                      setCantidad(v);
-                      setError(null);
-                      renovarGrupo();
-                    }}
+                    onChange={(v) => cambiar({ cantidad: v })}
                     min={1}
                     max={lote?.quedan}
                   />
@@ -367,10 +443,7 @@ function VentaCoordinadorSheet({
                   required
                   max={hoyISO()}
                   value={fecha}
-                  onChange={(event) => {
-                    setFecha(event.target.value);
-                    renovarGrupo();
-                  }}
+                  onChange={(event) => cambiar({ fecha: event.target.value })}
                   className={CAMPO}
                 />
               </div>
@@ -382,10 +455,7 @@ function VentaCoordinadorSheet({
                 <textarea
                   id="nota-venta-coordinador"
                   value={nota}
-                  onChange={(event) => {
-                    setNota(event.target.value);
-                    renovarGrupo();
-                  }}
+                  onChange={(event) => cambiar({ nota: event.target.value })}
                   rows={2}
                   className="mt-1.5 min-h-24 w-full border border-[#d0cec8] bg-surface px-3 py-3 text-[16px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded-xl"
                 />
@@ -407,21 +477,26 @@ function VentaCoordinadorSheet({
         </>
       )}
 
-      {error && (
-        <p role="alert" className="mt-3 text-[16px] text-accent">
-          {error}
-        </p>
-      )}
+      </CamposBloqueables>
+
+      <div className="mt-3">
+        <ErrorDeGuardado
+          error={error ? { mensaje: error } : null}
+          guardado={clave}
+          ocupado={saving}
+          onCargarOtro={cargarOtro}
+        />
+      </div>
 
       <div className="mt-5 flex gap-2">
         <BotonAccion
           cargando={saving}
           textoCargando="Guardando…"
-          disabled={Boolean(errorCarga) || !listo || !valida || fecha === ""}
+          disabled={!clave.reintentar && (Boolean(errorCarga) || !listo || !valida || fecha === "")}
           onClick={() => void guardar()}
           className={`${BOTON_PRIMARIO} flex-[1.6] px-4`}
         >
-          Confirmar
+          {clave.reintentar ? "Reintentar" : "Confirmar"}
         </BotonAccion>
         <button
           type="button"

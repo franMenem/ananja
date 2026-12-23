@@ -7,6 +7,7 @@ import {
   type RevendedoraCoordinador,
 } from "@/lib/dominio/coordinador";
 import type { LoteConStock } from "@/lib/dominio/lotes-split";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database } from "@/lib/types";
 
@@ -126,50 +127,46 @@ export async function listarLotesDisponiblesCoordinador(
 }
 
 /**
- * Entrega botellas a UNA revendedora a cargo del coordinador logueado —
- * RPC `registrar_entrega_revendedor` (ampliado en 0055): el coordinador
- * nunca fija el costo a mano (se congela siempre desde el costo Ananja
- * vigente, redondeado incluido por 0054); `items` ya viene repartido por
- * lote (`armarItemsEntregaCoordinador`). Devuelve el `{data, error}`
- * crudo; el error se traduce con `ERRORES_ENTREGA_COORDINADOR`.
+ * Argumentos de una entrega a UNA revendedora a cargo del coordinador
+ * logueado (`registrar_entrega_revendedor`, ampliado en 0055): el
+ * coordinador nunca fija el costo a mano (se congela siempre desde el costo
+ * Ananja vigente, redondeado incluido por 0054); `items` ya viene repartido
+ * por lote (`armarItemsEntregaCoordinador`). Se manda con `guardarUnaVez`; el
+ * error se traduce con `ERRORES_ENTREGA_COORDINADOR`.
  */
-export async function entregarComoCoordinador(
-  supabase: SupabaseClient<Database>,
-  args: { vendedorId: string; fecha: string; nota: string | null; items: ItemEntregaCoordinador[] },
-) {
-  return supabase.rpc("registrar_entrega_revendedor", {
+export function argsEntregaCoordinador(args: {
+  vendedorId: string;
+  fecha: string;
+  nota: string | null;
+  items: ItemEntregaCoordinador[];
+}): ArgsUnaVez<"registrar_entrega_revendedor"> {
+  return {
     p_vendedor_id: args.vendedorId,
     p_tipo: "entrega",
     p_fecha: args.fecha,
     p_nota: args.nota ?? undefined,
     p_items: args.items.map((i) => ({ producto_id: i.productoId, lote_id: i.loteId, cantidad: i.cantidad })),
     p_permitir_negativo: false,
-  });
+  };
 }
 
 /**
- * "La coordinadora vendió N botellas" — RPC `registrar_venta_coordinador`
- * (0073). Lo llama un admin para cualquier coordinadora o la propia
- * coordinadora para sí misma. Es de UN lote. Es idempotente por `grupoId`:
- * quien la use genera el id una vez por formulario y lo reusa en los
- * reintentos; igual protege el botón contra el doble envío. Devuelve el `{data, error}` crudo;
- * el error se traduce con `mensajeErrorVentaCoordinador`.
+ * "La coordinadora vendió N botellas" (`registrar_venta_coordinador`, 0073).
+ * La carga un admin por cualquier coordinadora o la propia coordinadora para
+ * sí misma. Es de UN lote. `grupoId` es la clave contra duplicados del
+ * formulario: la misma que va a `guardarUnaVez`. El error se traduce con
+ * `mensajeErrorVentaCoordinador`.
  */
-export async function registrarVentaCoordinador(
-  supabase: SupabaseClient<Database>,
-  args: {
-    coordinadorId: string;
-    productoId: string;
-    cantidad: number;
-    loteId: string;
-    fecha: string;
-    nota: string | null;
-    /** Id de la venta generado en el cliente: un reintento con el mismo id no
-     * la duplica (el servidor devuelve la ya guardada, `ya_existia`). */
-    grupoId: string;
-  },
-) {
-  return supabase.rpc("registrar_venta_coordinador", {
+export function argsVentaCoordinador(args: {
+  coordinadorId: string;
+  productoId: string;
+  cantidad: number;
+  loteId: string;
+  fecha: string;
+  nota: string | null;
+  grupoId: string;
+}): ArgsUnaVez<"registrar_venta_coordinador"> {
+  return {
     p_coordinador_id: args.coordinadorId,
     p_producto_id: args.productoId,
     p_cantidad: args.cantidad,
@@ -177,5 +174,5 @@ export async function registrarVentaCoordinador(
     p_fecha: args.fecha,
     p_nota: args.nota ?? undefined,
     p_grupo_id: args.grupoId,
-  });
+  };
 }

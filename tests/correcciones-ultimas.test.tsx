@@ -25,7 +25,7 @@ vi.mock("@/components/app/form-header-desktop", () => ({ FormHeaderDesktop: () =
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc: llamar }) }));
 vi.mock("@/lib/revendedores", () => ({
   informarPagoRevendedor: () => llamar(),
-  registrarVentaRevendedor: () => llamar(),
+  argsVentaRevendedor: () => ({}),
 }));
 vi.mock("@/lib/storage", () => ({ ArchivoInvalidoError: class extends Error {}, subirComprobantePagoRevendedor: vi.fn() }));
 vi.mock("@/lib/ferias", async (original) => ({

@@ -16,14 +16,9 @@ const PENDIENTES = [
   "components/comprobante-form/use-guardar-comprobante.ts crear_comprobante",
   "components/revendedores/entrega/use-entrega-form.ts registrar_entrega_revendedor",
   "components/stock/movimiento-form.tsx registrar_egreso_manual",
-  "lib/coordinador.ts registrar_entrega_revendedor",
-  "lib/coordinador.ts registrar_venta_coordinador",
   "lib/ferias.ts feria_cargar_degustacion",
-  "lib/insumos.ts ajustar_insumo",
-  "lib/insumos.ts registrar_compra_insumos_factura",
   "lib/lotes.ts crear_lote",
   "lib/revendedores.ts registrar_entrega_revendedor",
-  "lib/revendedores.ts registrar_venta_revendedor",
 
   // -- Plata -----------------------------------------------------------------
   "components/caja/ajustar-saldo-button.tsx crear_ajuste_caja",

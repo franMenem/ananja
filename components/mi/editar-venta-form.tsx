@@ -7,15 +7,19 @@ import { MedioPagoChips } from "@/components/medio-pago-chips";
 import { MontoInput } from "@/components/monto-input";
 import { SetFormHeader } from "@/components/page-header-context";
 import { AccionesForm } from "@/components/ui/acciones-form";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import {
   AreaTexto,
   CLASE_CAJA_MONTO,
   CLASE_INPUT_MONTO_GRANDE,
   Campo,
   Entrada,
-  MensajeError,
 } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
+import { conLimite } from "@/lib/con-limite";
+import { esCorte, mensajeCorte, type LugarCorte } from "@/lib/dominio/corte";
 import { mensajeErrorVentaPropia } from "@/lib/dominio/venta-directa";
 import { hoyISO } from "@/lib/fechas";
 import { formatMontoDisplay, parseMontoInput } from "@/lib/money";
@@ -67,7 +71,12 @@ export function EditarVentaForm({
   const [nota, setNota] = useState(notaInicial ?? "");
   const envio = useEnvio();
   const saving = envio.ocupado;
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ mensaje: string; lugar?: LugarCorte } | null>(null);
+  const recordarFoco = useDevolverFoco(saving);
+  const lugar: LugarCorte = {
+    nombre: volverHref.startsWith("/revendedores") ? "la ficha" : "la venta",
+    href: volverHref,
+  };
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -78,40 +87,40 @@ export function EditarVentaForm({
     // con precio no puede perderlo.
     const sinPrecioOk = precioVentaCentavos === null && precio.trim() === "";
     if (!sinPrecioOk && (centavos === null || centavos <= 0)) {
-      setError("Ingresá a cuánto la vendiste.");
+      setError({ mensaje: "Ingresá a cuánto la vendiste." });
       return;
     }
     if (!medioPago) {
-      setError("Elegí un medio de pago.");
+      setError({ mensaje: "Elegí un medio de pago." });
       return;
     }
 
+    recordarFoco();
     if (!envio.empezar()) return;
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await editarVentaRevendedor(supabase, {
+    // Sin clave contra duplicados: repetir reemplaza, no duplica.
+    const { error: rpcError } = await conLimite(
+      editarVentaRevendedor(createClient(), {
         grupoId,
         medioPago,
         precioVentaCentavos: sinPrecioOk ? null : centavos,
         fecha,
         nota: nota.trim() || null,
-      });
+      }),
+    );
 
-      if (rpcError) {
-        setError(
-          mensajeErrorVentaPropia(rpcError.message, (rpcError as { details?: string }).details),
-        );
-        envio.liberar();
-        return;
-      }
-
-      envio.completar();
-      router.push(volverHref);
-      router.refresh();
-    } catch {
-      setError(mensajeErrorVentaPropia(undefined, undefined));
+    if (rpcError) {
+      setError(
+        esCorte(rpcError)
+          ? { mensaje: mensajeCorte(lugar), lugar }
+          : { mensaje: mensajeErrorVentaPropia(rpcError.message, rpcError.details) },
+      );
       envio.liberar();
+      return;
     }
+
+    envio.completar();
+    router.push(volverHref);
+    router.refresh();
   }
 
   return (
@@ -119,6 +128,7 @@ export function EditarVentaForm({
       <SetFormHeader title="Editar venta" backHref={volverHref} backLabel={volverLabel} />
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <CamposBloqueables bloqueado={saving}>
         <SeccionForm titulo="¿Cómo fue la venta?">
           <p className="text-[16px] text-text">
             <span className="font-semibold tabular-nums">{cantidad}</span> × {producto}
@@ -156,8 +166,9 @@ export function EditarVentaForm({
             <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={2} />
           </Campo>
         </MasDatos>
+        </CamposBloqueables>
 
-        {error && <MensajeError>{error}</MensajeError>}
+        <ErrorDeGuardado error={error} />
 
         <AccionesForm
           etiqueta="Guardar cambios"

@@ -185,7 +185,7 @@ describe("una excepción no deja el formulario trabado", () => {
       () => escribir("#feria-nombre", "Feria inventada"),
       "",
     ],
-    ["edición de venta", venta, async () => {}, "No se pudo guardar la venta. Probá de nuevo."],
+    ["edición de venta", venta, async () => {}, "Se cortó la conexión y no sabemos si quedó guardado."],
   ];
 
   it.each(casos)("%s", async (_, formulario, completar, mensaje) => {
