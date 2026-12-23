@@ -22,8 +22,10 @@ import { MEDIOS_DESTINO_TRANSFERENCIA } from "@/lib/dominio/transferencias";
 import { CLASE_CAJA_MONTO, CLASE_ETIQUETA, CLASE_INPUT_MONTO_GRANDE } from "@/components/ui/campo";
 import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
 import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
-import { EN_PLATA, esCorte } from "@/lib/dominio/corte";
+import { EN_PLATA } from "@/lib/dominio/corte";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
 
 type Persona = { id: string; nombre: string };
@@ -44,14 +46,8 @@ const ERRORES: Record<string, string> = {
   MONTO_INVALIDO: "Revisá el monto.",
 };
 
-/** Todo lo que manda un depósito: el aviso lo guarda entero. */
-type Intento = {
-  p_tenedor_id: string;
-  p_medio_pago: MedioPago;
-  p_monto_centavos: number;
-  p_fecha: string;
-  p_nota: string | undefined;
-};
+/** Todo lo que manda un depósito: el aviso y "Reintentar" lo guardan entero. */
+type Intento = ArgsUnaVez<"registrar_deposito_cuenta">;
 
 /**
  * Formulario "Pasar a la cuenta" (`/plata/depositar`) — RPC
@@ -88,8 +84,8 @@ export function DepositarForm({
   const [nota, setNota] = useState("");
   // Aviso "saldo insuficiente" → "Guardar igual" (ver `use-guardado-con-aviso.ts`).
   const guardado = useGuardadoConAviso<{ disponibleCentavos: number | null; intento: Intento }>();
+  const c = useClaveGuardado<Intento>();
   const saving = guardado.ocupado;
-  const error = guardado.error;
   const recordarFoco = useDevolverFoco(saving);
   // La hoja sigue abierta mientras corre "Guardar igual": el loader se ve en
   // el botón que se tocó.
@@ -100,85 +96,87 @@ export function DepositarForm({
     const disponible = montosPorPersona[id];
     // Mismo criterio que el estado inicial: nunca precargar <= 0.
     setMontoInput(disponible && disponible > 0 ? formatMontoDisplay(disponible) : "");
+    c.editar();
   }
 
-  async function enviar(intento: Intento, permitirNegativo: boolean) {
+  async function enviar(intento: Intento) {
     if (!guardado.empezar()) return;
     recordarFoco();
 
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await supabase.rpc("registrar_deposito_cuenta", {
-        ...intento,
-        p_permitir_negativo: permitirNegativo,
-      });
+    const { error: rpcError } = await guardarUnaVez(createClient(), c.clave(), "registrar_deposito_cuenta", intento);
+    const que = c.recibir(rpcError, intento, EN_PLATA);
 
-      if (rpcError) {
-        if (rpcError.message === "SALDO_INSUFICIENTE") {
-          let disponibleCentavos: number | null = null;
-          try {
-            const detalle = JSON.parse(rpcError.details ?? "{}") as { disponible?: number };
-            if (typeof detalle.disponible === "number") disponibleCentavos = detalle.disponible;
-          } catch {
-            // sin detalle parseable, el aviso sale sin números
-          }
-          guardado.avisar({ disponibleCentavos, intento });
-          return;
-        }
-        const conocido = traducirErrorRpc(rpcError.message, ERRORES, "");
-        if (conocido) guardado.fallar(conocido);
-        else if (esCorte(rpcError)) guardado.cortar(EN_PLATA);
-        else guardado.fallar("No se pudo guardar el depósito. Probá de nuevo.");
-        return;
-      }
-
+    if (que === "exito") {
       guardado.completar();
       router.push("/plata");
       router.refresh();
-    } catch {
-      // Una excepción inesperada (red caída) no puede dejar el botón ocupado.
-      guardado.cortar(EN_PLATA);
-    } finally {
-      // No-op si la máquina ya salió de `enviando` (aviso, error o `completar()`).
-      guardado.liberar();
+      return;
     }
+    if (que !== "error") {
+      // El mensaje, "Reintentar" y "Cargar otro" los pone `c`.
+      guardado.liberar();
+      return;
+    }
+    if (rpcError!.message === "SALDO_INSUFICIENTE") {
+      let disponibleCentavos: number | null = null;
+      try {
+        const detalle = JSON.parse(rpcError!.details || "{}") as { disponible?: number };
+        if (typeof detalle.disponible === "number") disponibleCentavos = detalle.disponible;
+      } catch {
+        // sin detalle parseable, el aviso sale sin números
+      }
+      guardado.avisar({ disponibleCentavos, intento });
+      return;
+    }
+    guardado.fallar(traducirErrorRpc(rpcError!.message, ERRORES, "No se pudo guardar el depósito. Probá de nuevo."));
+  }
+
+  /** Valida y arma lo que se manda; `null` si hay un error (ya a la vista). */
+  function armar(): Intento | null {
+    const montoCentavos = parseMontoInput(montoInput);
+    const invalido = !tenedorId
+      ? "Elegí de quién es la plata."
+      : !medioPago
+        ? "Elegí Mercado Pago o Banco."
+        : montoCentavos === null || montoCentavos <= 0
+          ? "Revisá el monto."
+          : null;
+    if (invalido) {
+      guardado.fallar(invalido);
+      return null;
+    }
+    return {
+      p_tenedor_id: tenedorId!,
+      p_medio_pago: medioPago!,
+      p_monto_centavos: montoCentavos!,
+      p_fecha: fecha,
+      p_nota: nota.trim() || undefined,
+      p_permitir_negativo: false,
+    };
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     guardado.limpiarError();
-
-    if (!tenedorId) {
-      guardado.fallar("Elegí de quién es la plata.");
-      return;
-    }
-    if (!medioPago) {
-      guardado.fallar("Elegí Mercado Pago o Banco.");
-      return;
-    }
-
-    const montoCentavos = parseMontoInput(montoInput);
-    if (montoCentavos === null || montoCentavos <= 0) {
-      guardado.fallar("Revisá el monto.");
-      return;
-    }
-
-    await enviar(
-      {
-        p_tenedor_id: tenedorId,
-        p_medio_pago: medioPago,
-        p_monto_centavos: montoCentavos,
-        p_fecha: fecha,
-        p_nota: nota.trim() || undefined,
-      },
-      false,
-    );
+    // Reintentar no vuelve a validar: manda lo mismo que se cortó.
+    const intento = c.envioAReintentar() ?? armar();
+    if (intento) await enviar(intento);
   }
 
   /** "Guardar igual": manda lo que se avisó, sin releer el formulario. */
   async function handleGuardarIgual() {
     const intento = guardado.avisoVisible?.intento;
-    if (intento) await enviar(intento, true);
+    if (intento) await enviar({ ...intento, p_permitir_negativo: true });
+  }
+
+  function vaciarCampos() {
+    const id = tenedorInicial ?? personas[0]?.id ?? null;
+    setTenedorId(id);
+    const disponible = id ? montosPorPersona[id] : undefined;
+    setMontoInput(disponible && disponible > 0 ? formatMontoDisplay(disponible) : "");
+    setMedioPago(null);
+    setFecha(hoyISO());
+    setNota("");
   }
 
   return (
@@ -203,7 +201,10 @@ export function DepositarForm({
               id="deposito-monto"
               label="Monto"
               value={montoInput}
-              onChange={setMontoInput}
+              onChange={(valor) => {
+                setMontoInput(valor);
+                c.editar();
+              }}
               required
               placeholder="$ 0,00"
               simbolo={null}
@@ -215,7 +216,10 @@ export function DepositarForm({
               <span className={CLASE_ETIQUETA}>¿A qué cuenta llegó?</span>
               <MedioPagoChips
                 value={medioPago}
-                onChange={setMedioPago}
+                onChange={(medio) => {
+                  setMedioPago(medio);
+                  c.editar();
+                }}
                 opciones={MEDIOS_DESTINO_TRANSFERENCIA}
                 ocultarRotulo
                 className="mt-1.5"
@@ -229,19 +233,33 @@ export function DepositarForm({
                 type="date"
                 required
                 value={fecha}
-                onChange={(event) => setFecha(event.target.value)}
+                onChange={(event) => {
+                  setFecha(event.target.value);
+                  c.editar();
+                }}
                 className="tabular-nums"
               />
             </Campo>
             <Campo id="deposito-nota" etiqueta="Nota" opcional>
-              <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={2} />
+              <AreaTexto value={nota} onChange={(event) => {
+                  setNota(event.target.value);
+                  c.editar();
+                }} rows={2} />
             </Campo>
           </MasDatos>
         </CamposBloqueables>
 
-        <ErrorDeGuardado error={error} />
+        <ErrorDeGuardado
+          error={guardado.error}
+          guardado={c}
+          ocupado={saving}
+          onCargarOtro={() => {
+            c.cargarOtro(vaciarCampos);
+            guardado.limpiarError();
+          }}
+        />
 
-        <AccionesForm etiqueta="Guardar depósito" cargando={saving} cancelarHref="/plata" />
+        <AccionesForm etiqueta={c.reintentar ? "Reintentar" : "Guardar depósito"} cargando={saving} cancelarHref="/plata" />
       </form>
 
       <BottomSheet

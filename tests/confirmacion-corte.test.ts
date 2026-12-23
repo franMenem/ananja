@@ -33,7 +33,13 @@ function llamadasAConfirmar(texto: string): string[] {
   });
 }
 
-const trataElCorte = (llamada: string) => /\blanzarSiEsCorte\(/.test(llamada);
+/** La acción puede estar escrita ahí mismo o ser una función del componente. */
+function trataElCorte(llamada: string, texto = ""): boolean {
+  if (/\blanzarSiEsCorte\(/.test(llamada)) return true;
+  const nombre = llamada.match(/^\.confirmar\((\w+)\s*[,)]/)?.[1];
+  const cuerpo = nombre && texto.match(new RegExp(`\\n( *)async function ${nombre}\\(.*?\\n\\1}`, "s"))?.[0];
+  return !!cuerpo && /\blanzarSiEsCorte\(/.test(cuerpo);
+}
 
 describe("hojas de useConfirmacion ante un corte", () => {
   it("la búsqueda distingue la que lo trata de la que no", () => {
@@ -42,6 +48,10 @@ describe("hojas de useConfirmacion ante un corte", () => {
     );
     expect(trataElCorte(con)).toBe(true);
     expect(trataElCorte(sin)).toBe(false);
+
+    const funcion = (cuerpo: string) => `\n  async function borrar() {\n    ${cuerpo}\n  }\n  function otra() { lanzarSiEsCorte(e); }`;
+    expect(trataElCorte(".confirmar(borrar)", funcion("lanzarSiEsCorte(e);"))).toBe(true);
+    expect(trataElCorte(".confirmar(borrar)", funcion("return null;"))).toBe(false);
   });
 
   it("todas las acciones lanzan ante un corte", () => {
@@ -55,7 +65,7 @@ describe("hojas de useConfirmacion ante un corte", () => {
     const sinTratar = usan
       .filter(({ texto }) => {
         const llamadas = llamadasAConfirmar(texto);
-        return llamadas.length === 0 || !llamadas.every(trataElCorte);
+        return llamadas.length === 0 || !llamadas.every((llamada) => trataElCorte(llamada, texto));
       })
       .map(({ ruta }) => ruta);
     expect(sinTratar).toEqual([]);

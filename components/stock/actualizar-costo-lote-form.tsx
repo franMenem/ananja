@@ -6,7 +6,11 @@ import { useState } from "react";
 import { FormHeaderDesktop } from "@/components/app/form-header-desktop";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { Aviso } from "@/components/ui/aviso";
-import { MensajeError } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
 import { SetFormHeader } from "@/components/page-header-context";
 import { useProveedor } from "@/components/stock/proveedor-context";
 import {
@@ -23,7 +27,8 @@ import {
   mensajeErrorLote,
   type CostosLoteState,
 } from "@/lib/dominio/lotes";
-import { actualizarCostoLoteVigente } from "@/lib/lotes";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { actualizarCostoLoteVigente, argsActualizarCostoLote } from "@/lib/lotes";
 import { NEGOCIO } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
 
@@ -73,20 +78,21 @@ export function ActualizarCostoLoteForm({
   const router = useRouter();
   const proveedor = useProveedor();
   const [costos, setCostos] = useState<CostosLoteState>(valorInicial);
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const c = useClaveGuardado<ArgsUnaVez<"actualizar_costo_lote_vigente">>();
+  const saving = envio.ocupado;
+  const recordarFoco = useDevolverFoco(saving);
   const [error, setError] = useState<string | null>(null);
 
   const productoIds = items.map((i) => i.productoId);
   const etiquetaInsumoIds = etiquetas.map((e) => e.insumoId);
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-
+  /** Valida y arma lo que se manda; `null` si hay un error (ya a la vista). */
+  function armar(): ArgsUnaVez<"actualizar_costo_lote_vigente"> | null {
     const invalidos = camposCostosLoteInvalidos(costos, productoIds, etiquetaInsumoIds);
     if (invalidos.length > 0) {
       setError(mensajeCamposInvalidos(invalidos));
-      return;
+      return null;
     }
 
     // Sin redondeos: esta pantalla no tiene paso de "Revisá el pedido" —
@@ -94,24 +100,28 @@ export function ActualizarCostoLoteForm({
     const pCostos = construirPCostosLote(costos, productoIds, etiquetaInsumoIds);
     if (!pCostos) {
       setError("Cargá al menos un costo.");
-      return;
+      return null;
     }
+    return argsActualizarCostoLote(loteId, pCostos);
+  }
 
-    setSaving(true);
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await actualizarCostoLoteVigente(supabase, loteId, pCostos);
-      if (rpcError) {
-        setError(mensajeErrorLote(rpcError.message, rpcError.details));
-        return;
-      }
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setError(null);
+    const args = c.envioAReintentar() ?? armar();
+    if (!args || !envio.empezar()) return;
+    recordarFoco();
+
+    const { error: rpcError } = await actualizarCostoLoteVigente(createClient(), c.clave(), args);
+    const que = c.recibir(rpcError, args, { nombre: "el pedido", href: `/stock/lotes/${loteId}` });
+    if (que === "exito") {
+      envio.completar();
       router.push(`/stock/lotes/${loteId}`);
       router.refresh();
-    } catch {
-      setError("No se pudo conectar. Revisá la conexión e intentá de nuevo.");
-    } finally {
-      setSaving(false);
+      return;
     }
+    if (que === "error") setError(mensajeErrorLote(rpcError!.message, rpcError!.details));
+    envio.liberar();
   }
 
   const plural = enDeposito === 1 ? NEGOCIO.envase.singular : NEGOCIO.envase.plural;
@@ -149,20 +159,33 @@ export function ActualizarCostoLoteForm({
       )}
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-        <CostosLoteCampos
-          items={items}
-          recetasEtiqueta={recetasEtiqueta}
-          etiquetas={etiquetas}
-          value={costos}
-          onChange={setCostos}
-          avisoEtiquetaLegado={avisoEtiquetaLegado}
-          soloCosto
+        <CamposBloqueables bloqueado={saving}>
+          <CostosLoteCampos
+            items={items}
+            recetasEtiqueta={recetasEtiqueta}
+            etiquetas={etiquetas}
+            value={costos}
+            onChange={(nuevos) => {
+              setCostos(nuevos);
+              c.editar();
+            }}
+            avisoEtiquetaLegado={avisoEtiquetaLegado}
+            soloCosto
+          />
+        </CamposBloqueables>
+
+        <ErrorDeGuardado
+          error={error ? { mensaje: error } : null}
+          guardado={c}
+          ocupado={saving}
+          onCargarOtro={() => {
+            c.cargarOtro(() => setCostos(valorInicial));
+            setError(null);
+          }}
         />
 
-        {error && <MensajeError>{error}</MensajeError>}
-
         <AccionesForm
-          etiqueta="Actualizar costos"
+          etiqueta={c.reintentar ? "Reintentar" : "Actualizar costos"}
           cargando={saving}
           cancelarHref={`/stock/lotes/${loteId}`}
           fija

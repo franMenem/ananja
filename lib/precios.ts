@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ordenarVersiones } from "@/lib/dominio/precios";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database, Tables } from "@/lib/types";
 
 export type VersionPrecio = Tables<"versiones_precio">;
@@ -60,19 +61,25 @@ export type CrearDeudaArgs = {
   nota: string | null;
 };
 
-/** Alta de una deuda vía RPC `crear_deuda` (solo admin; el vendedor lo pone
- * la base con la ficha del usuario logueado). */
-export async function crearDeuda(
-  supabase: SupabaseClient<Database>,
-  args: CrearDeudaArgs,
-) {
-  return supabase.rpc("crear_deuda", {
+/** Los argumentos de `crear_deuda`, ya armados. */
+export function argsCrearDeuda(args: CrearDeudaArgs): ArgsUnaVez<"crear_deuda"> {
+  return {
     p_descripcion: args.descripcion,
     p_moneda: args.moneda,
     p_monto_centavos: args.montoCentavos,
     p_fecha: args.fecha,
     p_nota: args.nota ?? undefined,
-  });
+  };
+}
+
+/** Alta de una deuda (`crear_deuda`, solo admin; el vendedor lo pone la base
+ * con la ficha del usuario logueado), una sola vez por `clave`. */
+export async function crearDeuda(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  envio: ArgsUnaVez<"crear_deuda">,
+) {
+  return guardarUnaVez(supabase, clave, "crear_deuda", envio);
 }
 
 /** Marca una deuda como saldada hoy vía RPC `marcar_deuda_saldada` (perdón o

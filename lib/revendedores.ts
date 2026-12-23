@@ -7,10 +7,10 @@ import {
   type BusquedaParecidas,
   type CargaParecida,
 } from "@/lib/dominio/cargas-parecidas";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { EntregaItemFifo } from "@/lib/dominio/revendedor-stock";
 import { obtenerVendedorPorUserId } from "@/lib/rol-vendedor";
-import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database, Enums, Tables } from "@/lib/types";
 import { normalizarTipoEntrega, type TipoEntrega } from "@/lib/dominio/tipo-entrega";
 
@@ -114,19 +114,25 @@ export type InformarPagoArgs = {
   nota: string | null;
 };
 
-/** Alta de un pago informado — RPC `informar_pago_revendedor`. Devuelve el
- * `{data, error}` crudo. */
-export async function informarPagoRevendedor(
-  supabase: SupabaseClient<Database>,
-  args: InformarPagoArgs,
-) {
-  return supabase.rpc("informar_pago_revendedor", {
+/** Los argumentos de `informar_pago_revendedor`, ya armados. */
+export function argsInformarPago(args: InformarPagoArgs): ArgsUnaVez<"informar_pago_revendedor"> {
+  return {
     p_monto_centavos: args.montoCentavos,
     p_medio_pago: args.medioPago,
     p_fecha: args.fecha,
     p_imagen_path: args.imagenPath ?? undefined,
     p_nota: args.nota ?? undefined,
-  });
+  };
+}
+
+/** Alta de un pago informado (`informar_pago_revendedor`), una sola vez por
+ * `clave`. */
+export async function informarPagoRevendedor(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  envio: ArgsUnaVez<"informar_pago_revendedor">,
+) {
+  return guardarUnaVez(supabase, clave, "informar_pago_revendedor", envio);
 }
 
 export type ItemEntregaRevendedor = {

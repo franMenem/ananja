@@ -35,7 +35,10 @@ vi.mock("@/lib/data/insumos", () => ({
   listarRecetas: async () => ({ data: [] }),
   listarInsumosActivos: async () => ({ data: [] }),
 }));
-vi.mock("@/lib/lotes", () => ({ crearLote: () => llamar(), registrarPagoLote: () => llamar() }));
+vi.mock("@/lib/lotes", async (original) => ({
+  ...(await original<typeof import("@/lib/lotes")>()),
+  crearLote: () => llamar(),
+}));
 vi.mock("@/lib/ferias", async (original) => ({
   ...(await original<typeof import("@/lib/ferias")>()),
   feriaEditar: () => llamar(),
@@ -50,6 +53,7 @@ import { EditarVentaForm } from "@/components/mi/editar-venta-form";
 import { DepositarForm } from "@/components/plata/depositar-form";
 import { LoteForm } from "@/components/stock/lote-form";
 import { PagoLoteForm } from "@/components/stock/pago-lote-form";
+import { MENSAJE_CORTE_REINTENTAR } from "@/lib/dominio/corte";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -162,13 +166,13 @@ describe("una excepción no deja el formulario trabado", () => {
       "cobro",
       <CobroForm key="co" comprobanteId="c1" deudaCentavos={1000} volverA="/x" />,
       () => clic(() => boton("Efectivo")),
-      "No se pudo registrar el cobro. Probá de nuevo.",
+      MENSAJE_CORTE_REINTENTAR,
     ],
     [
       "pago de deuda",
       <PagoDeudaForm key="d" deudaId="d1" moneda="ARS" restanteCentavos={1000} dolarCentavos={null} />,
       () => clic(() => boton("Efectivo")),
-      "No se pudo registrar el pago. Probá de nuevo.",
+      MENSAJE_CORTE_REINTENTAR,
     ],
     [
       "pago de pedido",

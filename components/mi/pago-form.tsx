@@ -7,6 +7,13 @@ import { MedioPagoChips } from "@/components/medio-pago-chips";
 import { MontoInput } from "@/components/monto-input";
 import { SetFormHeader } from "@/components/page-header-context";
 import { AccionesForm } from "@/components/ui/acciones-form";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useFotoSubida } from "@/components/ui/use-foto-subida";
+import { MENSAJE_SUBIDA_FALLIDA, MENSAJE_SUBIDA_FALLIDA_CON_CORTE } from "@/lib/dominio/corte";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import {
   AreaTexto,
   CLASE_CAJA_MONTO,
@@ -27,7 +34,7 @@ import {
   type EncargadoPago,
   type MedioPago,
 } from "@/lib/dominio/pagos-revendedor";
-import { informarPagoRevendedor } from "@/lib/revendedores";
+import { argsInformarPago, informarPagoRevendedor } from "@/lib/revendedores";
 import { ArchivoInvalidoError, subirComprobantePagoRevendedor } from "@/lib/storage";
 import { createClient } from "@/lib/supabase/client";
 import { useEnvio } from "@/components/ui/use-envio";
@@ -82,65 +89,93 @@ export function PagoForm({
   const envio = useEnvio();
   const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
+  const c = useClaveGuardado<ArgsUnaVez<"informar_pago_revendedor">>();
+  const subirFoto = useFotoSubida();
+  const recordarFoco = useDevolverFoco(saving);
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setError(null);
-
+  /** Valida, sube el comprobante y arma lo que se manda; `null` si no se
+   * puede seguir (el error ya está a la vista). */
+  async function armar(): Promise<ArgsUnaVez<"informar_pago_revendedor"> | null> {
     const centavos = parseMontoInput(monto);
     if (centavos === null || centavos <= 0) {
       setError("Ingresá un monto válido.");
-      return;
+      return null;
     }
     if (!medioPago) {
       setError("Elegí cómo pagaste.");
-      return;
+      return null;
     }
     if (comprobanteObligatorio(medioPago) && !archivo) {
       setError("Subí el comprobante de la transferencia.");
-      return;
+      return null;
     }
-
-    if (!envio.empezar()) return;
 
     let imagenPath: string | null = null;
     if (archivo) {
       try {
-        imagenPath = await subirComprobantePagoRevendedor(archivo, vendedorId);
+        imagenPath = await subirFoto(archivo, (f) => subirComprobantePagoRevendedor(f, vendedorId));
       } catch (err) {
         setError(
-          err instanceof ArchivoInvalidoError || err instanceof Error
+          err instanceof ArchivoInvalidoError
             ? err.message
-            : "No se pudo subir el comprobante. Probá de nuevo.",
+            : c.cortePendiente
+              ? MENSAJE_SUBIDA_FALLIDA_CON_CORTE
+              : MENSAJE_SUBIDA_FALLIDA,
         );
-        envio.liberar();
-        return;
+        return null;
       }
     }
 
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await informarPagoRevendedor(supabase, {
-        montoCentavos: centavos,
-        medioPago,
-        fecha,
-        imagenPath,
-        nota: nota.trim() || null,
-      });
+    return argsInformarPago({
+      montoCentavos: centavos,
+      medioPago,
+      fecha,
+      imagenPath,
+      nota: nota.trim() || null,
+    });
+  }
 
-      if (rpcError) {
-        setError(traducirErrorRpc(rpcError.message, ERRORES, "No se pudo guardar el pago. Probá de nuevo."));
-        envio.liberar();
-        return;
-      }
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!envio.empezar()) return;
+    recordarFoco();
+    setError(null);
 
+    // Reintentar no vuelve a validar ni a subir: manda lo mismo que se cortó.
+    const args = c.envioAReintentar() ?? (await armar());
+    if (!args) {
+      envio.liberar();
+      return;
+    }
+
+    const { error: rpcError } = await informarPagoRevendedor(createClient(), c.clave(), args);
+    const que = c.recibir(rpcError, args, { nombre: "tu inicio", href: "/mi" });
+    if (que === "exito") {
       envio.completar();
       router.push("/mi");
       router.refresh();
-    } catch {
-      setError("No se pudo guardar el pago. Probá de nuevo.");
-      envio.liberar();
+      return;
     }
+    if (que === "error") {
+      setError(traducirErrorRpc(rpcError!.message, ERRORES, "No se pudo guardar el pago. Probá de nuevo."));
+    }
+    envio.liberar();
+  }
+
+  /** Cambia un campo: tras un corte, el botón vuelve a decir "Guardar". */
+  function tocar<T>(poner: (valor: T) => void) {
+    return (valor: T) => {
+      poner(valor);
+      c.editar();
+    };
+  }
+
+  function vaciarCampos() {
+    setMonto("");
+    setMedioPago(null);
+    setFecha(hoyISO());
+    setArchivo(null);
+    setNota("");
   }
 
   return (
@@ -177,12 +212,13 @@ export function PagoForm({
           </span>
         </div>
 
+        <CamposBloqueables bloqueado={saving}>
         <SeccionForm titulo="Monto y comprobante">
           <MontoInput
             id="monto"
             label="Monto"
             value={monto}
-            onChange={setMonto}
+            onChange={tocar(setMonto)}
             required
             placeholder="$ 0,00"
             simbolo={null}
@@ -190,7 +226,7 @@ export function PagoForm({
             inputClassName={CLASE_INPUT_MONTO_GRANDE}
           />
 
-          <MedioPagoChips value={medioPago} onChange={setMedioPago} opciones={opciones} />
+          <MedioPagoChips value={medioPago} onChange={tocar(setMedioPago)} opciones={opciones} />
 
           <div className="flex flex-col gap-1.5">
             <span className={CLASE_ETIQUETA}>
@@ -202,7 +238,7 @@ export function PagoForm({
               type="file"
               accept="image/*,.pdf,.heic"
               className="peer sr-only"
-              onChange={(event) => setArchivo(event.target.files?.[0] ?? null)}
+              onChange={(event) => tocar(setArchivo)(event.target.files?.[0] ?? null)}
             />
             <label
               htmlFor="comprobante-pago"
@@ -213,7 +249,7 @@ export function PagoForm({
             {archivo && (
               <button
                 type="button"
-                onClick={() => setArchivo(null)}
+                onClick={() => tocar(setArchivo)(null)}
                 className="inline-flex min-h-11 items-center self-start text-[15px] font-semibold text-text-muted"
               >
                 Quitar archivo
@@ -228,18 +264,32 @@ export function PagoForm({
               type="date"
               required
               value={fecha}
-              onChange={(event) => setFecha(event.target.value)}
+              onChange={(event) => tocar(setFecha)(event.target.value)}
               className="tabular-nums"
             />
           </Campo>
           <Campo id="nota" etiqueta="Nota" opcional>
-            <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={2} />
+            <AreaTexto value={nota} onChange={(event) => tocar(setNota)(event.target.value)} rows={2} />
           </Campo>
         </MasDatos>
 
-        {error && <MensajeError>{error}</MensajeError>}
+        </CamposBloqueables>
 
-        <AccionesForm etiqueta="Avisar que pagué" cargando={saving} cancelarHref="/mi" />
+        <ErrorDeGuardado
+          error={error ? { mensaje: error } : null}
+          guardado={c}
+          ocupado={saving}
+          onCargarOtro={() => {
+            c.cargarOtro(vaciarCampos);
+            setError(null);
+          }}
+        />
+
+        <AccionesForm
+          etiqueta={c.reintentar ? "Reintentar" : "Avisar que pagué"}
+          cargando={saving}
+          cancelarHref="/mi"
+        />
       </form>
     </>
   );

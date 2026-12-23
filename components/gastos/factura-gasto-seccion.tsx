@@ -9,12 +9,18 @@ import { IconReceipt } from "@/components/icons";
 import { Spinner } from "@/components/spinner";
 import { MensajeError } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
+import { conLimite } from "@/lib/con-limite";
 import { listarFacturasDeGastos } from "@/lib/data/gastos";
+import { esCorte, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import { mensajeErrorFacturaGasto, type FacturaGasto } from "@/lib/dominio/gastos";
 import { formatFecha } from "@/lib/fechas";
 import { subirFotoCompra, validarFotoCompra } from "@/lib/foto-compra";
 import { getSignedUrl, getSignedUrls } from "@/lib/storage";
 import { createClient } from "@/lib/supabase/client";
+
+/** Adjuntar el mismo archivo dos veces deja lo mismo: se puede repetir. */
+const MENSAJE_CORTE_ADJUNTAR =
+  "Se cortó la conexión y no sabemos si quedó guardado. Podés probar de nuevo: no se duplica.";
 
 function isPdfPath(path: string): boolean {
   return path.toLowerCase().endsWith(".pdf");
@@ -67,6 +73,8 @@ export function FacturaGastoSeccion({
 }: FacturaGastoSeccionProps) {
   const [estado, setEstado] = useState<Estado>({ fase: "ver" });
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
+  /** Candado contra el doble toque: el estado no llega a tiempo. */
+  const enVuelo = useRef(false);
 
   useEffect(() => {
     // Sin `imagenPath` no hay nada que firmar — el render ya no usa
@@ -85,6 +93,8 @@ export function FacturaGastoSeccion({
 
   /** Guarda la referencia (RPC) de un archivo que ya está en Storage. Desde `subir` o `elegir`. */
   async function adjuntar(path: string) {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
     const desde = estado.fase === "elegir" ? "elegir" : "subir";
     // Conserva la fase (y el `pendingPath` de un reintento) para que el botón gire sin cambiar de pantalla.
     setEstado((e) =>
@@ -93,13 +103,13 @@ export function FacturaGastoSeccion({
         : { fase: "subir", guardando: true, pendingPath: null, error: null },
     );
 
-    const { error: rpcError } = await createClient().rpc("adjuntar_comprobante_gasto", {
-      p_gasto_id: gastoId,
-      p_imagen_path: path,
-    });
+    const { error: rpcError } = await conLimite(
+      createClient().rpc("adjuntar_comprobante_gasto", { p_gasto_id: gastoId, p_imagen_path: path }),
+    );
+    enVuelo.current = false;
 
     if (rpcError) {
-      const error = mensajeErrorFacturaGasto(rpcError.message);
+      const error = esCorte(rpcError) ? MENSAJE_CORTE_ADJUNTAR : mensajeErrorFacturaGasto(rpcError.message);
       // Desde `subir` el archivo ya está en Storage: se guarda el path para
       // reintentar solo la RPC, no la subida.
       setEstado(
@@ -121,14 +131,18 @@ export function FacturaGastoSeccion({
   }
 
   async function handleQuitar() {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
     setEstado({ fase: "quitar", quitando: true, error: null });
 
-    const { error: rpcError } = await createClient().rpc("quitar_comprobante_gasto", {
-      p_gasto_id: gastoId,
-    });
+    const { error: rpcError } = await conLimite(
+      createClient().rpc("quitar_comprobante_gasto", { p_gasto_id: gastoId }),
+    );
+    enVuelo.current = false;
 
     if (rpcError) {
-      setEstado({ fase: "quitar", quitando: false, error: mensajeErrorFacturaGasto(rpcError.message) });
+      const error = esCorte(rpcError) ? MENSAJE_NO_SABEMOS : mensajeErrorFacturaGasto(rpcError.message);
+      setEstado({ fase: "quitar", quitando: false, error });
       return;
     }
 

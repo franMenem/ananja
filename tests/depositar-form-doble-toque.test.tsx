@@ -7,9 +7,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
-const rpc = vi.fn<(nombre: string, args: unknown) => Promise<{ error: { message: string; details?: string } | null }>>(
+const rpc = vi.fn<(nombre: string, args: unknown) => Promise<{ error: { message: string; details?: string; code?: string } | null }>>(
   async () => ({ error: null }),
 );
+
+/** Los argumentos de la operación, adentro de `guardar_una_vez`. */
+const argsDe = (i: number) => (rpc.mock.calls[i][1] as { p_args: Record<string, unknown> }).p_args;
 
 vi.mock("next/link", () => ({
   useLinkStatus: () => ({ pending: false }),
@@ -81,7 +84,7 @@ describe("DepositarForm: doble toque", () => {
   });
 
   it("si falla, muestra el error y se puede volver a guardar", async () => {
-    rpc.mockImplementationOnce(async () => ({ error: { message: "MONTO_INVALIDO" } }));
+    rpc.mockImplementationOnce(async () => ({ error: { message: "MONTO_INVALIDO", code: "P0001" } }));
     await montar();
     await elegirMedioYGuardar();
     expect(push).not.toHaveBeenCalled();
@@ -97,7 +100,7 @@ describe("DepositarForm: doble toque", () => {
 
   it("con saldo insuficiente ofrece 'Guardar igual', que reintenta una sola vez aunque se toque dos veces", async () => {
     rpc.mockImplementationOnce(async () => ({
-      error: { message: "SALDO_INSUFICIENTE", details: JSON.stringify({ disponible: 100 }) },
+      error: { message: "SALDO_INSUFICIENTE", code: "P0001", details: JSON.stringify({ disponible: 100 }) },
     }));
     await montar();
     await elegirMedioYGuardar();
@@ -110,7 +113,7 @@ describe("DepositarForm: doble toque", () => {
       igual.click();
     });
     expect(rpc).toHaveBeenCalledTimes(2);
-    expect(rpc.mock.calls[1][1]).toMatchObject({ p_permitir_negativo: true });
+    expect(argsDe(1)).toMatchObject({ p_permitir_negativo: true });
     expect(push).toHaveBeenCalledTimes(1);
   });
 });

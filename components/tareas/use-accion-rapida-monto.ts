@@ -1,7 +1,11 @@
 import { useRef, useState } from "react";
 
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import type { LugarCorte } from "@/lib/dominio/corte";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { formatMontoDisplay } from "@/lib/money";
+import { createClient } from "@/lib/supabase/client";
 
 /** Resultado de validar el texto del monto contra un tope (disponible en
  * mano) — mismo shape que ya devuelve `validarMontoDeposito`
@@ -13,77 +17,109 @@ type ResultadoValidacionMonto =
   | { tipo: "excede"; centavos: number; topeCentavos: number }
   | { tipo: "invalido" };
 
-type ResultadoRpc = { error: { message: string; details?: string | null } | null };
+type OperacionMonto = "registrar_deposito_cuenta" | "informar_deposito_cuenta";
 
-type UseAccionRapidaMontoArgs = {
+type UseAccionRapidaMontoArgs<O extends OperacionMonto> = {
+  operacion: O;
   /** Monto con el que arranca la hoja (`formatMontoDisplay`, lo hace el hook). */
   montoInicialCentavos: number;
   /** Valida el texto ingresado contra el tope actual. */
   validar: (texto: string, topeCentavos: number, permitirExceso: boolean) => ResultadoValidacionMonto;
-  /** Llama al RPC ya armado con `medio`/`fecha`/lo que necesite — esos
-   * campos siguen siendo estado local del componente, cerrado en este
-   * closure (por eso `ejecutar` no es memoizado por el caller: cada render
-   * pasa una versión fresca que ve el estado más reciente). */
-  ejecutar: (args: { centavos: number; permitirExceso: boolean }) => Promise<ResultadoRpc>;
-  /** Código de error del RPC que significa "te pasaste del tope"
-   * (`SALDO_INSUFICIENTE` / `MONTO_MAYOR_A_DEUDA`) — dispara el estado
-   * "excede" en vez de mostrarse como error de texto. */
+  /** Arma los argumentos con lo que sea estado del componente (medio, foto).
+   * `fecha` es la de hoy, fijada en el primer envío. `mensaje`: no se manda
+   * nada y se muestra eso. No se llama al reintentar. */
+  armar: (args: {
+    centavos: number;
+    permitirExceso: boolean;
+    fecha: string;
+    cortePendiente: boolean;
+  }) => Promise<{ args: ArgsUnaVez<O> } | { mensaje: string }>;
+  hoy: () => string;
+  /** Código de error que significa "te pasaste del tope"
+   * (`SALDO_INSUFICIENTE`) — dispara el estado "excede" en vez de mostrarse
+   * como error de texto. */
   codigoExcede: string;
-  /** Campo dentro de `rpcError.details` (JSON) con el tope real cuando el
-   * RPC devuelve `codigoExcede` ("disponible" / "saldo_centavos"). */
+  /** Campo dentro de `error.details` (JSON) con el tope real cuando viene
+   * `codigoExcede` ("disponible" / "saldo_centavos"). */
   campoTopeEnDetalle: string;
   erroresPorCodigo: Record<string, string>;
   mensajeErrorGenerico: string;
+  /** Dónde mirar si se cortó. */
+  lugar: LugarCorte;
+  /** Vacía los campos del componente (no el monto: ese lo maneja el hook). */
+  vaciar: () => void;
+  /** Error de la base (no corte) que el componente quiera atender. */
+  alError?: (codigo: string) => void;
   /** Se llama tras un guardado exitoso (`refrescarTareas` + `router.refresh()`). */
   onOk: () => void;
 };
 
 /**
  * Estado y flujo compartido de las hojas rápidas de monto de Tareas/Inicio
- * (hoy solo `DepositarRapido`): monto precargado con el tope pero editable,
- * un estado "excede" con las 3 acciones (Usar $tope / Guardar igual /
- * Revisar) cuando el monto escrito o el RPC dicen que se pasa del tope, y
- * un `ref` que evita mandar dos veces con un doble toque. Medio de pago y
- * fecha (cuando aplica) siguen siendo estado de cada componente — el hook
- * no sabe nada de eso, solo de "cuánto" y "cómo se guarda".
+ * (`DepositarRapido` y "Avisé que la pasé"): monto precargado con el tope
+ * pero editable, un estado "excede" con las acciones (Usar $tope / Guardar
+ * igual / Revisar) cuando el monto escrito o la base dicen que se pasa del
+ * tope, un `ref` que evita mandar dos veces con un doble toque, y la clave
+ * contra duplicados: tras un corte, "Reintentar" manda lo mismo, y cerrar y
+ * reabrir conserva lo escrito.
  */
-export function useAccionRapidaMonto({
+export function useAccionRapidaMonto<O extends OperacionMonto>({
+  operacion,
   montoInicialCentavos,
   validar,
-  ejecutar,
+  armar,
+  hoy,
   codigoExcede,
   campoTopeEnDetalle,
   erroresPorCodigo,
   mensajeErrorGenerico,
+  lugar,
+  vaciar,
+  alError,
   onOk,
-}: UseAccionRapidaMontoArgs) {
+}: UseAccionRapidaMontoArgs<O>) {
   const enviando = useRef(false);
+  const clave = useClaveGuardado<ArgsUnaVez<O>>();
   const [abierto, setAbierto] = useState(false);
   const [monto, setMonto] = useState(formatMontoDisplay(montoInicialCentavos));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [excedeCentavos, setExcedeCentavos] = useState<number | null>(null);
 
-  function abrir() {
+  function reiniciar() {
     setMonto(formatMontoDisplay(montoInicialCentavos));
     setError(null);
     setExcedeCentavos(null);
+  }
+
+  function abrir() {
+    // Con un corte sin resolver se conserva lo escrito.
+    if (!clave.cortePendiente) reiniciar();
+    setError(null);
     setAbierto(true);
   }
 
   function cerrar() {
+    if (enviando.current) return;
     setAbierto(false);
+    if (clave.cerrar()) vaciar();
+  }
+
+  /** Cambio a mano del monto. */
+  function escribirMonto(texto: string) {
+    setMonto(texto);
+    clave.editar();
   }
 
   async function enviar(opts?: { permitirExceso?: boolean; montoFijoCentavos?: number }) {
     if (enviando.current) return;
     setError(null);
     const permitirExceso = opts?.permitirExceso ?? false;
+    // Reintentar (sin opciones) manda lo mismo: no valida ni vuelve a armar.
+    const previo = opts ? null : clave.envioAReintentar();
 
-    let centavos: number;
-    if (opts?.montoFijoCentavos !== undefined) {
-      centavos = opts.montoFijoCentavos;
-    } else {
+    let centavos = opts?.montoFijoCentavos ?? 0;
+    if (!previo && opts?.montoFijoCentavos === undefined) {
       const validacion = validar(monto, montoInicialCentavos, permitirExceso);
       if (validacion.tipo === "invalido") {
         setError("Revisá el monto.");
@@ -98,34 +134,53 @@ export function useAccionRapidaMonto({
 
     enviando.current = true;
     setGuardando(true);
-    let rpcError: { message: string; details?: string | null } | null = null;
     try {
-      ({ error: rpcError } = await ejecutar({ centavos, permitirExceso }));
-    } catch {
-      rpcError = { message: "RED" };
-    } finally {
-      enviando.current = false;
-      setGuardando(false);
-    }
+      let args = previo;
+      if (!args) {
+        const armado = await armar({
+          centavos,
+          permitirExceso,
+          fecha: clave.fijar("fecha", hoy),
+          cortePendiente: clave.cortePendiente,
+        });
+        if ("mensaje" in armado) {
+          setError(armado.mensaje);
+          return;
+        }
+        args = armado.args;
+      }
 
-    if (rpcError) {
-      if (rpcError.message === codigoExcede) {
+      const { error: rpcError } = await guardarUnaVez(createClient(), clave.clave(), operacion, args);
+      const que = clave.recibir(rpcError, args, lugar);
+      if (que === "exito") {
+        setExcedeCentavos(null);
+        setAbierto(false);
+        vaciar();
+        onOk();
+        return;
+      }
+      if (que !== "error") {
+        // El mensaje, "Reintentar" y "Cargar otro" los pone la clave.
+        setExcedeCentavos(null);
+        return;
+      }
+      if (rpcError!.message === codigoExcede) {
         let tope = 0;
         try {
-          const detalle = JSON.parse(rpcError.details ?? "{}") as Record<string, number | undefined>;
+          const detalle = JSON.parse(rpcError!.details || "{}") as Record<string, number | undefined>;
           tope = detalle[campoTopeEnDetalle] ?? 0;
         } catch {
           tope = 0;
         }
         setExcedeCentavos(tope);
-      } else {
-        setError(traducirErrorRpc(rpcError.message, erroresPorCodigo, mensajeErrorGenerico));
+        return;
       }
-      return;
+      alError?.(rpcError!.message);
+      setError(traducirErrorRpc(rpcError!.message, erroresPorCodigo, mensajeErrorGenerico));
+    } finally {
+      enviando.current = false;
+      setGuardando(false);
     }
-
-    setAbierto(false);
-    onOk();
   }
 
   /** "Usar $tope": guarda directamente ese monto (nunca puede "exceder" su
@@ -142,12 +197,22 @@ export function useAccionRapidaMonto({
     setExcedeCentavos(null);
   }
 
+  /** "Cargar otro": vacía todo y renueva la clave. */
+  function cargarOtro() {
+    clave.cargarOtro(() => {
+      reiniciar();
+      vaciar();
+    });
+    setError(null);
+  }
+
   return {
+    clave,
     abierto,
     abrir,
     cerrar,
     monto,
-    setMonto,
+    setMonto: escribirMonto,
     guardando,
     error,
     setError,
@@ -155,6 +220,6 @@ export function useAccionRapidaMonto({
     enviar,
     usarExcedente,
     descartarExceso,
+    cargarOtro,
   };
 }
-

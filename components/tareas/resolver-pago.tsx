@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { useAccionRapida } from "@/components/tareas/use-accion-rapida";
+import { MENSAJE_NO_SABEMOS_RECARGA } from "@/lib/dominio/corte";
 import { MENSAJE_PAGO_YA_RESUELTO } from "@/lib/dominio/pagos-revendedor";
 import { createClient } from "@/lib/supabase/client";
 
@@ -49,6 +50,7 @@ export function ResolverPago({
     await ejecutar(async () => supabase.rpc("confirmar_pago_revendedor", { p_pago_id: pagoId }), {
       erroresPorCodigo: ERRORES,
       mensajeErrorGenerico: "No se pudo guardar. Probá de nuevo.",
+      mensajeSinRespuesta: MENSAJE_NO_SABEMOS_RECARGA,
       onExito: volverATareas,
     });
   }
@@ -64,6 +66,7 @@ export function ResolverPago({
       {
         erroresPorCodigo: ERRORES,
         mensajeErrorGenerico: "No se pudo guardar. Probá de nuevo.",
+        mensajeSinRespuesta: MENSAJE_NO_SABEMOS_RECARGA,
         onExito: volverATareas,
       },
     );

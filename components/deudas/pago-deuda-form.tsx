@@ -4,15 +4,21 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { AccionesForm } from "@/components/ui/acciones-form";
-import { CLASE_CAJA_MONTO, CLASE_INPUT_MONTO_GRANDE, MensajeError } from "@/components/ui/campo";
+import { CLASE_CAJA_MONTO, CLASE_INPUT_MONTO_GRANDE } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
 import { MontoInput } from "@/components/monto-input";
 import { CamposPagoCaja } from "@/components/pagos/campos-pago-caja";
 import { convertirUsdAPesos } from "@/lib/dominio/calculos";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
-import { registrarPagoDeuda } from "@/lib/deudas";
+import { argsRegistrarPagoDeuda, registrarPagoDeuda } from "@/lib/deudas";
 import { hoyISO } from "@/lib/fechas";
 import { formatMonto, formatMontoDisplay, parseMontoInput } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Enums } from "@/lib/types";
 
 type MedioPago = Enums<"medio_pago">;
@@ -65,7 +71,9 @@ export function PagoDeudaForm({
   const [medioPago, setMedioPago] = useState<MedioPago | null>(null);
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const envio = useEnvio();
+  const c = useClaveGuardado<ArgsUnaVez<"registrar_pago_deuda">>();
+  const recordarFoco = useDevolverFoco(envio.ocupado);
   const [formError, setFormError] = useState<string | null>(null);
 
   function handleMontoChange(value: string) {
@@ -83,28 +91,20 @@ export function PagoDeudaForm({
     }
   }
 
-  function handleRpcError(error: { message?: string }) {
-    setFormError(
-      traducirErrorRpc(error.message, ERRORES_PAGO_DEUDA, "No se pudo registrar el pago. Probá de nuevo."),
-    );
-  }
-
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setFormError(null);
-
+  /** Valida y arma lo que se manda; `null` si hay un error (ya a la vista). */
+  function armar(): ArgsUnaVez<"registrar_pago_deuda"> | null {
     const montoCentavos = parseMontoInput(montoInput);
     if (montoCentavos === null || montoCentavos <= 0) {
       setFormError("Ingresá un monto válido.");
-      return;
+      return null;
     }
     if (montoCentavos > restanteCentavos) {
       setFormError("El pago supera lo que resta de la deuda.");
-      return;
+      return null;
     }
     if (!medioPago) {
       setFormError("Elegí de qué cuenta sale la plata.");
-      return;
+      return null;
     }
 
     let montoCajaCentavos: number | undefined;
@@ -112,54 +112,84 @@ export function PagoDeudaForm({
       const parsed = parseMontoInput(montoCajaInput);
       if (parsed === null || parsed <= 0) {
         setFormError("Ingresá cuántos pesos salen de la cuenta.");
-        return;
+        return null;
       }
       montoCajaCentavos = parsed;
     }
 
-    setSubmitting(true);
-    try {
-      const supabase = createClient();
-      const { error } = await registrarPagoDeuda(supabase, {
-        deudaId,
-        montoCentavos,
-        medioPago,
-        fecha,
-        montoCajaCentavos,
-        nota: nota.trim() || undefined,
-      });
+    return argsRegistrarPagoDeuda({
+      deudaId,
+      montoCentavos,
+      medioPago,
+      fecha,
+      montoCajaCentavos,
+      nota: nota.trim() || undefined,
+    });
+  }
 
-      if (error) {
-        handleRpcError(error);
-        setSubmitting(false);
-        return;
-      }
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setFormError(null);
+    // Reintentar no vuelve a validar: lo que resta puede haber bajado ya.
+    const args = c.envioAReintentar() ?? armar();
+    if (!args || !envio.empezar()) return;
+    recordarFoco();
 
+    const { error } = await registrarPagoDeuda(createClient(), c.clave(), args);
+    const que = c.recibir(error, args, { nombre: "Deudas", href: "/plata/deudas" });
+    if (que === "exito") {
+      envio.completar();
       router.push("/plata/deudas");
       router.refresh();
-    } catch {
-      handleRpcError({});
-      setSubmitting(false);
+      return;
     }
+    if (que === "error") {
+      setFormError(
+        traducirErrorRpc(error!.message, ERRORES_PAGO_DEUDA, "No se pudo registrar el pago. Probá de nuevo."),
+      );
+    }
+    envio.liberar();
+  }
+
+  /** Cambia un campo: tras un corte, el botón vuelve a decir "Guardar". */
+  function tocar<T>(poner: (valor: T) => void) {
+    return (valor: T) => {
+      poner(valor);
+      c.editar();
+    };
+  }
+
+  function vaciarCampos() {
+    setMontoCajaTocado(false);
+    handleMontoChange(formatMontoDisplay(restanteCentavos));
+    setMontoCajaInput(
+      moneda === "USD" && dolarCentavos !== null
+        ? formatMontoDisplay(convertirUsdAPesos(restanteCentavos, dolarCentavos))
+        : "",
+    );
+    setMedioPago(null);
+    setFecha(hoyISO());
+    setNota("");
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 pb-8">
+      <CamposBloqueables bloqueado={envio.ocupado}>
       <CamposPagoCaja
         idPrefix="pago"
         tituloSeccion="¿Cuánto pagás?"
         montoLabel={moneda === "USD" ? "USD que pagás" : "Monto"}
         montoValue={montoInput}
-        onMontoChange={handleMontoChange}
+        onMontoChange={tocar(handleMontoChange)}
         montoSimbolo={moneda === "USD" ? "USD" : "$"}
         captionMonto={`Resta ${formatMonto(moneda, restanteCentavos)}.`}
         medioLabel="¿De qué cuenta sale la plata?"
         medioValue={medioPago}
-        onMedioChange={setMedioPago}
+        onMedioChange={tocar(setMedioPago)}
         fecha={fecha}
-        onFechaChange={setFecha}
+        onFechaChange={tocar(setFecha)}
         nota={nota}
-        onNotaChange={setNota}
+        onNotaChange={tocar(setNota)}
         extra={
           moneda === "USD" && (
             <div className="flex flex-col gap-2">
@@ -170,6 +200,7 @@ export function PagoDeudaForm({
                 onChange={(valor) => {
                   setMontoCajaTocado(true);
                   setMontoCajaInput(valor);
+                  c.editar();
                 }}
                 required
                 placeholder="0,00"
@@ -186,9 +217,23 @@ export function PagoDeudaForm({
         }
       />
 
-      {formError && <MensajeError>{formError}</MensajeError>}
+      </CamposBloqueables>
 
-      <AccionesForm etiqueta="Registrar pago" cargando={submitting} cancelarHref="/plata/deudas" />
+      <ErrorDeGuardado
+        error={formError ? { mensaje: formError } : null}
+        guardado={c}
+        ocupado={envio.ocupado}
+        onCargarOtro={() => {
+          c.cargarOtro(vaciarCampos);
+          setFormError(null);
+        }}
+      />
+
+      <AccionesForm
+        etiqueta={c.reintentar ? "Reintentar" : "Registrar pago"}
+        cargando={envio.ocupado}
+        cancelarHref="/plata/deudas"
+      />
     </form>
   );
 }
