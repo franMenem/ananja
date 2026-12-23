@@ -359,13 +359,15 @@ describe("un 502 sin código es un corte en las ferias", () => {
   });
 });
 
-describe("«Cargar otro» vuelve a leer el stock", () => {
+// Con mala señal, `router.refresh()` puede recargar la página entera y borrar lo
+// que se empieza a cargar: la coordinadora relee solo sus lotes.
+describe("«Cargar otro» no refresca la página", () => {
   async function cortarYCargarOtro(confirmar: () => Promise<void>) {
     respuestas = [CORTE];
     await confirmar();
     refresh.mockClear();
     await clic("Cargar otro");
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
   }
 
   it("venta propia de la revendedora", async () => {
@@ -386,26 +388,6 @@ describe("«Cargar otro» vuelve a leer el stock", () => {
     );
     await clic("Efectivo");
     await cortarYCargarOtro(enviar);
-  });
-
-  it("sin red no refresca: Next recargaría la página", async () => {
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    await montar(
-      <VentaCoordinador
-        coordinadorId="v1"
-        coordinadorNombre="Persona"
-        productos={[{ id: "p1", nombre: "Botella 500 ml" }]}
-        modo="propia"
-        etiqueta="Vendí yo"
-      />,
-    );
-    await clic("Vendí yo");
-    respuestas = [CORTE];
-    await clic("Confirmar");
-    refresh.mockClear();
-    await clic("Cargar otro");
-    expect(refresh).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 
   it("venta de la coordinadora", async () => {
@@ -441,7 +423,7 @@ describe("«Cargar otro» vuelve a leer el stock", () => {
     const antes = lecturas;
     refresh.mockClear();
     await clic("Cargar otro");
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
     expect(lecturas).toBe(antes + 1);
   });
 });

@@ -441,9 +441,6 @@ export function VentaForm({
           onCargarOtro={() => {
             c.cargarOtro(vaciar);
             setError(null);
-            // Lo que se intentó quizá ya salió: que se vea el stock de ahora. Sin
-            // red no: Next recarga la página entera si la lectura falla.
-            if (navigator.onLine) router.refresh();
           }}
         />
 

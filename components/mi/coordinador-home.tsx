@@ -354,8 +354,6 @@ function EntregarSheet({
     clave.cargarOtro(() => setCampos(inicial()));
     setError(null);
     setLectura((n) => n + 1);
-    // Sin red Next recargaría la página entera.
-    if (navigator.onLine) router.refresh();
   }
 
   return (
