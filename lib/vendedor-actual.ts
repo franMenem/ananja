@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { obtenerVendedorPorUserId } from "@/lib/rol-vendedor";
+import { suscribirSesionRecuperada } from "@/lib/sesion-vencida";
 import { createClient } from "@/lib/supabase/client";
 import type { Tables } from "@/lib/types";
 
@@ -47,6 +48,9 @@ export function resetVendedorActualCache() {
  * Hook de conveniencia: `{ vendedor, loading }` del usuario logueado.
  * `vendedor` queda en `null` tanto mientras carga como si el usuario no
  * tiene una fila en `vendedores` (caso VENDEDOR_NO_REGISTRADO).
+ *
+ * Al recuperar la sesión vuelve a leer, sin pasar por `loading`. Un `null` (la
+ * relectura falló) no reemplaza a un vendedor ya cargado ni queda en caché.
  */
 export function useVendedorActual() {
   const [vendedor, setVendedor] = useState<VendedorActual | null>(null);
@@ -57,12 +61,26 @@ export function useVendedorActual() {
 
     fetchVendedorActual().then((v) => {
       if (cancelled) return;
-      setVendedor(v);
+      // Una lectura vieja sin sesión no pisa a la que ya trajo la relectura.
+      setVendedor((antes) => v ?? antes);
       setLoading(false);
+    });
+
+    const soltar = suscribirSesionRecuperada(() => {
+      fetchVendedorActual().then(
+        (v) => {
+          if (!v) resetVendedorActualCache();
+          if (cancelled || !v) return;
+          setVendedor(v);
+          setLoading(false);
+        },
+        () => resetVendedorActualCache(),
+      );
     });
 
     return () => {
       cancelled = true;
+      soltar();
     };
   }, []);
 

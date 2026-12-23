@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { suscribirSesionRecuperada } from "@/lib/sesion-vencida";
+
 /**
  * Carga de datos de una pantalla cliente, modelada como UN estado en vez de
  * `loading` + `error` + `data` sueltos (que tratan un fallo de red/RLS como
@@ -23,6 +25,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *   render sin disparar nada: se usa siempre la versión más reciente.
  * - `activo: false` pospone la carga (p. ej. un selector que carga recién al
  *   abrirse); el estado queda en `cargando` hasta que se active.
+ * - Al recuperar la sesión se vuelve a leer (lo leído sin sesión pudo venir
+ *   vacío). Con datos ya a la vista no pasa por `cargando`, y si la relectura
+ *   falla se quedan los que había.
  */
 export type EstadoCarga<T> =
   | { tipo: "cargando" }
@@ -46,6 +51,37 @@ export function useCarga<T>(
     cargarRef.current = cargar;
   });
 
+  const tipo = useRef(estado.tipo);
+  const montado = useRef(false);
+  const leyendo = useRef(false);
+  useEffect(() => {
+    tipo.current = estado.tipo;
+  });
+
+  useEffect(() => {
+    montado.current = true;
+    async function releer() {
+      // Sin datos, o con una lectura en curso: se lee de nuevo como siempre.
+      if (tipo.current !== "listo" || leyendo.current) {
+        setIntento((n) => n + 1);
+        return;
+      }
+      const numero = ++secuencia.current;
+      try {
+        const { data, error } = await cargarRef.current();
+        if (error || !montado.current || numero !== secuencia.current) return;
+        setEstado({ tipo: "listo", datos: data });
+      } catch (err) {
+        console.error("useCarga", err);
+      }
+    }
+    const soltar = suscribirSesionRecuperada(() => void releer());
+    return () => {
+      montado.current = false;
+      soltar();
+    };
+  }, []);
+
   useEffect(() => {
     if (!activo) return;
     const numero = ++secuencia.current;
@@ -54,6 +90,7 @@ export function useCarga<T>(
 
     async function load() {
       setEstado({ tipo: "cargando" });
+      leyendo.current = true;
       try {
         const { data, error } = await cargarRef.current();
         if (!vigente()) return;
@@ -62,6 +99,8 @@ export function useCarga<T>(
         console.error("useCarga", err);
         if (!vigente()) return;
         setEstado({ tipo: "error", mensaje: MENSAJE_POR_DEFECTO });
+      } finally {
+        if (numero === secuencia.current) leyendo.current = false;
       }
     }
 

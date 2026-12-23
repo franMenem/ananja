@@ -9,11 +9,16 @@ import {
   normalizarEmail,
   resolverUrlSitio,
 } from "@/lib/dominio/invitaciones";
+import {
+  CampoEmail,
+  CampoPassword,
+  CLASE_ETIQUETA_INGRESO,
+  mensajeErrorIngreso,
+} from "@/components/auth/campos-ingreso";
 import { BotonAccion } from "@/components/boton-accion";
 import { MENSAJE_SIN_CONEXION } from "@/components/ui/use-confirmacion";
 import { useEnvio } from "@/components/ui/use-envio";
 import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
-import { NEGOCIO } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
 
 type LoginFormProps = {
@@ -21,16 +26,6 @@ type LoginFormProps = {
   aviso: string | null;
 };
 
-/** Cada causa dice lo suyo: "Incorrectos" solo cuando el servidor lo dijo. */
-function mensajeErrorIngreso(respuesta: { error: { code?: string; status?: number } | object | null }): string {
-  const error = respuesta.error as { code?: string; status?: number };
-  if (esRespuestaCorte(respuesta) || error.status === 0) return MENSAJE_SIN_CONEXION;
-  if (error.status === 429) return "Demasiados intentos. Esperá unos minutos y probá de nuevo.";
-  if (error.code === "invalid_credentials") return "Email o contraseña incorrectos.";
-  return "No se pudo ingresar. Probá de nuevo en un rato.";
-}
-
-const labelClass = "text-[14px] text-text-muted";
 const submitClass =
   "mt-1 flex min-h-[54px] items-center justify-center bg-primary text-[16px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45";
 
@@ -115,32 +110,12 @@ export function LoginForm({ aviso }: LoginFormProps) {
   const avisoTexto =
     aviso === "link" ? "El link venció o ya se usó. Pedí uno nuevo con “¿Olvidaste tu contraseña?”." : null;
 
-  const campoEmail = (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor="email" className={labelClass}>
-        Email
-      </label>
-      <input
-        id="email"
-        name="email"
-        type="email"
-        inputMode="email"
-        autoComplete="email"
-        required
-        value={email}
-        onChange={(event) => setEmail(event.target.value)}
-        className={`min-h-11 border-0 border-b bg-transparent text-base text-text ${
-          email ? "border-primary" : "border-border"
-        } focus:border-primary`}
-        placeholder={`equipo@${NEGOCIO.id}.co`}
-      />
-    </div>
-  );
+  const campoEmail = <CampoEmail id="email" value={email} onChange={setEmail} />;
 
   if (modo === "recuperar") {
     return (
       <form onSubmit={handleRecuperar} className="flex flex-col gap-5">
-        <span className="text-[14px] text-text-muted">Recuperar contraseña</span>
+        <span className={CLASE_ETIQUETA_INGRESO}>Recuperar contraseña</span>
 
         {enviado ? (
           <p role="status" className="border-l-2 border-mark pl-3 text-[16px] text-text">
@@ -177,7 +152,7 @@ export function LoginForm({ aviso }: LoginFormProps) {
 
   return (
     <form onSubmit={handleIngresar} className="flex flex-col gap-5">
-      <span className="text-[14px] text-text-muted">Cuenta del equipo</span>
+      <span className={CLASE_ETIQUETA_INGRESO}>Cuenta del equipo</span>
 
       {avisoTexto && (
         <p role="alert" className="border-l-2 border-accent pl-3 text-[16px] text-accent">
@@ -187,24 +162,7 @@ export function LoginForm({ aviso }: LoginFormProps) {
 
       {campoEmail}
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="password" className={labelClass}>
-          Contraseña
-        </label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          className={`min-h-11 border-0 border-b bg-transparent text-base text-text ${
-            password ? "border-primary" : "border-border"
-          } focus:border-primary`}
-          placeholder="••••••••"
-        />
-      </div>
+      <CampoPassword id="password" value={password} onChange={setPassword} />
 
       {error && (
         <p role="alert" className="text-[14px] text-accent">

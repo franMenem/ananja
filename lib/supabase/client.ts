@@ -1,6 +1,7 @@
 import { createBrowserClient } from "@supabase/ssr";
 
 import { NEGOCIO } from "@/lib/negocio";
+import { fetchConSesion } from "@/lib/supabase/fetch-con-sesion";
 import type { Database } from "@/lib/types";
 
 /**
@@ -23,12 +24,16 @@ import type { Database } from "@/lib/types";
  * debería producir falsos positivos en desarrollo — reemplazar por un
  * `SchemaName` genérico el día que `lib/types.ts` describa ambos schemas.
  */
-export function createClient() {
+export function createClient(): ReturnType<typeof createBrowserClient<Database>> {
   return createBrowserClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       db: { schema: NEGOCIO.schema as "public" },
+      // Avisa si un pedido salió sin sesión (ver `fetch-con-sesion.ts`).
+      global: {
+        fetch: fetchConSesion(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, () => createClient().auth.getSession()),
+      },
       cookieOptions: {
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
