@@ -68,6 +68,20 @@ describe("fetchConSesion", () => {
     expect(avisos).toBe(1);
   });
 
+  it.each([
+    ["la sesión ya tiene otro token", { access_token: "nuevo" }, null, 0],
+    ["es el mismo token", { access_token: "viejo" }, null, 1],
+    ["no se pudo leer la sesión", { access_token: "nuevo" }, new Error("sin red"), 1],
+  ])("401 con token cuando %s", async (_, session, error, esperados) => {
+    await pedir("/rest/v1/tabla", { token: "viejo", estado: 401, leerSesion: async () => ({ data: { session }, error }) });
+    expect(avisos).toBe(esperados);
+  });
+
+  it("401 con token y la lectura lanza: avisa", async () => {
+    await pedir("/rest/v1/tabla", { token: "viejo", estado: 401, leerSesion: () => Promise.reject(new Error("sin red")) });
+    expect(avisos).toBe(1);
+  });
+
   it("no mira /auth/v1", async () => {
     await pedir("/auth/v1/token", { estado: 401 });
     expect(avisos).toBe(0);
