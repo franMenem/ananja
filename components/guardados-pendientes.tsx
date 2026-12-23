@@ -123,6 +123,17 @@ export function GuardadosPendientes() {
   );
   const texto = useSyncExternalStore(suscribirLibreta, () => textoPendientes(userId), () => "");
   useSyncExternalStore(suscribirVista, versionVista, () => 0);
+  // Con el reloj corrido un envío puede figurar en el futuro. Se mira contra la
+  // hora real (no `ahora`, que puede ser vieja) y se lo trata como maduro.
+  const adelantadas = useSyncExternalStore(
+    suscribirLibreta,
+    () =>
+      parsearPendientes(textoPendientes(userId), userId ?? "")
+        .filter((e) => e.ultimoEnvio > Date.now())
+        .map((e) => e.clave)
+        .join(" "),
+    () => "",
+  );
   const [ahora, setAhora] = useState(() => Date.now());
   const [lineas, setLineas] = useState<Record<string, Linea>>({});
   const [descartando, setDescartando] = useState<GuardadoPendiente | null>(null);
@@ -135,14 +146,14 @@ export function GuardadosPendientes() {
   const entradas = userId ? parsearPendientes(texto, userId) : [];
   const maduraEn = (e: GuardadoPendiente) => e.ultimoEnvio + ESPERA_ENVIADO_MS;
 
+  const madura = (e: GuardadoPendiente) => maduraEn(e) <= ahora || adelantadas.split(" ").includes(e.clave);
   // Las que salieron hace poco aparecen solas al cumplir los 30 s.
-  const proxima = Math.min(
-    ...entradas.filter((e) => e.estado === "enviado" && maduraEn(e) > ahora).map(maduraEn),
-  );
+  const proxima = Math.min(...entradas.filter((e) => e.estado === "enviado" && !madura(e)).map(maduraEn));
   useEffect(() => {
     if (!Number.isFinite(proxima)) return;
     // Con margen: un temporizador puede adelantarse un milisegundo.
-    const reloj = setTimeout(() => setAhora(Date.now()), Math.max(proxima - Date.now(), 0) + 50);
+    const espera = Math.min(Math.max(proxima - Date.now(), 0) + 50, ESPERA_ENVIADO_MS);
+    const reloj = setTimeout(() => setAhora(Date.now()), espera);
     return () => clearTimeout(reloj);
   }, [proxima, ahora]);
 
@@ -163,7 +174,7 @@ export function GuardadosPendientes() {
   // Sin su entrada no queda nada que descartar (ni se reabre con otra).
   if (descartando && !entradas.some((e) => e.clave === descartando.clave)) setDescartando(null);
 
-  const visible = (e: GuardadoPendiente) => !estaALaVista(e.clave) && (e.estado === "corte" || maduraEn(e) <= ahora);
+  const visible = (e: GuardadoPendiente) => !estaALaVista(e.clave) && (e.estado === "corte" || madura(e));
   const porClave = new Map<string, Linea>();
   for (const e of entradas) {
     if (visible(e)) porClave.set(e.clave, { ...(lineas[e.clave] ?? { ocupada: false, terminada: false }), entrada: e });

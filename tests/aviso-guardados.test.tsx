@@ -233,6 +233,21 @@ describe("aviso de guardados sin confirmar", () => {
     expect(aviso()).not.toBeNull();
   });
 
+  it.each(["enviado", "corte"])("un «%s» con la hora en el futuro (reloj corrido) se ve ya y no arma esperas largas", async (estado) => {
+    const reloj = vi.spyOn(globalThis, "setTimeout");
+    const futuro = Date.now() + 30 * 86_400_000;
+    window.localStorage.setItem(
+      "ananja.guardados-pendientes.u1",
+      JSON.stringify([
+        { clave: "k1", operacion: "crear_gasto", args: {}, userId: "u1", desde: futuro, ultimoEnvio: futuro, estado, dudoso: false, huboOtro: false },
+      ]),
+    );
+    await montar();
+    expect(texto()).toContain("Quedó sin confirmar: un gasto");
+    expect(reloj.mock.calls.filter(([, ms]) => (ms ?? 0) > 30_050)).toEqual([]);
+    reloj.mockRestore();
+  });
+
   it("se entera de lo que anota otra pestaña", async () => {
     await montar();
     window.localStorage.setItem(
