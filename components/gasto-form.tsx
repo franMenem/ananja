@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { CategoriaSelect, MENSAJE_ALTA_ABIERTA } from "@/app/(app)/gastos/categoria-select";
@@ -79,6 +79,10 @@ export function GastoForm({ volverA }: GastoFormProps) {
   const recordarFoco = useDevolverFoco(saving);
   const [altaCategoria, setAltaCategoria] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cambioAlta = useCallback((abierta: boolean) => {
+    setAltaCategoria(abierta);
+    if (!abierta) setError((e) => (e === MENSAJE_ALTA_ABIERTA ? null : e));
+  }, []);
   const lugar = { nombre: "Gastos", href: "/gastos" };
 
   function handleFotoChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -217,7 +221,7 @@ export function GastoForm({ volverA }: GastoFormProps) {
           inputClassName={CLASE_INPUT_MONTO_GRANDE}
         />
 
-        <CategoriaSelect value={categoriaId} onChange={tocar(setCategoriaId)} onAltaAbierta={setAltaCategoria} />
+        <CategoriaSelect value={categoriaId} onChange={tocar(setCategoriaId)} onAltaAbierta={cambioAlta} />
       </SeccionForm>
 
       <SeccionForm titulo="¿De qué cuenta sale la plata?">

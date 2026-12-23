@@ -1,7 +1,5 @@
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { useRefrescarTareas } from "@/components/tareas-badge";
 import { conLimite } from "@/lib/con-limite";
 import { esCorte, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
@@ -37,10 +35,6 @@ type OpcionesEjecutar = {
  */
 export function useAccionRapida() {
   const enVuelo = useRef(false);
-  /** La hoja está diciendo "no sabemos si se hizo, fijate". */
-  const sinRespuesta = useRef(false);
-  const router = useRouter();
-  const refrescarTareas = useRefrescarTareas();
   const [abierto, setAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,16 +46,11 @@ export function useAccionRapida() {
 
   function cerrar() {
     setAbierto(false);
-    if (!sinRespuesta.current) return;
-    sinRespuesta.current = false;
-    refrescarTareas();
-    router.refresh();
   }
 
   async function ejecutar(rpcCall: () => PromiseLike<ResultadoRpc>, opts: OpcionesEjecutar) {
     if (enVuelo.current) return;
     enVuelo.current = true;
-    sinRespuesta.current = false;
     setGuardando(true);
     setError(null);
     // `rpcCall` se llama adentro de la promesa: si lanza, también es un corte.
@@ -75,10 +64,11 @@ export function useAccionRapida() {
         return;
       }
       const conocido = traducirErrorRpc(rpcError.message, opts.erroresPorCodigo, "");
-      const corte = !conocido && (esCorte(rpcError) || rpcError.code === "57014");
-      sinRespuesta.current = corte;
       setError(
-        conocido || (corte ? (opts.mensajeSinRespuesta ?? MENSAJE_NO_SABEMOS) : opts.mensajeErrorGenerico),
+        conocido ||
+          (esCorte(rpcError) || rpcError.code === "57014"
+            ? (opts.mensajeSinRespuesta ?? MENSAJE_NO_SABEMOS)
+            : opts.mensajeErrorGenerico),
       );
       return;
     }

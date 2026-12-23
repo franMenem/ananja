@@ -234,9 +234,9 @@ export function AjustarSaldoButton({
             label="Monto"
             value={montoInput}
             onChange={(texto) => {
-            setMontoInput(texto);
-            if (!mismoMonto(montoInput, texto)) c.editar();
-          }}
+              setMontoInput(texto);
+              if (!mismoMonto(montoInput, texto)) c.editar();
+            }}
             required
             placeholder="$ 0,00"
             simbolo={null}

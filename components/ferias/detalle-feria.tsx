@@ -83,7 +83,6 @@ export function DetalleFeria({
     if (rpcError) {
       if (esCorte(rpcError) || rpcError.code === "57014") {
         setError(MENSAJE_NO_SABEMOS_RECARGA);
-        router.refresh();
       } else setError(mensajeErrorFeria(rpcError.message));
       return false;
     }

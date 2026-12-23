@@ -3,7 +3,7 @@
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 
 import { CategoriaSelect, MENSAJE_ALTA_ABIERTA } from "@/app/(app)/gastos/categoria-select";
 import { FormPage } from "@/components/app/form-page";
@@ -19,7 +19,7 @@ import { insumoDeMovimientos, tituloGasto } from "@/lib/dominio/gastos";
 import { createClient } from "@/lib/supabase/client";
 import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { useEnvio } from "@/components/ui/use-envio";
-import { conLimite } from "@/lib/con-limite";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { esCorte, lanzarSiEsCorte, MENSAJE_CORTE_REPETIBLE, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import { formatCentavos, parseMontoInput } from "@/lib/money";
 import { useVendedorActual } from "@/lib/vendedor-actual";
@@ -66,6 +66,10 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
   const saving = envio.ocupado;
   const [altaCategoria, setAltaCategoria] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cambioAlta = useCallback((abierta: boolean) => {
+    setAltaCategoria(abierta);
+    if (!abierta) setError((e) => (e === MENSAJE_ALTA_ABIERTA ? null : e));
+  }, []);
 
   const borrado = useConfirmacion();
 
@@ -77,13 +81,16 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
     return obtenerGasto(supabase, id);
   }
 
-  function aplicarGasto(row: GastoRow) {
-    setCarga({ estado: "listo", gasto: row });
+  /** Los campos se llenan al abrir la edición: una lectura que llega después
+   * no pisa lo que se está escribiendo. */
+  function editar(row: GastoRow) {
     setMonto(formatCentavos(row.monto_centavos).replace("$ ", ""));
     setCategoriaId(row.categoria_id);
     setMedioPago(row.medio_pago);
     setFecha(row.fecha);
     setNota(row.nota ?? "");
+    setError(null);
+    setEditing(true);
   }
 
   useEffect(() => {
@@ -96,8 +103,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
       const resultado = await fetchGasto();
       if (cancelled) return;
 
-      if (resultado.estado === "listo") aplicarGasto(resultado.gasto);
-      else setCarga(resultado);
+      setCarga(resultado);
     }
 
     load();
@@ -111,9 +117,8 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
   /** No se sabe si se guardó o se borró: traer lo que hay. Si tampoco se
    * puede leer, queda lo que estaba a la vista. */
   async function releer() {
-    const resultado = await fetchGasto();
-    if (resultado.estado === "listo") aplicarGasto(resultado.gasto);
-    else if (resultado.estado === "no_encontrado") setCarga(resultado);
+    const resultado = await conLimite(fetchGasto());
+    if (!esRespuestaCorte(resultado) && resultado.estado !== "error") setCarga(resultado);
   }
 
   function cerrarBorrado() {
@@ -124,7 +129,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
 
   function cancelarEdicion() {
     setEditing(false);
-    // Tras un corte, los campos vuelven a ser lo que diga la base.
+    // Tras un corte se muestra lo que diga la base.
     if (error === MENSAJE_CORTE_REPETIBLE) void releer();
     setError(null);
   }
@@ -266,7 +271,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
               inputClassName={CLASE_INPUT_MONTO_GRANDE}
             />
 
-            <CategoriaSelect value={categoriaId} onChange={setCategoriaId} onAltaAbierta={setAltaCategoria} />
+            <CategoriaSelect value={categoriaId} onChange={setCategoriaId} onAltaAbierta={cambioAlta} />
           </SeccionForm>
 
           <SeccionForm titulo="¿De qué cuenta salió la plata?">
@@ -347,7 +352,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
           <div className="flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
-              onClick={() => setEditing(true)}
+              onClick={() => editar(gasto)}
               className={`${BOTON_PRIMARIO} flex flex-1 px-4`}
             >
               Editar gasto

@@ -125,9 +125,9 @@ export function CobroForm({ comprobanteId, deudaCentavos, volverA }: CobroFormPr
         montoLabel="Monto"
         montoValue={montoInput}
         onMontoChange={(texto) => {
-            setMontoInput(texto);
-            if (!mismoMonto(montoInput, texto)) c.editar();
-          }}
+          setMontoInput(texto);
+          if (!mismoMonto(montoInput, texto)) c.editar();
+        }}
         captionMonto={`Debe ${formatCentavos(deudaCentavos)}.`}
         medioLabel="¿Cómo te pagaron?"
         medioValue={medioPago}

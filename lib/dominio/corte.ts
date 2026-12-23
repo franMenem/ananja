@@ -58,8 +58,10 @@ export const MENSAJE_SUBIDA_FALLIDA_CON_CORTE =
 export const MENSAJE_CORTE_REPETIBLE =
   "Se cortó la conexión y no sabemos si quedó guardado. Podés probar de nuevo: no se duplica.";
 
-/** Hoja de confirmación que venció o se cortó. */
-export const MENSAJE_NO_SABEMOS = "No sabemos si se hizo. Cerrá esta hoja y fijate antes de repetir.";
+/** Hoja de confirmación que venció o se cortó. Se pide recargar a mano: tras un
+ * corte no se llama a `router.refresh()`, porque si la red sigue mal Next
+ * recarga la página entera y se pierde lo escrito. */
+export const MENSAJE_NO_SABEMOS = "No sabemos si se hizo. Recargá la página y fijate antes de repetir.";
 /** Server Action que venció: no se reintenta (quedaría en cola). */
 export const MENSAJE_NO_SABEMOS_RECARGA = "No sabemos si se hizo. Recargá la página y fijate.";
 

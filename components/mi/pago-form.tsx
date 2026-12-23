@@ -219,9 +219,9 @@ export function PagoForm({
             label="Monto"
             value={monto}
             onChange={(texto) => {
-            setMonto(texto);
-            if (!mismoMonto(monto, texto)) c.editar();
-          }}
+              setMonto(texto);
+              if (!mismoMonto(monto, texto)) c.editar();
+            }}
             required
             placeholder="$ 0,00"
             simbolo={null}

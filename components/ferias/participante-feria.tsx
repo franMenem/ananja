@@ -129,7 +129,6 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
     if (rpcError) {
       if (esCorte(rpcError) || rpcError.code === "57014") {
         setError(MENSAJE_NO_SABEMOS);
-        router.refresh();
       } else setError(mensajeErrorFeria(rpcError.message, rpcError.details));
       return;
     }

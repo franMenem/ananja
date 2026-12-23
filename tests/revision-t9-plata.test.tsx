@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 // Correcciones de la revisión: Enter en categoría nueva, mensajes de ingreso,
-// hojas que refrescan al cerrar, ocupado que no se traba, ediciones cortadas y
+// hojas que no recargan tras un corte, ocupado que no se traba, ediciones cortadas y
 // el detalle de un gasto. Datos inventados.
+import { readdirSync, readFileSync } from "node:fs";
+
 import { act, createElement, Suspense, startTransition, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -151,6 +153,7 @@ describe("M1: categoría nueva dentro del gasto", () => {
     expect(rpc).not.toHaveBeenCalled();
     expect(texto()).toContain("Terminá de agregar la categoría o tocá Cancelar.");
     await clic("Cancelar");
+    expect(texto()).not.toContain("Terminá de agregar la categoría");
     await enviarFormulario();
     expect(enviados()).toEqual(["crear_gasto"]);
   });
@@ -174,14 +177,15 @@ describe("M2: ingreso", () => {
   });
 });
 
-describe("M3: cerrar una hoja que dice «fijate» refresca", () => {
+// Si la red sigue mal, `router.refresh()` recarga la página entera.
+describe("M3: cerrar una hoja tras un corte no recarga la página", () => {
   let hoja!: ReturnType<typeof useConfirmacion>;
   function Sonda() {
     hoja = useConfirmacion();
     return null;
   }
 
-  it("useConfirmacion: solo con «no sabemos»", async () => {
+  it("useConfirmacion", async () => {
     await montar(<Sonda />);
     act(() => hoja.abrir());
     await act(() => hoja.confirmar(async () => "Un error conocido."));
@@ -191,10 +195,10 @@ describe("M3: cerrar una hoja que dice «fijate» refresca", () => {
     await act(() => hoja.confirmar(async () => Promise.reject(new Error("CORTE"))));
     expect(hoja.error).toBe(MENSAJE_NO_SABEMOS);
     act(() => hoja.cancelar());
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
   });
 
-  it("hoja de Tareas: refresca al cerrar tras un corte, no antes", async () => {
+  it("hoja de Tareas", async () => {
     rpc.mockResolvedValue(CORTE);
     await montar(
       <ConfirmarPagoRapido
@@ -213,7 +217,7 @@ describe("M3: cerrar una hoja que dice «fijate» refresca", () => {
     await clic("Lo recibí");
     expect(refresh).not.toHaveBeenCalled();
     await clic("Cancelar");
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("quitar factura: al cerrar se vuelve a leer el gasto", async () => {
@@ -304,6 +308,31 @@ describe("B7: detalle de un gasto", () => {
     expect(leerGasto).toHaveBeenCalledTimes(2);
   });
 
+  it("una lectura que llega tarde no pisa lo que se está escribiendo", async () => {
+    await montarDetalle();
+    rpc.mockResolvedValue(CORTE);
+    await clic("Eliminar gasto");
+    await enLaHoja("Eliminar");
+    let llegar!: (r: unknown) => void;
+    leerGasto.mockImplementation(() => new Promise((r) => (llegar = r)));
+    await enLaHoja("Cancelar");
+    await clic("Editar gasto");
+    await escribir(entrada("#monto"), "777");
+    await act(async () => llegar({ estado: "listo", gasto }));
+    expect(entrada("#monto").value).toBe("777");
+  });
+
+  it("guardó pero la relectura no contesta: a los 20 s deja de decir Guardando", async () => {
+    await montarDetalle();
+    await clic("Editar gasto");
+    vi.useFakeTimers();
+    rpc.mockResolvedValue({ data: null, error: null });
+    leerGasto.mockImplementation(() => new Promise(() => {}));
+    await enviarFormulario();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
+    expect(boton("Editar gasto").disabled).toBe(false);
+  });
+
   it("eliminar cortado: dice que no sabemos y al cerrar vuelve a leer", async () => {
     await montarDetalle();
     rpc.mockResolvedValue(CORTE);
@@ -341,4 +370,15 @@ describe("B1: invitaciones con la acción sin respuesta", () => {
     expect(boton("Sí, cancelar").getAttribute("aria-busy")).toBeNull();
     expect(boton("Volver").disabled).toBe(false);
   });
+});
+
+it("tras un corte ninguna pantalla llama a router.refresh()", () => {
+  const archivos = readdirSync("components", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+  const malos = archivos.filter((f) => {
+    const codigo = readFileSync(`components/${f}`, "utf8");
+    const cargarOtro = codigo.match(/\n( *)function cargarOtro\(\)[\s\S]*?\n\1\}/)?.[0] ?? "";
+    return /router\.refresh/.test(cargarOtro) || /setError\(MENSAJE_NO_SABEMOS\w*\);\s*router\.refresh/.test(codigo);
+  });
+  expect(archivos.length).toBeGreaterThan(100);
+  expect(malos).toEqual([]);
 });

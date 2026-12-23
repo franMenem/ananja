@@ -32,8 +32,6 @@ import { MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
  *   confirmando --tardio_exito / tardio_fallo--> como enviando  (ver abajo)
  *   Cualquier otro evento en cualquier otra fase se ignora.
  *
- * AL CERRAR con ese mensaje a la vista se refresca la pantalla.
- *
  * NO SABEMOS: a los 20 s, o si la acción lanza (así se avisa un corte:
  * `lanzarSiEsCorte`), queda `confirmando` con `MENSAJE_NO_SABEMOS`. El límite
  * es solo este: la acción no le pone otro.
@@ -126,15 +124,11 @@ export function useConfirmacion() {
   }, []);
 
   const abrir = useCallback(() => dispatch({ tipo: "abrir" }), []);
-  const sinRespuesta = estado.fase === "confirmando" && estado.error === MENSAJE_NO_SABEMOS;
   const cancelar = useCallback(() => {
     // Con el candado puesto no se puede cerrar (el evento se ignora).
     if (!candado.current) intento.current += 1;
     dispatch({ tipo: "cancelar" });
-    // Se le pidió "fijate antes de repetir": que lo de atrás esté al día.
-    // `refresh` no borra lo escrito en la pantalla.
-    if (sinRespuesta) router.refresh();
-  }, [sinRespuesta, router]);
+  }, []);
 
   const confirmar = useCallback(
     async (accion: () => Promise<string | null>, opciones: OpcionesConfirmar = {}) => {

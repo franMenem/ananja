@@ -78,7 +78,7 @@ describe("feria sin clave: un corte no queda colgado", () => {
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
     expect(document.body.textContent).toContain("No sabemos si se hizo.");
     expect(confirmar.disabled).toBe(false);
-    expect(refresh).toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 

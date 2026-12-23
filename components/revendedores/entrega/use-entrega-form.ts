@@ -517,7 +517,6 @@ export function useEntregaForm({
     // Tras "ya estaba" queda lo escrito, que es distinto de lo guardado.
     if (yaEstaba) return;
     onVaciar?.();
-    router.refresh();
   }
 
   /** "Guardar igual" del aviso de stock: manda lo que se avisó, sin releer. */

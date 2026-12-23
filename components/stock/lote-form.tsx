@@ -299,10 +299,7 @@ function Formulario({
 
   function cargarOtro() {
     guardado.limpiarError();
-    clave.cargarOtro(() => {
-      onVaciar();
-      router.refresh();
-    });
+    clave.cargarOtro(onVaciar);
   }
 
   /** `redondeos`: los montos reales confirmados en "Revisá el pedido". */
