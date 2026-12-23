@@ -11,6 +11,8 @@
  */
 
 import { ERRORES_RPC_COMUNES, traducirErrorRpc } from "@/lib/dominio/errores-rpc";
+import { listar } from "@/lib/dominio/feria-precio-eliminar";
+import { formatCentavos } from "@/lib/money";
 
 export type MedioFeria = "efectivo" | "mercado_pago" | "banco";
 
@@ -166,6 +168,8 @@ export const ERRORES_FERIA: Record<string, string> = {
   SIN_ITEMS: "Elegí al menos un producto y una cantidad.",
   LOTE_INVALIDO: "Ese pedido no tiene ese producto.",
   ITEM_DUPLICADO: "Hay un producto repetido. Juntá las cantidades.",
+  FERIA_CAMBIO: "La feria cambió mientras la mirabas. Revisá cómo quedó y volvé a intentar.",
+  PRODUCTO_INVALIDO: "Esa persona no llevó ese tamaño a la feria.",
 };
 
 /** Códigos de feria que además se muestran en las pantallas de venta propia
@@ -211,7 +215,64 @@ function mensajeDepositoSinBotellas(detalle: string | null | undefined): string 
   return `No se puede reabrir: saca ${sale} ${botellas}${de} ${lugar} y ${quedan} ${disponible}. ${arreglo} ${sale === 1 ? "la" : "las"} usó.`;
 }
 
+/** `ENTREGA_CON_DEVOLUCIONES` al eliminar la feria: qué se puede hacer depende
+ * de dónde salió la devolución. */
+function mensajeConDevoluciones(detalle: string | null | undefined): string {
+  const { persona, origen } = leerDetalle(detalle);
+  const quien = typeof persona === "string" && persona ? persona : "Una participante";
+  switch (origen) {
+    case "manual":
+      return `No se puede eliminar: ${quien} ya devolvió botellas de ese pedido. Eliminá primero esa devolución desde su ficha.`;
+    case "feria":
+      return `No se puede eliminar: ${quien} ya cerró otra feria con botellas de ese pedido y vendió después. Revisá en su ficha si hay una devolución a mano o una venta de ese pedido para corregir.`;
+    case "automatica":
+      return `No se puede eliminar: ${quien} tiene ventas de ese pedido con «agarra directo», y su parte no se puede deshacer.`;
+    default:
+      return `No se puede eliminar: ${quien} ya devolvió botellas de ese pedido.`;
+  }
+}
+
 export function mensajeErrorFeria(codigo: string | null | undefined, detalle?: string | null): string {
   if (codigo === "DEPOSITO_SIN_BOTELLAS") return mensajeDepositoSinBotellas(detalle);
+  if (codigo === "ENTREGA_CON_DEVOLUCIONES") return mensajeConDevoluciones(detalle);
+  if (codigo === "ENTREGA_CON_VENTAS") {
+    const { persona } = leerDetalle(detalle);
+    const quien = typeof persona === "string" && persona ? persona : "una participante";
+    return `No se puede eliminar: ${quien} tiene ventas viejas que usan estas botellas.`;
+  }
+  if (codigo === "PARTES_CERRADAS") {
+    const { personas } = leerDetalle(detalle);
+    const nombres = Array.isArray(personas) ? personas.filter((n): n is string => typeof n === "string") : [];
+    if (nombres.length === 0) return "No se puede eliminar: alguien ya cerró su parte.";
+    return `No se puede eliminar: ${listar(nombres)} ya ${nombres.length === 1 ? "cerró" : "cerraron"} su parte.`;
+  }
   return traducirErrorRpc(codigo, ERRORES_FERIA, "No se pudo guardar. Probá de nuevo.");
+}
+
+/** Errores de la hoja "Cambiar lo que le cobrás" (`feria_cambiar_precio`). */
+export function mensajeErrorPrecioFeria(codigo: string | null | undefined, detalle?: string | null): string {
+  const d = leerDetalle(detalle);
+  const nombre = (clave: string) => (typeof d[clave] === "string" && d[clave] ? (d[clave] as string) : null);
+
+  switch (codigo) {
+    case "PARTICIPACION_CERRADA":
+      return "Ya cerró su parte. Reabrila para cambiar el precio.";
+    case "VENTA_DE_OTRA_FERIA": {
+      const feria = nombre("feria");
+      return `No se puede cambiar: algunas de estas botellas se vendieron en el cierre de ${feria ? `«${feria}»` : "otra feria"}.`;
+    }
+    case "PLATA_YA_DEPOSITADA": {
+      const quien = nombre("tenedor") ?? "quien le cobra";
+      const pendiente = d.pendiente_centavos;
+      const avisado =
+        esCantidad(pendiente) && pendiente > 0 ? ` (tiene avisado un depósito de ${formatCentavos(pendiente)})` : "";
+      return `No se puede cambiar: ${quien} ya le pasó a Ananja más de lo que quedaría${avisado}. Si falta cobrar la diferencia, cargá primero ese pago y volvé a intentar.`;
+    }
+    case "DIFERENCIA_YA_PAGADA": {
+      const quien = nombre("encargado") ?? "su encargado";
+      return `No se puede cambiar: a ${quien} ya se le pagó la diferencia por estas ventas y quedaría cobrado de más. Primero eliminá ese pago (gasto "Diferencias de encargados").`;
+    }
+    default:
+      return mensajeErrorFeria(codigo, detalle);
+  }
 }

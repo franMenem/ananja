@@ -1419,6 +1419,45 @@ export type Database = {
           },
         ]
       }
+      ferias_borradas: {
+        Row: {
+          admin_id: string | null
+          borrada_at: string
+          borrada_por: string | null
+          created_at: string
+          datos: Json
+          fecha: string
+          feria_id: string
+          lugar: string | null
+          nombre: string
+          nota: string | null
+        }
+        Insert: {
+          admin_id?: string | null
+          borrada_at?: string
+          borrada_por?: string | null
+          created_at: string
+          datos: Json
+          fecha: string
+          feria_id: string
+          lugar?: string | null
+          nombre: string
+          nota?: string | null
+        }
+        Update: {
+          admin_id?: string | null
+          borrada_at?: string
+          borrada_por?: string | null
+          created_at?: string
+          datos?: Json
+          fecha?: string
+          feria_id?: string
+          lugar?: string | null
+          nombre?: string
+          nota?: string | null
+        }
+        Relationships: []
+      }
       gastos: {
         Row: {
           categoria_id: string
@@ -5546,6 +5585,19 @@ export type Database = {
           p_producto_id: string
           p_vendedor_id: string
         }
+        Returns: Json
+      }
+      feria_cambiar_precio: {
+        Args: {
+          p_antes: Json
+          p_feria_id: string
+          p_precios: Json
+          p_vendedor_id: string
+        }
+        Returns: Json
+      }
+      feria_eliminar: {
+        Args: { p_antes: Json; p_feria_id: string }
         Returns: Json
       }
       feria_quitar_participante: {

@@ -306,6 +306,7 @@ describe("un 502 sin código es un corte en las ferias", () => {
         feria={{ id: "f1", nombre: "Feria inventada", fecha: "2026-01-05", estado: "abierta", lugar: null, nota: null } as never}
         participantes={[]}
         productosPorPersona={{}}
+        cuentas={null}
         revendedoras={[{ id: "v1", nombre: "Persona" }] as never}
         productosActivos={[]}
         avisoDegustacion={null}

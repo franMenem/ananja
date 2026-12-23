@@ -6,6 +6,7 @@
 
 import { textoBotellas } from "@/lib/dominio/corregir-entrega";
 import { fechaDeTabla, formatDiaMesHora } from "@/lib/fechas";
+import { formatCentavos } from "@/lib/money";
 
 export interface FotoEntrega {
   id: string;
@@ -27,7 +28,7 @@ export interface EntregaBorradaVista {
   detalle: string;
 }
 
-type Item = { productoId: string; loteId: string; cantidad: number };
+type Item = { id: string | null; productoId: string; loteId: string; cantidad: number; cobrado: number | null };
 
 /** `null` si la foto no se entiende. */
 function leerItems(crudo: unknown): Item[] | null {
@@ -36,9 +37,30 @@ function leerItems(crudo: unknown): Item[] | null {
   for (const it of crudo) {
     const o = (it ?? {}) as Record<string, unknown>;
     if (typeof o.producto_id !== "string" || typeof o.cantidad !== "number") return null;
-    items.push({ productoId: o.producto_id, loteId: typeof o.lote_id === "string" ? o.lote_id : "", cantidad: o.cantidad });
+    items.push({
+      id: typeof o.item_id === "string" ? o.item_id : null,
+      productoId: o.producto_id,
+      loteId: typeof o.lote_id === "string" ? o.lote_id : "",
+      cantidad: o.cantidad,
+      cobrado: typeof o.costo_ananja_unitario_centavos === "number" ? o.costo_ananja_unitario_centavos : null,
+    });
   }
   return items;
+}
+
+/** "le cobrás $5.400 → $6.000", de los renglones que siguen siendo el mismo
+ * tamaño y pedido. Con más de un tamaño dice de cuál. */
+function cambiosDePrecio(antes: Item[], despues: Item[], nombres: ReadonlyMap<string, string>): string[] {
+  const variosTamanos = new Set(antes.map((i) => i.productoId)).size > 1;
+  const textos = antes.flatMap((a) => {
+    const d = despues.find((x) => x.id !== null && x.id === a.id);
+    if (!d || d.productoId !== a.productoId || d.loteId !== a.loteId) return [];
+    if (d.cobrado === null || d.cobrado === a.cobrado) return [];
+    const de = variosTamanos ? ` ${nombres.get(a.productoId) ?? "un tamaño"}` : "";
+    const viejo = a.cobrado === null ? "sin precio" : formatCentavos(a.cobrado);
+    return [`le cobrás${de} ${viejo} → ${formatCentavos(d.cobrado)}`];
+  });
+  return [...new Set(textos)];
 }
 
 export function armarEntregasBorradas(
@@ -76,6 +98,7 @@ export function armarEntregasBorradas(
         else if (describir(antes) !== describir(despues)) cambios.push(`ahora ${describir(despues)}`);
         else cambios.push("cambió de pedido");
       }
+      if (antes && despues) cambios.push(...cambiosDePrecio(antes, despues, nombrePorProducto));
       if (f.fecha_despues && f.fecha_despues !== f.fecha) {
         cambios.push(`fecha ${fechaDeTabla(f.fecha, hoy)} → ${fechaDeTabla(f.fecha_despues, hoy)}`);
       }

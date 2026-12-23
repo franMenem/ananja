@@ -213,6 +213,14 @@ describe("armarEntregasBorradas", () => {
     expect(e.detalle).toMatch(/^Eliminada por Admin 1 el /);
     expect(c.detalle).toContain("3 → 2 botellas, fecha 1 oct → 3 oct");
   });
+  it("un cambio de precio dice cuánto se le cobraba y cuánto ahora", () => {
+    const item = { item_id: "i", producto_id: "p", lote_id: "L", cantidad: 3, costo_ananja_unitario_centavos: 540000 };
+    const [v] = armarEntregasBorradas(
+      [{ ...foto, accion: "corregida", items: [item], items_despues: [{ ...item, costo_ananja_unitario_centavos: 600000 }] }],
+      nombres,
+    );
+    expect(v.detalle.replace(/\s/g, " ")).toContain(": le cobrás $ 5.400,00 → $ 6.000,00");
+  });
   it("una foto que no se entiende se muestra sin detalle", () => {
     const [v] = armarEntregasBorradas([{ ...foto, accion: "corregida", items: {}, borrada_por: null }], nombres);
     expect(v.titulo).toBe("1 oct · Entrega");

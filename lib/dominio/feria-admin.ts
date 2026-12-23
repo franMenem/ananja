@@ -15,6 +15,9 @@
  *   pendiente --feria_cerrar_participacion--> cerrada   (exige feria `abierta`)
  *   cerrada   --feria_reabrir_participacion--> pendiente (exige feria `abierta`; borra las ventas del cierre)
  *   `feria_quitar_participante` borra la fila (no es un estado): solo si no tiene movimientos.
+ *   `feria_eliminar` (0104) borra la feria entera (tampoco es un estado): solo
+ *   `abierta` y con todas las participaciones `pendiente`. `feria_cambiar_precio`
+ *   (0104) exige lo mismo de la feria y de esa participación.
  * Las RPC exigen `es_admin()` salvo `feria_cerrar_participacion`, que también
  * puede llamar la propia revendedora (`puede_revender()`) o su coordinadora
  * (`es_coordinador_de`).

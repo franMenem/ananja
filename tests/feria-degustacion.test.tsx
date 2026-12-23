@@ -191,6 +191,7 @@ describe("detalle de la feria con degustación", () => {
       feria={{ id: "f1", admin_id: null, created_at: "", nota: null, lugar: null, nombre: "Feria X", estado: "abierta", fecha: "2026-11-01" }}
       participantes={[part]}
       productosPorPersona={{ v1: [fila] }}
+      cuentas={null}
       revendedoras={[{ id: "v1", nombre: "Ana" }]}
       productosActivos={[{ id: "a", nombre: "Aceite 250" }]}
       avisoDegustacion="Las botellas se cargaron, pero la degustación no: x. Cargala desde la ficha de la feria."

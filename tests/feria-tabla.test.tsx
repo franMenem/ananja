@@ -54,6 +54,7 @@ describe("Sumar participante sin la lista de revendedoras", () => {
           feria: { id: "f1", admin_id: null, created_at: "", nota: null, lugar: null, nombre: "Feria X", estado: "abierta", fecha: "2026-11-01" },
           participantes: [],
           productosPorPersona: {},
+          cuentas: null,
           revendedoras: null,
         }),
       ),

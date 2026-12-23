@@ -1,6 +1,7 @@
 import { DetalleFeria } from "@/components/ferias/detalle-feria";
 import { Aviso } from "@/components/ui/aviso";
 import { VolverLink } from "@/components/volver-link";
+import { leerCuentasFeria } from "@/lib/data/ferias-admin";
 import { listarProductosDeParticipante, obtenerFeria, type ProductoParticipanteRow } from "@/lib/data/ferias";
 import { listarProductos, listarRevendedorasActivas } from "@/lib/data/revendedores";
 import { OPERACION_YA_GUARDADA } from "@/lib/dominio/corte";
@@ -31,9 +32,10 @@ export default async function FeriaPage({ params, searchParams }: PageProps<"/fe
     );
   }
 
-  const [revendedoras, productos, porPersona] = await Promise.all([
+  const [revendedoras, productos, cuentas, porPersona] = await Promise.all([
     listarRevendedorasActivas(supabase),
     listarProductos(supabase),
+    leerCuentasFeria(supabase, id, completa.participantes),
     Promise.all(
       completa.participantes
         .filter((p) => p.vendedor_id)
@@ -53,6 +55,7 @@ export default async function FeriaPage({ params, searchParams }: PageProps<"/fe
         feria={completa.feria}
         participantes={completa.participantes}
         productosPorPersona={productosPorPersona}
+        cuentas={cuentas}
         revendedoras={revendedoras.error ? null : revendedoras.data}
         productosActivos={productos.error ? null : productos.data.map((p) => ({ id: p.id, nombre: p.nombre }))}
         avisoDegustacion={

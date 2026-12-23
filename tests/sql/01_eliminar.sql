@@ -47,8 +47,10 @@ select t.lote('L1', 10, 20, 0);
 create temp table e as select t.entrega('rev', jsonb_build_array(t.r('b250','L1',3)), 5) as id;
 select t.feria('F1');
 create temp table ef as select t.entrega('rev', jsonb_build_array(t.r('b250','L1',3)), 1, 'entrega', t.id('F1')) as id;
--- El cierre vende 3; por FIFO quedan atadas a la entrega más vieja (la común).
+-- El cierre vende 3. Desde la 0104 salen de la entrega de la feria; antes salían
+-- de la más vieja (la común), y ese dato viejo es el que se prueba acá.
 select t.cerrar_parte('F1','rev','b250', 0);
+update ventas_revendedor set entrega_item_id = t.item((select id from e),'b250','L1');
 select t.ok((select count(*) from ventas_revendedor v join entrega_items i on i.id = v.entrega_item_id, e
   where i.entrega_id = e.id and v.feria_id is not null) = 1, 'venta de feria en la entrega común');
 select t.error(t.q_eliminar(id), 'ENTREGA_CON_VENTAS_DE_FERIA',

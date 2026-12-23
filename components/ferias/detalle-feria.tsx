@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { EliminarFeria } from "@/components/ferias/eliminar-feria";
 import { ParticipanteFeria } from "@/components/ferias/participante-feria";
 import { Aviso } from "@/components/ui/aviso";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
@@ -27,6 +28,7 @@ import { conLimite } from "@/lib/con-limite";
 import { esCorte, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
 import { feriaAbierta, revendedorasDisponibles, sePuedeCerrarFeria, totalesFeria } from "@/lib/dominio/feria-admin";
+import { textoPartesCerradas, type CuentasFeria } from "@/lib/dominio/feria-precio-eliminar";
 import { totalesTablaFeria } from "@/lib/dominio/feria-tabla";
 import { feriaAgregarParticipante, feriaCerrar, feriaReabrir } from "@/lib/ferias";
 import { formatFecha } from "@/lib/fechas";
@@ -38,6 +40,8 @@ type Props = {
   participantes: ParticipanteFeriaRow[];
   /** `vendedorId -> productos` de cada participante; `null` = no se pudieron leer. */
   productosPorPersona: Record<string, ProductoParticipanteRow[] | null>;
+  /** Lo que se le cobra a cada una y su deuda; `null` = no se pudo leer. */
+  cuentas: CuentasFeria | null;
   /** Revendedoras activas (de ahí salen las que se pueden sumar); `null` = no se pudieron leer. */
   revendedoras: { id: string; nombre: string }[] | null;
   /** Productos activos (para "Cargar degustación"); `null` = no se pudieron leer. */
@@ -51,6 +55,7 @@ export function DetalleFeria({
   feria,
   participantes,
   productosPorPersona,
+  cuentas,
   revendedoras,
   productosActivos = [],
   avisoDegustacion = null,
@@ -61,6 +66,7 @@ export function DetalleFeria({
   const puedeCerrar = sePuedeCerrarFeria(feria.estado, totales.pendientes);
   const disponibles = revendedoras === null ? null : revendedorasDisponibles(revendedoras, participantes);
   const suma = totalesTablaFeria(participantes);
+  const partesCerradas = textoPartesCerradas(participantes);
 
   const [sumando, setSumando] = useState(false);
   const [trabajando, setTrabajando] = useState<string | null>(null);
@@ -192,6 +198,7 @@ export function DetalleFeria({
                     participante={p}
                     productos={id in productosPorPersona ? productosPorPersona[id] : []}
                     productosActivos={productosActivos}
+                    cuentas={cuentas}
                   />
                 );
               })}
@@ -211,6 +218,16 @@ export function DetalleFeria({
           </table>
         </ContenedorTabla>
       </section>
+
+      {abierta && cuentas === null && (
+        <Aviso role="alert">
+          No se pudo cargar lo que le cobrás a cada una. Recargá la página para cambiarlo o para eliminar la feria.
+        </Aviso>
+      )}
+      {abierta && partesCerradas && <p className="text-[14px] text-text-muted">{partesCerradas}</p>}
+      {abierta && !partesCerradas && cuentas && (
+        <EliminarFeria feria={feria} participantes={participantes} cuentas={cuentas} />
+      )}
 
       <BottomSheet open={sumando} onClose={() => setSumando(false)} bloqueada={trabajando !== null} ariaLabel="Sumar participante" anchoMaximo="sm:max-w-lg">
         <div className="flex flex-col gap-4">

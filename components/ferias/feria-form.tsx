@@ -184,7 +184,7 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
 
       <SeccionForm
         titulo="Precio de feria por producto"
-        descripcion="Con qué precio se venden las botellas en la feria. Si dejás uno vacío, ese producto no tiene precio de feria."
+        descripcion="Es el precio al público. Si dejás uno vacío, ese producto no tiene precio de feria. Lo que le cobrás a cada revendedora se cambia desde su detalle en la feria."
       >
         {productos.length === 0 ? (
           <p className="text-[15px] text-text-muted">Todavía no hay productos cargados.</p>

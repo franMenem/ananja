@@ -13,6 +13,12 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  antesDeEliminar,
+  antesDePrecio,
+  type ItemFeria,
+  type PersonaDeFeria,
+} from "@/lib/dominio/feria-precio-eliminar";
 import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database } from "@/lib/types";
 
@@ -139,6 +145,28 @@ export async function feriaCerrar(supabase: Supa, feriaId: string) {
 
 export async function feriaReabrir(supabase: Supa, feriaId: string) {
   return supabase.rpc("feria_reabrir", { p_feria_id: feriaId });
+}
+
+/** Solo admin, feria abierta y nadie cerrado. `personas` es lo que se mostró al
+ * confirmar: si cambió, `FERIA_CAMBIO`. Repetible: si ya estaba, responde
+ * `{ ya_estaba: true }`. */
+export async function feriaEliminar(supabase: Supa, feriaId: string, personas: PersonaDeFeria[]) {
+  return supabase.rpc("feria_eliminar", { p_feria_id: feriaId, p_antes: antesDeEliminar(personas) });
+}
+
+/** Solo admin, feria abierta y participante pendiente. Cambia lo que se le cobra
+ * por lo que llevó, también por lo ya vendido. `items` son TODOS sus renglones
+ * tal como se mostraron. Repetible (`{ sin_cambios: true }`). */
+export async function feriaCambiarPrecio(
+  supabase: Supa,
+  args: { feriaId: string; vendedorId: string; precios: PrecioFeria[]; items: ItemFeria[] },
+) {
+  return supabase.rpc("feria_cambiar_precio", {
+    p_feria_id: args.feriaId,
+    p_vendedor_id: args.vendedorId,
+    p_precios: precios(args.precios),
+    p_antes: antesDePrecio(args.items),
+  });
 }
 
 export type CierreParticipacionArgs = {

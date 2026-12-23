@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { BotonAccion } from "@/components/boton-accion";
 import { CantidadStepper } from "@/components/cantidad-stepper";
+import { CambiarPrecioFeria } from "@/components/ferias/cambiar-precio-feria";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { LinkBoton } from "@/components/ui/link-boton";
 import { Pastilla } from "@/components/ui/pastilla";
@@ -30,6 +31,7 @@ import { enLaFeria, esCorte, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { ParticipanteFeriaRow, ProductoParticipanteRow } from "@/lib/data/ferias";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
+import { preciosPorTamano, textoLeCobras, type CuentasFeria } from "@/lib/dominio/feria-precio-eliminar";
 import { participacionCerrada, sePuedeQuitar, textoDegustacion } from "@/lib/dominio/feria-admin";
 import { declaradoCentavos } from "@/lib/dominio/feria-tabla";
 import { hoyISO } from "@/lib/fechas";
@@ -47,6 +49,7 @@ type HojaAbierta =
   | { tipo: "quitar" }
   | { tipo: "reabrir" }
   | { tipo: "degustacion" }
+  | { tipo: "precio" }
   | { tipo: "quitarDeg"; id: string; nombre: string };
 
 type Props = {
@@ -57,6 +60,8 @@ type Props = {
   productos: ProductoParticipanteRow[] | null;
   /** Productos activos, para "Cargar degustación"; `null` = no se pudieron leer. */
   productosActivos?: { id: string; nombre: string }[] | null;
+  /** Lo que se le cobra y su deuda; `null` = no se pudo leer. */
+  cuentas?: CuentasFeria | null;
 };
 
 /** Columnas de la tabla de participantes (la fila de detalle las ocupa todas). */
@@ -71,7 +76,7 @@ const plata = (centavos: number | null) => (centavos === null ? "—" : formatCe
 /** Una persona en la feria: su fila en la tabla de participantes y, al abrirla,
  * el desglose por tamaño y lo que el admin puede hacer con ella (cargar
  * botellas, quitar, cerrar por ella, reabrir). Devuelve dos `<tr>`. */
-export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, productos, productosActivos = [] }: Props) {
+export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, productos, productosActivos = [], cuentas = null }: Props) {
   const router = useRouter();
   const [abierto, setAbierto] = useState(false);
   // Qué hoja está abierta (una sola a la vez). `quitarDeg` lleva el producto cuya degustación se quita.
@@ -109,6 +114,10 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
   const cerrada = participacionCerrada(p.estado);
   const declarado = declaradoCentavos(p);
   const idDetalle = `participante-${vendedorId}`;
+
+  const items = (cuentas?.items ?? []).filter((i) => i.vendedorId === vendedorId);
+  const leCobras = preciosPorTamano(items);
+  const cuenta = cuentas?.personas[vendedorId];
 
   const conCarga = (productos ?? []).filter((x) => (x.degustadas_carga ?? 0) > 0 && x.producto_id);
   const textoDeg = textoDegustacion(p.degustadas_carga, p.degustadas_cierre);
@@ -236,7 +245,15 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
                     <tbody>
                       {productos.map((x) => (
                         <tr key={x.producto_id}>
-                          <th scope="row" className={`${CELDA_PRIMERA} ${CHICA}`}>{x.producto_nombre}</th>
+                          <th scope="row" className={`${CELDA_PRIMERA} ${CHICA}`}>
+                            {x.producto_nombre}
+                            {/* Abajo del tamaño: como columna no entraba a 320 px. */}
+                            {cuentas && (
+                              <span className="block text-[13px] font-normal text-text-muted">
+                                Le cobrás {textoLeCobras(leCobras.get(x.producto_id ?? ""))}
+                              </span>
+                            )}
+                          </th>
                           <td className={`${CELDA_NUMERO} ${CHICA}`}>{cantidad(x.entregadas)}</td>
                           <td className={`${CELDA_NUMERO} ${CHICA}`}>{cantidad(x.vendidas)}</td>
                           <td className={`${CELDA_NUMERO} ${CHICA}`}>{cantidad(x.devueltas)}</td>
@@ -284,6 +301,11 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
                       <LinkBoton href={`/ferias/${feriaId}/entregar/${vendedorId}`} className={`${BOTON_SECUNDARIO} flex px-4`}>
                         Cargar botellas
                       </LinkBoton>
+                      {items.length > 0 && cuenta && productos !== null && (
+                        <button type="button" onClick={() => abrir({ tipo: "precio" })} className={`${BOTON_SECUNDARIO} flex px-4`}>
+                          Cambiar lo que le cobrás
+                        </button>
+                      )}
                       <button type="button" onClick={() => abrir({ tipo: "degustacion" })} className={`${BOTON_SECUNDARIO} flex px-4`}>
                         Cargar degustación
                       </button>
@@ -337,6 +359,25 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
                   </div>
                 </div>
               </BottomSheet>
+
+              {cuenta && (
+                <BottomSheet open={hoja?.tipo === "precio"} onClose={cerrar} bloqueada={trabajando !== null} ariaLabel="Cambiar lo que le cobrás" anchoMaximo="sm:max-w-lg">
+                  <CambiarPrecioFeria
+                    feriaId={feriaId}
+                    vendedorId={vendedorId}
+                    cuenta={cuenta}
+                    items={items}
+                    nombrePorProducto={new Map((productos ?? []).map((x) => [x.producto_id ?? "", x.producto_nombre ?? "Producto"]))}
+                    alTrabajar={(si) => setTrabajando(si ? "precio" : null)}
+                    alCancelar={cerrar}
+                    alCambiarLaFeria={() => router.refresh()}
+                    alGuardar={() => {
+                      setHoja(null);
+                      router.refresh();
+                    }}
+                  />
+                </BottomSheet>
+              )}
 
               <BottomSheet open={hoja?.tipo === "degustacion"} onClose={cerrar} bloqueada={trabajando !== null} ariaLabel="Cargar degustación" anchoMaximo="sm:max-w-lg">
                 <div className="flex flex-col gap-4">

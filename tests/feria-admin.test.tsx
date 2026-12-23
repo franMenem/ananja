@@ -101,6 +101,7 @@ describe("pantallas de ferias", () => {
         feria={{ id: "f1", nombre: "Feria", fecha: "2026-11-01", lugar: null, nota: null, estado: "abierta" } as never}
         participantes={[part({ total_vendido_centavos: 1234500 }) as never]}
         productosPorPersona={{}}
+        cuentas={null}
         revendedoras={[]}
       />,
     );
@@ -143,6 +144,7 @@ describe("pantallas de ferias", () => {
           part({ vendedor_id: "v2", vendedor_nombre: "Beba", estado: "cerrada", entregadas: 4, vendidas: 4, total_vendido_centavos: 400000, efectivo_centavos: 400000 }),
         ]}
         productosPorPersona={{ v1: [{ feria_id: "f1", vendedor_id: "v1", producto_id: "p1", producto_nombre: "500 ml", entregadas: 10, vendidas: 0, devueltas: 0, degustadas: 0, degustadas_carga: 0, degustadas_cierre: 0, precio_feria_centavos: 1000 }] }}
+        cuentas={null}
         revendedoras={[{ id: "v1", nombre: "Ana" }, { id: "v2", nombre: "Beba" }, { id: "v3", nombre: "Cata" }]}
       />,
     );
@@ -166,6 +168,7 @@ describe("pantallas de ferias", () => {
         feria={{ id: "f1", admin_id: null, created_at: "", nota: null, lugar: null, nombre: "Feria X", estado: "cerrada", fecha: "2026-11-01" }}
         participantes={[]}
         productosPorPersona={{}}
+        cuentas={null}
         revendedoras={[]}
       />,
     );
