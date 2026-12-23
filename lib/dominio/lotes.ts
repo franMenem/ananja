@@ -987,6 +987,8 @@ export interface RevisionRecordada {
   cerradas: string[];
   /** Calculado sin redondeos de cada clave con el que se puso todo eso. */
   calculados: Record<string, number>;
+  /** Claves cuyo monto escrito se cayó y todavía no se repuso. */
+  caidas?: string[];
 }
 
 /** Calculado sin redondeos de cada clave con "Monto real". */
@@ -1004,14 +1006,15 @@ export function calculadosPorClave(entrada: CalcularPedidoInput): Record<string,
  * Con qué arranca "Revisá el pedido": lo recordado de una clave se conserva
  * solo si existe y su calculado sin redondeos es el mismo, y manda sobre
  * `montosIniciales` (lo guardado, ver `montosInicialesRevision`). Lo cerrado
- * no revive; lo que se cayó vuelve a `montosIniciales`. `cambioLaCuenta`: se
- * cayó algún monto escrito cuya clave sigue en la revisión.
+ * no revive; lo que se cayó vuelve a `montosIniciales`. `caidas`: las claves
+ * que siguen en la revisión y cuyo monto escrito se cayó, ahora o antes, sin
+ * que se haya repuesto; con alguna se avisa que cambió la cuenta.
  */
 export function revisionAlReabrir(args: {
   entrada: CalcularPedidoInput;
   montosIniciales: Record<string, number>;
   recordada: RevisionRecordada | null;
-}): { montos: Record<string, string>; abiertos: string[]; cerradas: string[]; cambioLaCuenta: boolean } {
+}): { montos: Record<string, string>; abiertos: string[]; cerradas: string[]; caidas: string[] } {
   const { entrada, montosIniciales, recordada } = args;
   const cerradas = recordada?.cerradas ?? [];
   const montos: Record<string, string> = {};
@@ -1021,7 +1024,7 @@ export function revisionAlReabrir(args: {
     montos[clave] = formatMontoDisplay(monto);
     abiertos.add(clave);
   }
-  if (!recordada) return { montos, abiertos: [...abiertos], cerradas, cambioLaCuenta: false };
+  if (!recordada) return { montos, abiertos: [...abiertos], cerradas, caidas: [] };
 
   const calculados = calculadosPorClave(entrada);
   const vigente = (clave: string) =>
@@ -1032,8 +1035,9 @@ export function revisionAlReabrir(args: {
     if (clave in recordada.montos) montos[clave] = recordada.montos[clave];
   }
   // Lo que ya no existe en la revisión no se pide volver a poner.
-  const cambioLaCuenta = Object.keys(recordada.montos).some((clave) => clave in calculados && !vigente(clave));
-  return { montos, abiertos: [...abiertos], cerradas, cambioLaCuenta };
+  const ahora = Object.keys(recordada.montos).filter((clave) => !vigente(clave));
+  const caidas = [...new Set([...(recordada.caidas ?? []), ...ahora])].filter((clave) => clave in calculados);
+  return { montos, abiertos: [...abiertos], cerradas, caidas };
 }
 
 /** Un concepto pagable del pedido para "Registrar pago" y el detalle del

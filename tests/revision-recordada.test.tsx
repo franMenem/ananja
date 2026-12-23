@@ -76,7 +76,7 @@ describe("revisionAlReabrir", () => {
   it("lo recordado y vigente manda sobre lo guardado", () => {
     const r = revisionAlReabrir({ entrada: A, montosIniciales: { [ENVASE]: 95000 }, recordada: memoria() });
     expect(r.montos).toEqual({ [ENVASE]: "990", [CLAVE_TRANSPORTE]: "70" });
-    expect(r.cambioLaCuenta).toBe(false);
+    expect(r.caidas).toEqual([]);
   });
 
   it("lo cerrado no revive aunque haya un guardado", () => {
@@ -85,26 +85,33 @@ describe("revisionAlReabrir", () => {
       montosIniciales: { [ENVASE]: 95000 },
       recordada: memoria({ montos: {}, abiertos: [], cerradas: [ENVASE] }),
     });
-    expect(r).toEqual({ montos: {}, abiertos: [], cerradas: [ENVASE], cambioLaCuenta: false });
+    expect(r).toEqual({ montos: {}, abiertos: [], cerradas: [ENVASE], caidas: [] });
   });
 
   it("si cambió la cuenta se cae, avisa y vuelve a lo guardado si corresponde", () => {
     const sinGuardado = revisionAlReabrir({ entrada: B, montosIniciales: {}, recordada: memoria() });
-    expect(sinGuardado).toMatchObject({ montos: {}, abiertos: [], cambioLaCuenta: true });
+    expect(sinGuardado).toMatchObject({ montos: {}, abiertos: [], caidas: [ENVASE, CLAVE_TRANSPORTE] });
     const conGuardado = revisionAlReabrir({ entrada: B, montosIniciales: { [ENVASE]: 95000 }, recordada: memoria() });
     expect(conGuardado.montos).toEqual({ [ENVASE]: "950,00" });
-    expect(conGuardado.cambioLaCuenta).toBe(true);
+    expect(conGuardado.caidas).toContain(ENVASE);
   });
 
   it("una clave que ya no existe también se cae, sin avisar: no hay qué volver a poner", () => {
     const r = revisionAlReabrir({ entrada: entrada("100", "0"), montosIniciales: {}, recordada: memoria() });
     expect(Object.keys(r.montos)).not.toContain(CLAVE_TRANSPORTE);
-    expect(r.cambioLaCuenta).toBe(false);
+    expect(r.caidas).toEqual([]);
+  });
+
+  it("lo caído sigue anotado al volver a abrir, salvo que la clave ya no exista", () => {
+    const antes = memoria({ montos: {}, abiertos: [], calculados: calculadosPorClave(B), caidas: [ENVASE, CLAVE_TRANSPORTE] });
+    expect(revisionAlReabrir({ entrada: B, montosIniciales: {}, recordada: antes }).caidas).toEqual([ENVASE, CLAVE_TRANSPORTE]);
+    const sinTransporte = revisionAlReabrir({ entrada: entrada("200", "0"), montosIniciales: {}, recordada: antes });
+    expect(sinTransporte.caidas).toEqual([ENVASE]);
   });
 
   it("un campo abierto sin monto que se cae no avisa", () => {
     const r = revisionAlReabrir({ entrada: B, montosIniciales: {}, recordada: memoria({ montos: {} }) });
-    expect(r).toMatchObject({ abiertos: [], cambioLaCuenta: false });
+    expect(r).toMatchObject({ abiertos: [], caidas: [] });
   });
 });
 
@@ -295,5 +302,62 @@ describe("RevisionPedido", () => {
     );
     expect(real()!.value).toBe("990");
     expect(onEditar).not.toHaveBeenCalled();
+  });
+
+  /** Abre la revisión de B con un envase (y transporte) escritos sobre A. */
+  async function reabrirConCaidas(recordada: RevisionRecordada) {
+    const onVolver = vi.fn<(r: RevisionRecordada) => void>();
+    await montar(
+      <RevisionPedido
+        key={String(Math.random())}
+        entrada={entrada("200")}
+        etiquetaNombres={{}}
+        saving={false}
+        error={null}
+        recordada={recordada}
+        onVolver={onVolver}
+        onConfirmar={() => {}}
+      />,
+    );
+    return onVolver;
+  }
+  const avisa = () => caja.textContent!.includes("Cambió la cuenta");
+  const volver = async (onVolver: ReturnType<typeof vi.fn<(r: RevisionRecordada) => void>>) => {
+    await act(async () => [...caja.querySelectorAll("button")].find((b) => b.textContent!.includes("Volver"))!.click());
+    return onVolver.mock.lastCall![0];
+  };
+  const deA = (): RevisionRecordada => ({
+    montos: { [ENVASE]: "990" },
+    abiertos: [ENVASE],
+    cerradas: [],
+    calculados: calculadosPorClave(entrada("100")),
+  });
+
+  it("el aviso de que cambió la cuenta vuelve si no se repuso el monto", async () => {
+    const onVolver = await reabrirConCaidas(deA());
+    expect(avisa()).toBe(true);
+    await reabrirConCaidas(await volver(onVolver));
+    expect(avisa()).toBe(true);
+  });
+
+  it("escribir un monto lo saca, también al volver a abrir", async () => {
+    const recordada = { ...deA(), montos: {}, calculados: calculadosPorClave(entrada("200")), caidas: [ENVASE] };
+    const onVolver = await reabrirConCaidas({ ...recordada, abiertos: [ENVASE] });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(real()!, "777");
+      real()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(avisa()).toBe(false);
+    await reabrirConCaidas(await volver(onVolver));
+    expect(avisa()).toBe(false);
+  });
+
+  it("«Usar el calculado» también lo saca", async () => {
+    await reabrirConCaidas({ ...deA(), montos: {}, calculados: calculadosPorClave(entrada("200")), caidas: [ENVASE] });
+    expect(avisa()).toBe(true);
+    await act(async () =>
+      [...caja.querySelectorAll("button")].find((b) => b.textContent!.includes("Usar el calculado"))!.click(),
+    );
+    expect(avisa()).toBe(false);
   });
 });

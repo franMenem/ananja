@@ -201,6 +201,7 @@ export function RevisionPedido({
   const [montos, setMontos] = useState<Record<string, string>>(inicial.montos);
   const [cerradas, setCerradas] = useState<Set<string>>(() => new Set(inicial.cerradas));
   const [errorLocal, setErrorLocal] = useState<string | null>(null);
+  const [caidas, setCaidas] = useState<string[]>(inicial.caidas);
 
   // Qué renglones de "Monto real" están destapados — arrancan abiertos
   // solo los que el lote YA tenía guardados con un número distinto del
@@ -211,15 +212,21 @@ export function RevisionPedido({
 
   /** Lo que se le entrega al padre para la próxima vez. */
   function recordar(): RevisionRecordada {
-    return { montos, abiertos: [...abiertos], cerradas: [...cerradas], calculados: calculadosPorClave(entrada) };
+    const calculados = calculadosPorClave(entrada);
+    return { montos, abiertos: [...abiertos], cerradas: [...cerradas], calculados, caidas };
   }
 
   function abrirMonto(clave: string) {
     setAbiertos((prev) => new Set(prev).add(clave));
   }
 
+  function reponer(clave: string) {
+    setCaidas((prev) => prev.filter((k) => k !== clave));
+  }
+
   function cerrarMonto(clave: string) {
     if (clave in montos) onEditar?.();
+    reponer(clave);
     setCerradas((prev) => new Set(prev).add(clave));
     setAbiertos((prev) => {
       const siguiente = new Set(prev);
@@ -258,7 +265,10 @@ export function RevisionPedido({
     setErrorLocal(null);
     const antes = montos[clave];
     // El campo reformatea al salir: con el mismo monto no es un cambio.
-    if (antes === undefined || parseMontoInput(antes) !== parseMontoInput(valor)) onEditar?.();
+    if (antes === undefined || parseMontoInput(antes) !== parseMontoInput(valor)) {
+      onEditar?.();
+      reponer(clave);
+    }
     setCerradas((prev) => new Set([...prev].filter((k) => k !== clave)));
     setMontos((prev) => ({ ...prev, [clave]: valor }));
   }
@@ -300,7 +310,7 @@ export function RevisionPedido({
           </p>
         </div>
 
-        {inicial.cambioLaCuenta && (
+        {caidas.length > 0 && (
           <p role="status" className="text-[16px] leading-snug text-accent">
             Cambió la cuenta: volvé a poner lo que te cobraron.
           </p>
