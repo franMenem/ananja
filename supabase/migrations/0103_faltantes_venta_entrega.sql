@@ -9,6 +9,8 @@
 -- Hay una 'lote' por producto y pedido y una sola 'total' por producto
 -- (lote_id null). La 'total' se descarta si ese producto tiene una 'lote' y
 -- ningún renglón sin pedido. Lo insertado en el bucle lo deshace la excepción.
+-- De un renglón con falta 'lote' se mueve solo lo que ese pedido tiene; el
+-- total se mide igual que si se hubiera movido todo.
 --
 -- Consecuencia: si además de una falta hay un dato inválido en un renglón
 -- posterior, sale el error del dato inválido.
@@ -39,6 +41,8 @@ declare
   v_vistos text[] := '{}';
   v_faltantes jsonb := '[]';
   v_primera jsonb;
+  v_mover int;
+  v_sin_mover jsonb := '{}';
 begin
   if not public.es_admin() then
     raise exception 'NO_AUTORIZADO';
@@ -90,6 +94,7 @@ begin
     v_cantidad := (v_item->>'cantidad')::int;
     v_lote_id := nullif(v_item->>'lote_id', '')::uuid;
     v_precio_unitario_centavos := nullif(v_item->>'precio_unitario_centavos', '')::bigint;
+    v_mover := v_cantidad;
 
     if v_producto_id is null or v_cantidad is null or v_cantidad <= 0 then
       raise exception 'SIN_ITEMS';
@@ -120,17 +125,25 @@ begin
           'lote_id', v_lote_id,
           'disponible', coalesce(v_quedan, 0)
         );
+        -- Se mueve solo lo que el pedido tiene: lo de más correría las salidas
+        -- sin pedido al siguiente y daría por faltante uno que alcanza.
+        v_mover := greatest(coalesce(v_quedan, 0), 0);
+        v_sin_mover := jsonb_set(v_sin_mover, array[v_producto_id::text],
+          to_jsonb(coalesce((v_sin_mover->>v_producto_id::text)::int, 0) + v_cantidad - v_mover));
       end if;
     end if;
 
     insert into comprobante_items (comprobante_id, producto_id, cantidad, lote_id, precio_unitario_centavos)
     values (v_comprobante_id, v_producto_id, v_cantidad, v_lote_id, v_precio_unitario_centavos);
 
-    insert into movimientos_stock (producto_id, tipo, cantidad, vendedor_id, comprobante_id, lote_id, nota, motivo)
-    values (v_producto_id, 'egreso', v_cantidad, v_vendedor_id, v_comprobante_id, v_lote_id, null, 'venta');
+    if v_mover > 0 then
+      insert into movimientos_stock (producto_id, tipo, cantidad, vendedor_id, comprobante_id, lote_id, nota, motivo)
+      values (v_producto_id, 'egreso', v_mover, v_vendedor_id, v_comprobante_id, v_lote_id, null, 'venta');
+    end if;
 
     select s.stock, s.umbral_minimo, s.nombre into v_stock, v_umbral, v_nombre
     from v_stock_actual s where s.producto_id = v_producto_id;
+    v_stock := v_stock - coalesce((v_sin_mover->>v_producto_id::text)::int, 0);
 
     -- Una sola falta de total por producto: la primera.
     if v_stock < 0 and not p_permitir_negativo and not exists (
@@ -233,6 +246,8 @@ declare
   v_mov_id uuid;
   v_faltantes jsonb := '[]';
   v_primera jsonb;
+  v_mover int;
+  v_sin_mover jsonb := '{}';
 begin
   if not public.es_admin() then
     raise exception 'NO_AUTORIZADO';
@@ -334,6 +349,7 @@ begin
     v_cantidad := (v_item->>'cantidad')::int;
     v_lote_id := nullif(v_item->>'lote_id', '')::uuid;
     v_precio_unitario_centavos := nullif(v_item->>'precio_unitario_centavos', '')::bigint;
+    v_mover := v_cantidad;
 
     if v_producto_id is null or v_cantidad is null or v_cantidad <= 0 then
       raise exception 'SIN_ITEMS';
@@ -364,6 +380,11 @@ begin
           'lote_id', v_lote_id,
           'disponible', coalesce(v_quedan, 0)
         );
+        -- Se mueve solo lo que el pedido tiene: lo de más correría las salidas
+        -- sin pedido al siguiente y daría por faltante uno que alcanza.
+        v_mover := greatest(coalesce(v_quedan, 0), 0);
+        v_sin_mover := jsonb_set(v_sin_mover, array[v_producto_id::text],
+          to_jsonb(coalesce((v_sin_mover->>v_producto_id::text)::int, 0) + v_cantidad - v_mover));
       end if;
     end if;
 
@@ -381,27 +402,30 @@ begin
       and ci.producto_id = v_producto_id and ci.lote_id is not distinct from v_lote_id
       and f.producto_id = v_producto_id and f.lote_id is not distinct from v_lote_id;
 
-    insert into movimientos_stock (producto_id, tipo, cantidad, vendedor_id, comprobante_id, lote_id, nota, motivo)
-    values (v_producto_id, 'egreso', v_cantidad, v_vendedor_venta, p_comprobante_id, v_lote_id, null, 'venta')
-    returning id into v_mov_id;
+    if v_mover > 0 then
+      insert into movimientos_stock (producto_id, tipo, cantidad, vendedor_id, comprobante_id, lote_id, nota, motivo)
+      values (v_producto_id, 'egreso', v_mover, v_vendedor_venta, p_comprobante_id, v_lote_id, null, 'venta')
+      returning id into v_mov_id;
 
-    -- El movimiento conserva autor y hora: el del mismo pedido; si no, el del
-    -- mismo producto; si el producto es nuevo en la venta, los de la venta.
-    -- Va en un update porque el trigger de insert pisa `vendedor_id`.
-    select m.vendedor_id, m.created_at into v_mov
-    from jsonb_to_recordset(v_movs)
-      as m(producto_id uuid, lote_id uuid, vendedor_id uuid, created_at timestamptz)
-    where m.producto_id = v_producto_id
-    order by (m.lote_id is not distinct from v_lote_id) desc, m.created_at
-    limit 1;
+      -- El movimiento conserva autor y hora: el del mismo pedido; si no, el del
+      -- mismo producto; si el producto es nuevo en la venta, los de la venta.
+      -- Va en un update porque el trigger de insert pisa `vendedor_id`.
+      select m.vendedor_id, m.created_at into v_mov
+      from jsonb_to_recordset(v_movs)
+        as m(producto_id uuid, lote_id uuid, vendedor_id uuid, created_at timestamptz)
+      where m.producto_id = v_producto_id
+      order by (m.lote_id is not distinct from v_lote_id) desc, m.created_at
+      limit 1;
 
-    update movimientos_stock set
-      vendedor_id = coalesce(v_mov.vendedor_id, v_vendedor_venta),
-      created_at = coalesce(v_mov.created_at, v_cargada_at)
-    where id = v_mov_id;
+      update movimientos_stock set
+        vendedor_id = coalesce(v_mov.vendedor_id, v_vendedor_venta),
+        created_at = coalesce(v_mov.created_at, v_cargada_at)
+      where id = v_mov_id;
+    end if;
 
     select s.stock, s.umbral_minimo, s.nombre into v_stock, v_umbral, v_nombre
     from v_stock_actual s where s.producto_id = v_producto_id;
+    v_stock := v_stock - coalesce((v_sin_mover->>v_producto_id::text)::int, 0);
 
     -- Una sola falta de total por producto: la primera.
     if v_stock < 0 and not p_permitir_negativo and not exists (
@@ -503,6 +527,8 @@ declare
   v_part_estado text;
   v_faltantes jsonb := '[]';
   v_primera jsonb;
+  v_mover int;
+  v_sin_mover jsonb := '{}';
 begin
   v_es_admin := public.es_admin();
   v_es_coordinador := public.es_coordinador();
@@ -585,6 +611,7 @@ begin
     v_lote_id := nullif(v_item->>'lote_id', '')::uuid;
     v_costo := null;
     v_sugerido := null;
+    v_mover := v_cantidad;
 
     if v_producto_id is null or v_cantidad is null or v_cantidad <= 0 then
       raise exception 'SIN_ITEMS';
@@ -650,6 +677,11 @@ begin
           'lote_id', v_lote_id,
           'disponible', coalesce(v_quedan, 0)
         );
+        -- Se mueve solo lo que el pedido tiene: lo de más correría las salidas
+        -- sin pedido al siguiente y daría por faltante uno que alcanza.
+        v_mover := greatest(coalesce(v_quedan, 0), 0);
+        v_sin_mover := jsonb_set(v_sin_mover, array[v_producto_id::text],
+          to_jsonb(coalesce((v_sin_mover->>v_producto_id::text)::int, 0) + v_cantidad - v_mover));
       end if;
     end if;
 
@@ -676,12 +708,15 @@ begin
     )
     values (v_entrega_id, v_producto_id, v_cantidad, v_lote_id, v_costo, v_sugerido);
 
-    insert into movimientos_stock (producto_id, tipo, cantidad, vendedor_id, entrega_id, lote_id, nota, motivo)
-    values (v_producto_id, v_tipo_movimiento, v_cantidad, v_admin_id, v_entrega_id, v_lote_id, null, v_motivo);
+    if v_mover > 0 then
+      insert into movimientos_stock (producto_id, tipo, cantidad, vendedor_id, entrega_id, lote_id, nota, motivo)
+      values (v_producto_id, v_tipo_movimiento, v_mover, v_admin_id, v_entrega_id, v_lote_id, null, v_motivo);
+    end if;
 
     if p_tipo = 'entrega' then
       select s.stock, s.nombre into v_stock, v_nombre
       from v_stock_actual s where s.producto_id = v_producto_id;
+      v_stock := v_stock - coalesce((v_sin_mover->>v_producto_id::text)::int, 0);
 
       -- Una sola falta de total por producto: la primera.
       if v_stock < 0 and not p_permitir_negativo and not exists (

@@ -94,6 +94,10 @@ begin
 
     -- Del cliente se guarda solo el id: se relee la fila.
     if p_operacion = 'crear_cliente' then
+      -- La función lo controla al ejecutarse; releer la ficha, también.
+      if not public.es_admin() then
+        raise exception 'NO_AUTORIZADO' using errcode = '42501';
+      end if;
       select to_jsonb(c) into v_respuesta
       from public.clientes c where c.id = (v_fila.respuesta->>'id')::uuid;
       if not found then

@@ -161,6 +161,16 @@ select t.error(t.q(t.id('k2'), 'crear_cliente', '{"p_nombre": "Persona Inventada
   'OPERACION_YA_GUARDADA');
 select t.ok((select count(*) = 0 from public.clientes where nombre like 'Persona%'), 'no lo recrea');
 
+-- ── Quien dejó de ser admin no relee la ficha repitiendo ─────────────────
+insert into t.ids (alias, id) values ('k3', gen_random_uuid());
+select t.como('admin2');
+select t.ok(t.una(t.id('k3'), 'crear_cliente', '{"p_nombre": "Ficha Inventada"}')->>'id' is not null, 'alta');
+update public.vendedores set activo = false where id = t.id('admin2');
+select t.igual(t.capturar(t.q(t.id('k3'), 'crear_cliente', '{"p_nombre": "Ficha Inventada"}')) - 'detail' - 'hint',
+  '{"message": "NO_AUTORIZADO", "code": "42501"}', 'admin dado de baja');
+update public.vendedores set activo = true where id = t.id('admin2');
+select t.como('admin');
+
 -- ── Lo guardado se borró: repetir devuelve lo viejo y no lo recrea ───────
 select public.eliminar_comprobante((select (r->>'comprobante_id')::uuid from primera));
 select t.igual(t.una(t.id('k1'), 'crear_comprobante', t.venta_args(50)), (select r from primera), 'respuesta vieja');
