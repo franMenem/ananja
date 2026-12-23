@@ -13,12 +13,21 @@ const signIn = vi.fn();
 const signOut = vi.fn();
 const getSession = vi.fn(async () => ({ data: { session: sesion }, error: null as unknown }));
 const getUser = vi.fn(async () => ({ data: { user: sesion?.user ?? null } }));
+type Escucha = (evento: string, sesion: { user: Usuario } | null) => void;
+const escuchas = new Set<Escucha>();
+/** Lo que hace auth-js al entrar, salir o enterarse por otra pestaña. */
+const emitir = (evento: string, nueva: { user: Usuario } | null) => [...escuchas].forEach((e) => e(evento, nueva));
+const onAuthStateChange = (escucha: Escucha) => {
+  escuchas.add(escucha);
+  return { data: { subscription: { unsubscribe: () => void escuchas.delete(escucha) } } };
+};
 vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => ({ auth: { getSession, getUser, signInWithPassword: signIn, signOut } }),
+  createClient: () => ({ auth: { getSession, getUser, signInWithPassword: signIn, signOut, onAuthStateChange } }),
 }));
+const replace = vi.fn();
 const leerVendedor = vi.fn<() => Promise<{ id: string; nombre: string } | null>>();
 vi.mock("@/lib/rol-vendedor", () => ({ obtenerVendedorPorUserId: () => leerVendedor() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: () => {}, refresh: () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, refresh: () => {} }) }));
 vi.mock("@/lib/push-client", () => ({ olvidarReenlacePush: () => {} }));
 
 import { SesionVencida } from "@/components/auth/sesion-vencida";
@@ -27,13 +36,15 @@ import { BottomSheet } from "@/components/bottom-sheet";
 import { useCarga, type ResultadoCarga } from "@/components/ui/use-carga";
 import { MENSAJE_SIN_CONEXION } from "@/components/ui/use-confirmacion";
 import { conLibreta, leerPendientes } from "@/lib/guardados-pendientes";
-import { avisarSesionRecuperada, avisarSesionVencida, recordarPersona } from "@/lib/sesion-vencida";
+import { avisarSesionRecuperada, avisarSesionVencida, personaActual, recordarPersona } from "@/lib/sesion-vencida";
 import { resetVendedorActualCache, useVendedorActual } from "@/lib/vendedor-actual";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const irA = vi.fn();
 let root: Root | null = null;
+/** Raíces extra de un test: también se desmontan. */
+const otras: Root[] = [];
 beforeEach(() => {
   window.localStorage.clear();
   recordarPersona(null);
@@ -45,13 +56,16 @@ beforeEach(() => {
     return { error: null };
   });
   irA.mockReset();
+  replace.mockReset();
+  getSession.mockClear();
   vi.stubGlobal("location", { assign: irA });
 });
 afterEach(() => {
-  act(() => root?.unmount());
+  act(() => [root, ...otras.splice(0)].forEach((r) => r?.unmount()));
   root = null;
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 async function montar(nodo: ReactElement) {
@@ -196,9 +210,94 @@ describe("hoja «Entrá de nuevo»", () => {
     expect(leerVendedor.mock.calls.length).toBe(veces + 1);
   });
 
+  const OTRA: Usuario = { id: "u2", email: "otra@inventada.test" };
+
+  it("si entra otra persona en otra pestaña, la libreta pasa a ella y la hoja sigue comparando con la de la pantalla", async () => {
+    await montar(<SesionVencida />);
+    await act(async () => emitir("SIGNED_IN", { user: OTRA }));
+    expect(personaActual()?.userId).toBe("u2");
+    await act(async () => void (await conLibreta({ clave: "k1", operacion: "crear_gasto", args: {} }, async () => ({ error: { code: "" } }))));
+    expect(leerPendientes("u2")).toHaveLength(1);
+    await vencer();
+    expect(campo("sesion-email").value).toBe(PERSONA.email);
+    signIn.mockResolvedValue({ data: { user: OTRA }, error: null });
+    await entrar();
+    expect(irA).toHaveBeenCalledWith("/");
+  });
+
+  it("un SIGNED_OUT por sesión vencida no borra quién era, ni para la hoja ni para la libreta", async () => {
+    await montar(<SesionVencida />);
+    sesion = null;
+    await act(async () => emitir("SIGNED_OUT", null));
+    expect(personaActual()?.userId).toBe("u1");
+    await vencer();
+    await entrar();
+    expect(irA).not.toHaveBeenCalled();
+    expect(hoja()).toBeNull();
+  });
+
+  it("entrar avisa antes de contestar: si no se sabía quién era, igual va al inicio", async () => {
+    sesion = null;
+    await montar(<SesionVencida />);
+    signIn.mockImplementation(async () => {
+      emitir("SIGNED_IN", { user: PERSONA });
+      return { data: { user: PERSONA }, error: null };
+    });
+    await vencer();
+    await escribir("sesion-email", PERSONA.email);
+    await entrar();
+    expect(irA).toHaveBeenCalledWith("/");
+  });
+
+  it("vencida sin haber sabido quién era, la que entra en otra pestaña no pasa por dueña", async () => {
+    sesion = null;
+    await montar(<SesionVencida />);
+    await vencer();
+    await act(async () => emitir("SIGNED_IN", { user: OTRA }));
+    signIn.mockResolvedValue({ data: { user: OTRA }, error: null });
+    await escribir("sesion-email", OTRA.email);
+    await entrar();
+    expect(irA).toHaveBeenCalledWith("/");
+  });
+
+  it.each([
+    ["al volver la red", () => window.dispatchEvent(new Event("online"))],
+    ["al volver a primer plano", () => document.dispatchEvent(new Event("visibilitychange"))],
+  ])("si la primera lectura falló, vuelve a leer %s", async (_, disparar) => {
+    getSession.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await montar(<SesionVencida />);
+    expect(personaActual()).toBeNull();
+    await act(async () => void disparar());
+    expect(personaActual()?.userId).toBe("u1");
+    await vencer();
+    await entrar();
+    expect(irA).not.toHaveBeenCalled();
+    // Ya sabe quién es: no sigue leyendo.
+    const veces = getSession.mock.calls.length;
+    await act(async () => void disparar());
+    expect(getSession.mock.calls.length).toBe(veces);
+  });
+
+  it("si la primera lectura falló, la sesión que avisa auth-js alcanza", async () => {
+    getSession.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await montar(<SesionVencida />);
+    await act(async () => emitir("TOKEN_REFRESHED", { user: PERSONA }));
+    await vencer();
+    await entrar();
+    expect(irA).not.toHaveBeenCalled();
+  });
+
+  it("al desmontar deja de escuchar", async () => {
+    await montar(<SesionVencida />);
+    act(() => root!.unmount());
+    root = null;
+    expect(escuchas.size).toBe(0);
+  });
+
   async function montarHoja() {
     const el = document.body.appendChild(document.createElement("div"));
     const otra = createRoot(el);
+    otras.push(otra);
     await act(async () => otra.render(createElement(SesionVencida)));
   }
 });
@@ -261,13 +360,66 @@ describe("cerrar sesión", () => {
     expect(leerPendientes("u1")).toHaveLength(1);
   });
 
+  // Simula el único caso de auth-js 2.112 en que la sesión queda en las
+  // cookies: el token venció y el refresco falla por la red. `signOut` devuelve
+  // ese error sin borrar nada y `getSession` contesta sin sesión y CON error.
+  // (Con un error del servidor de `signOut`, auth-js borra la sesión igual.)
   it("si la sesión sigue después de salir, no se borra nada", async () => {
-    signOut.mockResolvedValue({ error: { message: "sin red" } });
+    const sinRed = { name: "AuthRetryableFetchError", message: "Failed to fetch" };
+    signOut.mockResolvedValue({ error: sinRed });
     await montar(<Marco />);
     await anotar();
+    getSession.mockResolvedValue({ data: { session: null }, error: sinRed });
     await act(async () => apretar());
     await clic("Cerrar sesión");
     expect(leerPendientes("u1")).toHaveLength(1);
+    expect(replace).not.toHaveBeenCalled();
+    getSession.mockReset().mockImplementation(async () => ({ data: { session: sesion }, error: null }));
+  });
+
+  /** `signOut` que contesta recién cuando se le dice. */
+  function salidaLenta() {
+    let terminar!: () => Promise<void>;
+    signOut.mockImplementation(
+      () =>
+        new Promise((resolver) => {
+          terminar = () =>
+            act(async () => {
+              sesion = null;
+              resolver({ error: null });
+            });
+        }),
+    );
+    return () => terminar();
+  }
+  async function salirConDemora() {
+    await montar(<Marco />);
+    vi.useFakeTimers();
+    await act(async () => void apretar());
+    await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
+    expect(boton("Salir").disabled).toBe(false);
+    expect(replace).not.toHaveBeenCalled();
+  }
+
+  it("si la salida termina tarde, se completa: va a /login sin decir que se cerró la sesión", async () => {
+    const terminar = salidaLenta();
+    await salirConDemora();
+    await terminar();
+    expect(replace).toHaveBeenCalledWith("/login");
+    await vencer();
+    expect(hoja()).toBeNull();
+  });
+
+  it("si mientras tanto volvió a tocar la salida, la tardía no hace nada y el aviso queda prendido", async () => {
+    const terminar = salidaLenta();
+    await salirConDemora();
+    await anotar();
+    await act(async () => apretar());
+    await clic("Cancelar");
+    await terminar();
+    expect(replace).not.toHaveBeenCalled();
+    await vencer();
+    expect(hoja()).not.toBeNull();
   });
 
   it("con guardados sin confirmar pregunta; cancelar no sale, aceptar borra", async () => {

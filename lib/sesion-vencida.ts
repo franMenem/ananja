@@ -6,8 +6,10 @@
  *   escucha la hoja "Entrá de nuevo" (`components/auth/sesion-vencida.tsx`).
  * - `avisarSesionRecuperada` lo llama esa hoja al entrar la misma persona; lo
  *   escuchan `useVendedorActual` y `useCarga` para volver a leer.
- * - La persona vive en memoria (la carga la hoja al montarse) y la usa la
- *   libreta de guardados sin confirmar (`lib/guardados-pendientes.ts`).
+ * - La persona vive en memoria (la hoja la carga y la sigue con
+ *   `onAuthStateChange`) y la usa la libreta de guardados sin confirmar
+ *   (`lib/guardados-pendientes.ts`): es la cuenta con la que salen los pedidos.
+ *   La que compara la hoja al entrar es otra, propia de la hoja.
  *
  * El aviso se apaga mientras se cierra la sesión a propósito. El módulo
  * conserva su estado entre pantallas: quien entra de nuevo lo vuelve a prender.

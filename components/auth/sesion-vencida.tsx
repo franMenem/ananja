@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { CampoEmail, CampoPassword, mensajeErrorIngreso } from "@/components/auth/campos-ingreso";
 import { BotonAccion } from "@/components/boton-accion";
@@ -11,10 +11,10 @@ import { useEnvio } from "@/components/ui/use-envio";
 import { conLimite } from "@/lib/con-limite";
 import {
   avisarSesionRecuperada,
-  personaActual,
   prenderAvisoSesion,
   recordarPersona,
   suscribirSesionVencida,
+  type Persona,
 } from "@/lib/sesion-vencida";
 import { createClient } from "@/lib/supabase/client";
 import { resetVendedorActualCache } from "@/lib/vendedor-actual";
@@ -30,6 +30,15 @@ import { resetVendedorActualCache } from "@/lib/vendedor-actual";
  *   Entra la misma persona → se cierra, sin recargar ni navegar, y avisa
  *   "sesión recuperada" (lo leído sin sesión se vuelve a pedir).
  *   Entra otra, o no se sabe quién era → a `/` con recarga completa.
+ *
+ * DOS PERSONAS en memoria, con reglas distintas (las cookies son comunes a
+ * las pestañas):
+ *   `duenio` (acá): de quién es lo que está en pantalla. La que había al
+ *   montar, o la primera conocida después; no cambia más. Con ella compara la
+ *   hoja. Vencida la sesión sin haberla conocido, ya no se adopta ninguna.
+ *   `personaActual()` (libreta): con qué cuenta salen los pedidos ahora. Sigue
+ *   a `onAuthStateChange`, también desde otra pestaña. Un `SIGNED_OUT` no la
+ *   borra; solo cerrar la sesión a propósito.
  */
 export function SesionVencida() {
   const [abierta, setAbierta] = useState(false);
@@ -37,20 +46,44 @@ export function SesionVencida() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const envio = useEnvio();
+  const duenio = useRef<Persona | null>(null);
+  const vencio = useRef(false);
 
   useEffect(() => {
     // Salir y entrar no recarga la página: el aviso puede haber quedado apagado.
     prenderAvisoSesion();
+    const { auth } = createClient();
+    function conocer(user: { id: string; email?: string }) {
+      const persona = { userId: user.id, email: user.email ?? null };
+      recordarPersona(persona);
+      if (!vencio.current) duenio.current ??= persona;
+    }
     async function recordar() {
-      const { data } = await createClient().auth.getSession();
-      const user = data.session?.user;
-      if (user) recordarPersona({ userId: user.id, email: user.email ?? null });
+      const { data } = await auth.getSession();
+      if (data.session?.user) conocer(data.session.user);
+    }
+    // Si la primera lectura falló se vuelve a leer al volver la red o la app.
+    function releer() {
+      if (!duenio.current && document.visibilityState === "visible") void recordar().catch(() => {});
     }
     void recordar().catch(() => {});
-    return suscribirSesionVencida(() => {
-      setEmail((escrito) => escrito || (personaActual()?.email ?? ""));
+    // Acá adentro no se llama a auth ni se espera nada: se traba su candado.
+    const escucha = auth.onAuthStateChange((_evento, session) => {
+      if (session?.user) conocer(session.user);
+    });
+    window.addEventListener("online", releer);
+    document.addEventListener("visibilitychange", releer);
+    const dejarDeOir = suscribirSesionVencida(() => {
+      vencio.current = true;
+      setEmail((escrito) => escrito || (duenio.current?.email ?? ""));
       setAbierta(true);
     });
+    return () => {
+      escucha.data.subscription.unsubscribe();
+      window.removeEventListener("online", releer);
+      document.removeEventListener("visibilitychange", releer);
+      dejarDeOir();
+    };
   }, []);
 
   function cerrar() {
@@ -71,7 +104,7 @@ export function SesionVencida() {
       return;
     }
     const user = respuesta.data?.user;
-    if (!user || user.id !== personaActual()?.userId) {
+    if (!user || user.id !== duenio.current?.userId) {
       // Lo que hay en pantalla puede ser de otra persona.
       // Con recarga completa a propósito: no queda nada en memoria.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
