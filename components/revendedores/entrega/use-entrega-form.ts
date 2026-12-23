@@ -510,6 +510,8 @@ export function useEntregaForm({
     const yaEstaba = claveEntrega.estado.yaGuardada !== null || claveDegustacion.estado.yaGuardada !== null;
     claveEntrega.renovar();
     claveDegustacion.renovar();
+    // Se pidió cargarla desde la feria: si quedara acá, saldría dos veces.
+    if (degustacionSinMandar === "ya_guardada") setDegustacion({});
     setDegustacionSinMandar(null);
     guardado.limpiarError();
     // Tras "ya estaba" queda lo escrito, que es distinto de lo guardado.

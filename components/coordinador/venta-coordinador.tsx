@@ -159,8 +159,6 @@ function VentaCoordinadorSheet({
   // piden al abrir (RPC sin costos); `null` mientras carga.
   const [lotesPropia, setLotesPropia] = useState<Record<string, LoteVentaCoordinador[]> | null>(null);
   const [errorLotes, setErrorLotes] = useState<string | null>(null);
-  /** "Cargar otro" vuelve a leer el stock. */
-  const [lectura, setLectura] = useState(0);
 
   function inicial(): Campos {
     // Admin: los lotes ya están al montar, así que arranca en el primer producto
@@ -216,7 +214,6 @@ function VentaCoordinadorSheet({
           ),
         ]),
       );
-      setErrorLotes(null);
       setLotesPropia(porProducto);
       // Si el producto con el que arrancó no tiene stock, pasa al primero que sí.
       // No si se está recuperando lo que ya se cargó.
@@ -236,7 +233,7 @@ function VentaCoordinadorSheet({
       cancelado = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `productos` es estable mientras la hoja está abierta.
-  }, [lectura]);
+  }, []);
 
   function lotesDe(productoId: string): LoteVentaCoordinador[] {
     if (esAdmin) {
@@ -337,7 +334,6 @@ function VentaCoordinadorSheet({
   function cargarOtro() {
     clave.cargarOtro(() => setCampos(inicial()));
     setError(null);
-    setLectura((n) => n + 1);
   }
 
   const titulo = esAdmin ? `${coordinadorNombre} vendió botellas` : "Vendí botellas";

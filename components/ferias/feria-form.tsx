@@ -40,14 +40,14 @@ type Props = {
   inicial?: FeriaFormInicial;
 };
 
-/**
- * Alta y edición de una feria: nombre, fecha, lugar, nota y el precio de feria
- * de cada producto (vacío = sin precio de feria para ese producto).
- */
 /** Editar es repetible: guardar de nuevo deja la misma feria. */
 const CORTE_AL_EDITAR =
   "Se cortó la conexión y no sabemos si quedó guardado. Guardá de nuevo: es la misma feria, no se duplica.";
 
+/**
+ * Alta y edición de una feria: nombre, fecha, lugar, nota y el precio de feria
+ * de cada producto (vacío = sin precio de feria para ese producto).
+ */
 export function FeriaForm({ productos, feriaId, inicial }: Props) {
   const router = useRouter();
   const [nombre, setNombre] = useState(inicial?.nombre ?? "");

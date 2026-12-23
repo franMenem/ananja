@@ -115,7 +115,7 @@ function escribir(selector: string, valor: string, evento = "input") {
   });
 }
 
-describe("los archivos de servidor de app no llaman a funciones de módulos \"use client\"", () => {
+describe("los archivos de servidor no llaman a funciones de módulos \"use client\"", () => {
   const RAIZ = process.cwd();
   const esCliente = (codigo: string) => /^\s*(\/\*[\s\S]*?\*\/\s*|\/\/.*\n\s*)*["']use client["']/.test(codigo);
   const archivos = (carpeta: string): string[] =>
@@ -163,9 +163,12 @@ describe("los archivos de servidor de app no llaman a funciones de módulos \"us
   }
 
   it("ninguno", () => {
-    const malos = archivos("app").flatMap((ruta) => {
+    const malos = ["app", "components", "lib"].flatMap(archivos).flatMap((ruta) => {
       const codigo = readFileSync(join(RAIZ, ruta), "utf8");
-      return esCliente(codigo) ? [] : usos(ruta, codigo).map((n) => `${ruta}: ${n}`);
+      return esCliente(codigo) ? [] : usos(ruta, codigo)
+            // Fuera de `app`, quien llama a un hook es código de cliente.
+            .filter((n) => ruta.startsWith("app/") || !/^use[A-Z]/.test(n))
+            .map((n) => `${ruta}: ${n}`);
     });
     expect(malos).toEqual([]);
   });
@@ -222,6 +225,12 @@ describe("entrega de feria con degustación cortada", () => {
     respuestas = [{ data: null, error: { message: "OPERACION_YA_GUARDADA", code: "P0001" } }];
     await clic("Reintentar");
     expect(texto()).toContain("La degustación no se cargó: cargala desde la feria.");
+    // Si quedara cargada acá, saldría dos veces.
+    await clic("Cargar otro");
+    pedidos.length = 0;
+    await enviar();
+    await clic("Confirmar entrega");
+    expect(pedidos.map((x) => x.p.p_operacion)).toEqual(["registrar_entrega_revendedor"]);
   });
 });
 
@@ -360,7 +369,8 @@ describe("un 502 sin código es un corte en las ferias", () => {
 });
 
 // Con mala señal, `router.refresh()` puede recargar la página entera y borrar lo
-// que se empieza a cargar: la coordinadora relee solo sus lotes.
+// que se empieza a cargar. Tampoco se releen los lotes: si la lectura fallaba,
+// "Confirmar" quedaba habilitado sin campos a la vista. La base valida el stock.
 describe("«Cargar otro» no refresca la página", () => {
   async function cortarYCargarOtro(confirmar: () => Promise<void>) {
     respuestas = [CORTE];
@@ -403,7 +413,7 @@ describe("«Cargar otro» no refresca la página", () => {
     await clic("Vendí yo");
     const antes = lecturas;
     await cortarYCargarOtro(() => clic("Confirmar"));
-    expect(lecturas).toBe(antes + 1);
+    expect(lecturas).toBe(antes);
   });
 
   it("entrega de la coordinadora", async () => {
@@ -424,6 +434,6 @@ describe("«Cargar otro» no refresca la página", () => {
     refresh.mockClear();
     await clic("Cargar otro");
     expect(refresh).not.toHaveBeenCalled();
-    expect(lecturas).toBe(antes + 1);
+    expect(lecturas).toBe(antes);
   });
 });
