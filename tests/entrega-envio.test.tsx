@@ -46,7 +46,7 @@ import type { Tables } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const PRODUCTOS = [{ id: "p1", nombre: "Botella 500 ml" }] as Tables<"productos">[];
+const PRODUCTOS = [{ id: "p1", nombre: "Botella 500 ml" }, { id: "p2", nombre: "Botella 250 ml" }] as Tables<"productos">[];
 const lote = (loteId: string, fecha: string): LoteConStockDeProducto => ({
   loteId,
   productoId: "p1",
@@ -56,7 +56,7 @@ const lote = (loteId: string, fecha: string): LoteConStockDeProducto => ({
   precioMinoristaSugeridoCentavos: null,
   costoAnanjaCentavos: 10000,
 });
-const LOTES = [lote("l1", "2020-01-05"), lote("l2", "2020-02-05")];
+const LOTES = [lote("l1", "2020-01-05"), lote("l2", "2020-02-05"), { ...lote("l3", "2020-01-05"), productoId: "p2" }];
 const PARECIDA = { seccion: "entrega", id: "x", productoNombre: "Botella 500 ml", cantidad: 1, montoCentavos: null, fecha: "2020-03-01", createdAt: "2020-03-01T12:00:00Z" };
 const CORTE: Resp = { error: { message: "TypeError: Failed to fetch", code: "" } };
 const SIN_CARGAR = "Al reintentar también se carga la degustación.";
@@ -154,6 +154,15 @@ describe("entrega: nada cambia mientras se envía", () => {
     expect(el!.textContent).toContain("Revisá de qué pedido sale Botella 500 ml: las cantidades por pedido no suman 1.");
     expect(el!.textContent).not.toContain("Confirmar entrega");
   });
+});
+
+it("un tamaño que se subió y volvió a 0 no traba la entrega de otro", async () => {
+  await montar();
+  await sumar();
+  await tocar("Restar una unidad de Botella 500 ml");
+  await tocar("Sumar una unidad de Botella 250 ml");
+  await enviarFormulario();
+  expect(boton("Confirmar entrega")).toBeDefined();
 });
 
 describe("entrega de feria con degustación: los tres cortes", () => {

@@ -164,6 +164,19 @@ describe("buscarProductoConLotesDescuadrados", () => {
       buscarProductoConLotesDescuadrados([PRODUCTO_A], { "prod-a": 5 }, lotesPorProducto),
     ).toBe(PRODUCTO_A);
   });
+
+  it("un tamaño que se subió y volvió a 0 no traba, y no se manda", () => {
+    const lotesPorProducto = {
+      "prod-a": [{ loteId: "lote-1", cantidad: 1 }],
+      "prod-b": [{ loteId: "lote-2", cantidad: 1 }],
+    };
+    const cantidades = { "prod-a": 0, "prod-b": 1 };
+    const productos = [PRODUCTO_A, PRODUCTO_B];
+    expect(buscarProductoConLotesDescuadrados(productos, cantidades, lotesPorProducto)).toBeNull();
+    expect(construirItemsPayloadComprobante(productos, cantidades, lotesPorProducto, {})).toMatchObject([
+      { producto_id: "prod-b", cantidad: 1, lote_id: "lote-2" },
+    ]);
+  });
 });
 
 describe("construirResumenDescuentoComprobante", () => {

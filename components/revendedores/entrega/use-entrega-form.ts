@@ -50,9 +50,10 @@ const ERROR_AL_GUARDAR = "No se pudo guardar. Probá de nuevo.";
 // Con un corte, el mismo guardado manda las dos cosas.
 const DEGUSTACION_AL_REINTENTAR = "Al reintentar también se carga la degustación.";
 const DEGUSTACION_AL_GUARDAR = "Al guardar también se carga la degustación.";
-// Ya estaba guardada: este formulario no la vuelve a mandar.
 // La entrega quedó y se cortó la degustación: lo que falta es solo eso.
 const ENTREGA_HECHA = "La entrega ya quedó guardada. Falta la degustación.";
+const ENTREGA_HECHA_SIN_DEGUSTACION = "La entrega ya quedó guardada.";
+// Ya estaba guardada: este formulario no la vuelve a mandar.
 const DEGUSTACION_DESDE_LA_FERIA = "La degustación no se cargó: cargala desde la feria.";
 
 /** Todo lo que manda un guardado: el aviso lo guarda entero. */
@@ -577,7 +578,9 @@ export function useEntregaForm({
     cargarOtro,
     notaDegustacion:
       degustacionSinMandar === "entrega_hecha"
-        ? ENTREGA_HECHA
+        ? totalDegustacion(degustacion) > 0
+          ? ENTREGA_HECHA
+          : ENTREGA_HECHA_SIN_DEGUSTACION
         : degustacionSinMandar === "ya_guardada"
           ? DEGUSTACION_DESDE_LA_FERIA
           : degustacionSinMandar === "corte"

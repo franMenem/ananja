@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/tabla";
 import type { FeriaRow, ParticipanteFeriaRow, ProductoParticipanteRow } from "@/lib/data/ferias";
 import { conLimite } from "@/lib/con-limite";
-import { esCorte, MENSAJE_NO_SABEMOS_RECARGA } from "@/lib/dominio/corte";
+import { esCorte, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
 import { feriaAbierta, revendedorasDisponibles, sePuedeCerrarFeria, totalesFeria } from "@/lib/dominio/feria-admin";
 import { totalesTablaFeria } from "@/lib/dominio/feria-tabla";
@@ -82,7 +82,7 @@ export function DetalleFeria({
     setTrabajando(null);
     if (rpcError) {
       if (esCorte(rpcError) || rpcError.code === "57014") {
-        setError(MENSAJE_NO_SABEMOS_RECARGA);
+        setError(MENSAJE_NO_SABEMOS);
       } else setError(mensajeErrorFeria(rpcError.message));
       return false;
     }

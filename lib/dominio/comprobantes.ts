@@ -154,9 +154,11 @@ export function buscarProductoConLotesDescuadrados<P extends { id: string }>(
 ): P | null {
   for (const p of productos) {
     const cantidad = cantidades[p.id] ?? 0;
+    // En 0 no sale nada; el reparto que quedó de antes ya no está a la vista.
+    if (cantidad <= 0) continue;
     const filas = lotesPorProducto[p.id] ?? [];
     if (filas.length === 0) {
-      if (cantidad > 0 && pedidosConBotellas(lotesDeProducto(lotes, p.id)).length > 0) return p;
+      if (pedidosConBotellas(lotesDeProducto(lotes, p.id)).length > 0) return p;
       continue;
     }
     if (hayDescuadre(filas, cantidad)) return p;

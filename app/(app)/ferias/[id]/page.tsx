@@ -3,6 +3,7 @@ import { Aviso } from "@/components/ui/aviso";
 import { VolverLink } from "@/components/volver-link";
 import { listarProductosDeParticipante, obtenerFeria, type ProductoParticipanteRow } from "@/lib/data/ferias";
 import { listarProductos, listarRevendedorasActivas } from "@/lib/data/revendedores";
+import { OPERACION_YA_GUARDADA } from "@/lib/dominio/corte";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
 import { createClient } from "@/lib/supabase/server";
 
@@ -57,7 +58,9 @@ export default async function FeriaPage({ params, searchParams }: PageProps<"/fe
         avisoDegustacion={
           !codigoErrorDegustacion
             ? null
-            : `Las botellas se cargaron, pero la degustación no: ${mensajeErrorFeria(codigoErrorDegustacion)} Cargala desde la ficha de la feria.`
+            : codigoErrorDegustacion === OPERACION_YA_GUARDADA
+              ? "Las botellas se cargaron. La degustación ya estaba guardada, con lo que habías puesto antes: revisala acá."
+              : `Las botellas se cargaron, pero la degustación no: ${mensajeErrorFeria(codigoErrorDegustacion)} Cargala desde la ficha de la feria.`
         }
       />
     </div>

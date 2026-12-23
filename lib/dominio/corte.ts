@@ -55,10 +55,11 @@ export const MENSAJE_SUBIDA_FALLIDA_CON_CORTE =
 export const MENSAJE_CORTE_REPETIBLE =
   "Se cortó la conexión y no sabemos si quedó guardado. Podés probar de nuevo: no se duplica.";
 
-/** Hoja de confirmación que venció o se cortó. Se pide salir y volver (en la
- * app instalada puede no haber botón de recargar): tras un corte no se llama a `router.refresh()`, porque si la red sigue mal Next
- * recarga la página entera y se pierde lo escrito. */
-export const MENSAJE_NO_SABEMOS = "No sabemos si se hizo. Antes de repetir, salí de esta pantalla, volvé a entrar y fijate.";
+/** Hoja de confirmación que venció o se cortó. Se pide entrar de
+ * nuevo: en la app instalada puede no haber botón de recargar, y con "atrás"
+ * Next muestra la copia vieja. Tras un corte no se llama a `router.refresh()`:
+ * si la red sigue mal, Next recarga la página entera y se pierde lo escrito. */
+export const MENSAJE_NO_SABEMOS = "No sabemos si se hizo. Antes de repetir, entrá de nuevo desde el menú (no con «atrás») y fijate.";
 /** Server Action que venció: no se reintenta (quedaría en cola). */
 export const MENSAJE_NO_SABEMOS_RECARGA = "No sabemos si se hizo. Recargá la página y fijate.";
 
