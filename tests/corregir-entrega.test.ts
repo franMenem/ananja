@@ -8,6 +8,7 @@ import { ERRORES_RPC_COMUNES } from "@/lib/dominio/errores-rpc";
 import {
   accionesDeEntrega,
   armarPedidoCorreccion,
+  lotesReleidos,
   renglonesIniciales,
   resumenDeposito,
   revisarCorreccion,
@@ -216,5 +217,39 @@ describe("armarEntregasBorradas", () => {
     const [v] = armarEntregasBorradas([{ ...foto, accion: "corregida", items: {}, borrada_por: null }], nombres);
     expect(v.titulo).toBe("1 oct · Entrega");
     expect(v.detalle).not.toContain("undefined");
+  });
+});
+
+describe("lotesReleidos", () => {
+  const previos: LoteCorreccion[] = [
+    { loteId: "L1", productoId: "p", fecha: "2026-09-01", quedan: 5, costoAnanjaCentavos: 100 },
+    { loteId: "L2", productoId: "p", fecha: "2026-09-05", quedan: 9, costoAnanjaCentavos: 200 },
+  ];
+
+  it("manda lo leído y un pedido que ya no viene queda sin botellas, no desaparece", () => {
+    const nuevos = lotesReleidos(previos, [{ ...previos[1], quedan: 3 }]);
+    expect(nuevos).toEqual([
+      { ...previos[1], quedan: 3 },
+      { ...previos[0], quedan: 0 },
+    ]);
+  });
+
+  it("así la revisión marca el renglón que pedía de ese pedido", () => {
+    const items: ItemACorregir[] = [
+      { id: "a", productoId: "p", loteId: "L1", cantidad: 2, costoCentavos: 100, vendidas: 0 },
+    ];
+    const renglones = [{ ...renglonesIniciales(items)[0], cantidad: 4 }];
+    const revisar = (lotes: LoteCorreccion[]) =>
+      revisarCorreccion({
+        items,
+        renglones,
+        lotes,
+        fecha: "2026-10-01",
+        fechaOriginal: "2026-10-01",
+        primeraVenta: null,
+        hoy: "2026-10-20",
+      }).errores.get("a");
+    expect(revisar(previos)).toBeUndefined();
+    expect(revisar(lotesReleidos(previos, []))).toBe("De ese pedido quedan 0 en el depósito.");
   });
 });

@@ -275,6 +275,25 @@ export interface LoteCorreccion {
   costoAnanjaCentavos: number | null;
 }
 
+/** Los pedidos tal como están ahora. Uno que ya no vino en la lectura no
+ * desaparece: queda sin botellas, así la revisión lo marca. */
+export function lotesReleidos(
+  previos: readonly LoteCorreccion[],
+  leidos: readonly LoteCorreccion[],
+): LoteCorreccion[] {
+  const vinieron = new Set(leidos.map((l) => par(l.productoId, l.loteId)));
+  return [
+    ...leidos.map((l) => ({
+      loteId: l.loteId,
+      productoId: l.productoId,
+      fecha: l.fecha,
+      quedan: l.quedan,
+      costoAnanjaCentavos: l.costoAnanjaCentavos,
+    })),
+    ...previos.filter((l) => !vinieron.has(par(l.productoId, l.loteId))).map((l) => ({ ...l, quedan: 0 })),
+  ];
+}
+
 export function renglonesIniciales(items: readonly ItemACorregir[]): RenglonCorreccion[] {
   return items.map((i) => ({
     itemId: i.id,
