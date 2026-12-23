@@ -11,6 +11,7 @@ import { AccionesForm } from "@/components/ui/acciones-form";
 import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
 import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
 import { Campo, Entrada, MensajeError } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import { Tarjeta } from "@/components/ui/tarjeta";
@@ -40,8 +41,10 @@ import {
   type LoteCostoRow,
   type RedondeoCosto,
 } from "@/lib/dominio/lotes";
-import { EN_PEDIDOS, esCorte } from "@/lib/dominio/corte";
-import { crearLote } from "@/lib/lotes";
+import { EN_PEDIDOS } from "@/lib/dominio/corte";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { parseMontoInput } from "@/lib/money";
+import { argsCrearLote, crearLote } from "@/lib/lotes";
 import { createClient } from "@/lib/supabase/client";
 import { useVendedorActual } from "@/lib/vendedor-actual";
 import { AvisoCarga } from "@/components/ui/aviso-carga";
@@ -94,13 +97,13 @@ type LoteFormProps = {
   ultimasComprasEtiquetas?: UltimasComprasEtiquetas;
 };
 
-/** Todo lo que manda un guardado: el aviso lo guarda entero. */
-type Intento = {
-  fecha: string;
-  nota: string | null;
-  items: { producto_id: string; cantidad: number }[];
-  costos: ReturnType<typeof construirPCostosLote>;
-};
+/** Todo lo que manda un guardado: el aviso y el reintento lo guardan entero. */
+type Intento = ArgsUnaVez<"crear_lote">;
+
+/** Para saber si cambió algo de los costos: el mismo monto escrito de otra
+ * forma (el campo lo reformatea al salir) no cuenta. */
+const firmaCostos = (costos: CostosLoteState) =>
+  JSON.stringify(costos, (_, v) => (typeof v === "string" ? (parseMontoInput(v) ?? v) : v));
 
 type InsumoAlert = {
   insumo: string;
@@ -131,7 +134,14 @@ type InsumoAlert = {
  * `BottomSheet` — mismo flujo que `STOCK_INSUFICIENTE` en
  * `components/comprobante-form.tsx`.
  */
-export function LoteForm({
+export function LoteForm(props: LoteFormProps) {
+  // "Cargar otro" tras un corte: el formulario arranca de cero.
+  const [vez, setVez] = useState(0);
+  return <Formulario key={vez} {...props} onVaciar={() => setVez((v) => v + 1)} />;
+}
+
+function Formulario({
+  onVaciar,
   productos,
   ultimoLoteCostos = [],
   ultimoLotePcts = null,
@@ -144,7 +154,7 @@ export function LoteForm({
   ultimoLoteFecha = null,
   tanqueAceite = null,
   ultimasComprasEtiquetas = null,
-}: LoteFormProps) {
+}: LoteFormProps & { onVaciar: () => void }) {
   const router = useRouter();
   const proveedor = useProveedor();
   const { vendedor, loading: vendedorLoading } = useVendedorActual();
@@ -156,6 +166,8 @@ export function LoteForm({
   const [nota, setNota] = useState("");
   // Aviso "insumo insuficiente" → "Guardar igual" (ver `use-guardado-con-aviso.ts`).
   const guardado = useGuardadoConAviso<InsumoAlert>();
+  // Clave contra duplicados: un corte se reintenta mandando lo mismo.
+  const clave = useClaveGuardado<Intento>();
   const saving = guardado.ocupado;
   const error = guardado.error;
   const recordarFoco = useDevolverFoco(saving);
@@ -285,32 +297,44 @@ export function LoteForm({
     [costos, productosConCantidad, recetasEtiqueta, etiquetaInsumos, tanqueAceite],
   );
 
+  function cargarOtro() {
+    guardado.limpiarError();
+    clave.cargarOtro(() => {
+      onVaciar();
+      router.refresh();
+    });
+  }
+
   /** `redondeos`: los montos reales confirmados en "Revisá el pedido". */
   function armarIntento(redondeos: RedondeoCosto[]): Intento {
     const items = productos
       .filter((p) => (cantidades[p.id] ?? 0) > 0)
       .map((p) => ({ producto_id: p.id, cantidad: cantidades[p.id] }));
-    return {
+    return argsCrearLote({
       fecha,
       nota: nota.trim() || null,
       items,
+      permitirNegativo: false,
       costos: construirPCostosLote(
         costos,
         items.map((i) => i.producto_id),
         etiquetaInsumos.map((e) => e.insumoId),
         redondeos,
       ),
-    };
+    });
   }
 
-  async function enviar(intento: Intento, permitirNegativo: boolean) {
+  async function enviar(intento: Intento) {
     if (!guardado.empezar()) return;
     recordarFoco();
     try {
       const supabase = createClient();
-      const { data: rpcData, error: rpcError } = await crearLote(supabase, { ...intento, permitirNegativo });
+      const { data: rpcData, error: rpcError } = await crearLote(supabase, clave.clave(), intento);
+      const que = clave.recibir(rpcError, intento, EN_PEDIDOS);
 
       if (rpcError) {
+        // El mensaje, "Reintentar" y "Cargar otro" los pone la clave.
+        if (que === "corte" || que === "ya_guardada") return;
         if (rpcError.message === "INSUMO_INSUFICIENTE") {
           let detail: { insumo?: string; insumo_id?: string; disponible?: number } = {};
           try {
@@ -326,10 +350,7 @@ export function LoteForm({
           });
           return;
         }
-        const mensaje = mensajeErrorLote(rpcError.message, rpcError.details);
-        // Primero los códigos conocidos; recién después, si fue un corte.
-        if (mensaje === mensajeErrorLote(undefined) && esCorte(rpcError)) guardado.cortar(EN_PEDIDOS);
-        else guardado.fallar(mensaje);
+        guardado.fallar(mensajeErrorLote(rpcError.message, rpcError.details));
         return;
       }
 
@@ -340,8 +361,6 @@ export function LoteForm({
       guardado.completar();
       router.push(loteId ? `/stock/lotes/${loteId}` : "/stock");
       router.refresh();
-    } catch {
-      guardado.cortar(EN_PEDIDOS);
     } finally {
       // No-op si la máquina ya salió de `enviando` (aviso, error o `completar()`).
       guardado.liberar();
@@ -351,12 +370,19 @@ export function LoteForm({
   /** "Guardar igual": manda lo que se avisó, sin releer el formulario. */
   async function guardarIgual() {
     const intento = guardado.avisoVisible?.intento;
-    if (intento) await enviar(intento, true);
+    if (intento) await enviar({ ...intento, p_permitir_negativo: true });
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     guardado.limpiarError();
+
+    // Reintentar manda exactamente lo mismo: ni valida ni revisa de nuevo.
+    const pendiente = clave.envioAReintentar();
+    if (pendiente) {
+      await enviar(pendiente);
+      return;
+    }
 
     if (!hayAlMenosUno) {
       guardado.fallar("Cargá al menos una cantidad.");
@@ -393,7 +419,7 @@ export function LoteForm({
       return;
     }
 
-    await enviar(armarIntento([]), false);
+    await enviar(armarIntento([]));
   }
 
   return (
@@ -418,7 +444,11 @@ export function LoteForm({
             guardado.limpiarError();
             setRevisando(false);
           }}
-          onConfirmar={(redondeos) => void enviar(armarIntento(redondeos), false)}
+          onConfirmar={(redondeos) => void enviar(clave.envioAReintentar() ?? armarIntento(redondeos))}
+          guardado={clave}
+          reintentar={clave.reintentar}
+          onCargarOtro={cargarOtro}
+          onEditar={clave.editar}
         />
       )}
 
@@ -437,9 +467,10 @@ export function LoteForm({
                   <div className="shrink-0">
                     <CantidadStepper
                       value={cantidades[producto.id] ?? 0}
-                      onChange={(value) =>
-                        setCantidades((prev) => ({ ...prev, [producto.id]: value }))
-                      }
+                      onChange={(value) => {
+                        if (value !== (cantidades[producto.id] ?? 0)) clave.editar();
+                        setCantidades((prev) => ({ ...prev, [producto.id]: value }));
+                      }}
                       ariaLabelSufijo={` de ${producto.nombre}`}
                       disableAtMin={false}
                     />
@@ -474,7 +505,10 @@ export function LoteForm({
                 type="date"
                 required
                 value={fecha}
-                onChange={(event) => setFecha(event.target.value)}
+                onChange={(event) => {
+                  setFecha(event.target.value);
+                  clave.editar();
+                }}
                 className="tabular-nums"
               />
             </Campo>
@@ -486,7 +520,11 @@ export function LoteForm({
               recetasEtiqueta={recetasEtiqueta}
               etiquetas={etiquetaInsumos}
               value={costos}
-              onChange={setCostos}
+              onChange={(nuevos) => {
+                // Los montos se reformatean al salir del campo: eso no es editar.
+                if (firmaCostos(nuevos) !== firmaCostos(costos)) clave.editar();
+                setCostos(nuevos);
+              }}
               tanqueAceite={tanqueAceite}
               aceiteHeredado={aceiteHeredado}
               ultimasComprasEtiquetas={ultimasComprasEtiquetas}
@@ -503,7 +541,10 @@ export function LoteForm({
               <Entrada
                 type="text"
                 value={nota}
-                onChange={(event) => setNota(event.target.value)}
+                onChange={(event) => {
+                  setNota(event.target.value);
+                  clave.editar();
+                }}
                 placeholder="Ej. producción semana 35"
               />
             </Campo>
@@ -522,10 +563,10 @@ export function LoteForm({
           </Tarjeta>
         </CamposBloqueables>
 
-        <ErrorDeGuardado error={error} />
+        <ErrorDeGuardado error={error} guardado={clave} ocupado={saving} onCargarOtro={cargarOtro} />
 
         <AccionesForm
-          etiqueta="Guardar pedido"
+          etiqueta={clave.reintentar ? "Reintentar" : "Guardar pedido"}
           cargando={saving}
           cancelarHref="/stock/lotes"
           fija
@@ -545,6 +586,14 @@ export function LoteForm({
         {insumoAlert && (() => {
           const consumoInsumo = consumo.find((c) => c.insumo_id === insumoAlert.insumoId)?.cantidad;
           const unidad = insumos.find((i) => i.id === insumoAlert.insumoId)?.unidad;
+          // Con varios tamaños usando el insumo, lo que informa la base ya
+          // descontó los anteriores: la cuenta "queda en" no cerraría.
+          const compartido =
+            new Set(
+              recetas
+                .filter((r) => r.insumo_id === insumoAlert.insumoId && productosConCantidad.some((p) => p.productoId === r.producto_id))
+                .map((r) => r.producto_id),
+            ).size > 1;
           return (
             <>
               <span className="text-[14px] font-medium text-accent">
@@ -554,12 +603,18 @@ export function LoteForm({
                 {insumoAlert.disponible === null || !consumoInsumo || !unidad ? (
                   // Sin los números no se inventan: solo qué insumo falta.
                   <>No alcanza {insumoAlert.insumo} para este pedido. Si guardás igual, queda en negativo.</>
+                ) : compartido ? (
+                  <>
+                    {insumoAlert.disponible < 0
+                      ? `Hay ${formatCantidadConUnidad(insumoAlert.disponible, unidad)} de ${insumoAlert.insumo}.`
+                      : `No alcanza ${insumoAlert.insumo}.`}{" "}
+                    Este pedido necesita {formatCantidadConUnidad(consumoInsumo, unidad)}. Si guardás igual,
+                    queda en negativo.
+                  </>
                 ) : (
                   <>
-                    Hay {formatCantidadConUnidad(Math.max(insumoAlert.disponible, 0), unidad)}{" "}
-                    de {insumoAlert.insumo}. Este pedido necesita{" "}
-                    {formatCantidadConUnidad(consumoInsumo, unidad)}. Si guardás
-                    igual, queda en{" "}
+                    Hay {formatCantidadConUnidad(insumoAlert.disponible, unidad)} de {insumoAlert.insumo}. Este
+                    pedido necesita {formatCantidadConUnidad(consumoInsumo, unidad)}. Si guardás igual, queda en{" "}
                     <span className={insumoAlert.disponible < consumoInsumo ? "text-accent" : undefined}>
                       {formatCantidadConUnidad(insumoAlert.disponible - consumoInsumo, unidad)}
                     </span>

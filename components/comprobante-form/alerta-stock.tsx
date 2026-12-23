@@ -2,6 +2,7 @@
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { TextoAvisoStock } from "@/components/ui/texto-aviso-stock";
 import type { AvisoStock } from "@/lib/dominio/aviso-stock";
 
 type AlertaStockProps = {
@@ -46,9 +47,7 @@ export function AlertaStock({
                 </span>
               </div>
             )}
-            <p className="font-display text-[22px] leading-[1.3] text-text">
-              {stockAlert.mensaje}
-            </p>
+            <TextoAvisoStock aviso={stockAlert} className="font-display text-[22px] leading-[1.3] text-text" />
           </div>
 
           <div className="mt-5 flex gap-2">

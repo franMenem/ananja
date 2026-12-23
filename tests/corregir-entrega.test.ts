@@ -116,7 +116,7 @@ describe("textoErrorEntrega", () => {
   it("código desconocido y sin conexión", () => {
     expect(texto("OTRA_COSA")).toBe("No se pudo guardar. Probá de nuevo.");
     expect(textoErrorEntrega({ message: "toString" }, { ...contexto, accion: "eliminar" })).toBe("No se pudo eliminar. Probá de nuevo.");
-    expect(texto("TypeError: Failed to fetch")).toContain("No se pudo conectar.");
+    expect(texto("TypeError: Failed to fetch")).toContain("No sabemos si se hizo.");
   });
 });
 

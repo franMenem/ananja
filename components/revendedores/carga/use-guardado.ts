@@ -13,6 +13,8 @@ import {
   type ProblemaCarga,
   type TextosCarga,
 } from "@/lib/dominio/carga-revendedor";
+import type { ContextoAvisoStock } from "@/lib/dominio/aviso-stock";
+import { conLimite } from "@/lib/con-limite";
 import { registrarCargaRevendedor } from "@/lib/revendedores";
 import { createClient } from "@/lib/supabase/client";
 
@@ -28,6 +30,7 @@ export function useGuardadoCarga({
   input,
   problemas,
   textos,
+  lotes,
   alFallar,
 }: {
   vendedorId: string;
@@ -35,6 +38,8 @@ export function useGuardadoCarga({
   input: CargaInput;
   problemas: ProblemaCarga[];
   textos: Pick<TextosCarga, "nombres" | "formatFecha">;
+  /** Para nombrar de qué pedido falta. */
+  lotes?: { loteId: string; productoId: string; fecha: string }[];
   /** Cualquier intento que no quedó guardado con certeza. */
   alFallar: () => void;
 }) {
@@ -74,15 +79,20 @@ export function useGuardadoCarga({
 
     try {
       const supabase = createClient();
-      const { error: rpcError } = await registrarCargaRevendedor(supabase, {
-        vendedorId,
-        clave,
-        pedido: armarPedidoCarga(aGuardar),
-      });
+      const pedido = armarPedidoCarga(aGuardar);
+      const { error: rpcError } = await conLimite(
+        registrarCargaRevendedor(supabase, { vendedorId, clave, pedido }),
+      );
 
       if (rpcError) {
         alFallar();
-        const traducido = traducirErrorCarga(rpcError.message, rpcError.details, textos, rpcError.code);
+        // La base canceló por tiempo: se avisa como un corte.
+        const code = rpcError.code === "57014" ? undefined : rpcError.code;
+        const traducido = traducirErrorCarga(rpcError.message, rpcError.details, textos, code, {
+          items: (pedido.p_entrega as { items?: ContextoAvisoStock["items"] } | null)?.items ?? [],
+          productos: Object.entries(textos.nombres).map(([id, nombre]) => ({ id, nombre })),
+          lotes: lotes ?? [],
+        });
         if (traducido.permiteGuardarIgual && !conPermiso) {
           guardado.avisar({ error: traducido, intento });
         } else {

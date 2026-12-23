@@ -19,22 +19,24 @@ export type CrearLoteArgs = {
   costos: PCostosLote | null;
 };
 
-/** Alta de un lote de producción vía RPC `crear_lote` — devuelve el
- * `{data, error}` crudo de supabase-js, mismo criterio que el resto de
- * `lib/*.ts` (el caller traduce `error.message`). */
-export async function crearLote(supabase: SupabaseClient<Database>, args: CrearLoteArgs) {
-  return supabase.rpc("crear_lote", {
+/** Los argumentos de `crear_lote`, ya armados: es lo que se guarda para
+ * reenviar tal cual al reintentar tras un corte. */
+export function argsCrearLote(args: CrearLoteArgs): ArgsUnaVez<"crear_lote"> {
+  return {
     p_fecha: args.fecha,
     p_nota: args.nota ?? undefined,
     p_items: args.items,
     p_permitir_negativo: args.permitirNegativo,
     // `PCostosLote` es un tipo con forma fija (no un índice `[key: string]`),
     // así que TS no lo ve estructuralmente asignable a `Json` aunque lo sea
-    // en runtime — mismo criterio que el resto del repo para los jsonb de
-    // RPCs (`p_items` de `crear_lote` recibe el mismo tratamiento implícito
-    // vía el tipo laxo que genera supabase-js para argumentos jsonb).
+    // en runtime.
     p_costos: (args.costos ?? undefined) as Json | undefined,
-  });
+  };
+}
+
+/** Alta de un lote de producción (`crear_lote`), una sola vez por `clave`. */
+export async function crearLote(supabase: SupabaseClient<Database>, clave: string, args: ArgsUnaVez<"crear_lote">) {
+  return guardarUnaVez(supabase, clave, "crear_lote", args);
 }
 
 /** Completa/edita los costos de un lote ya existente vía RPC

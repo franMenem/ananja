@@ -10,9 +10,12 @@ import {
   type BusquedaParecidas,
   type CargaParecida,
 } from "@/lib/dominio/cargas-parecidas";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { hoyEnArgentina } from "@/lib/fechas";
 import { buscarCargasParecidas } from "@/lib/revendedores";
 import { createClient } from "@/lib/supabase/client";
+
+const ESPERA_BUSQUEDA_MS = 8_000;
 
 /**
  * Aviso de carga repetida de las pantallas de admin de una revendedora
@@ -41,7 +44,12 @@ export function useCargasParecidas(vendedorId: string) {
     setBuscando(true);
     let lista: CargaParecida[] = [];
     try {
-      lista = await buscarCargasParecidas(createClient(), { vendedorId, busqueda, clave });
+      // Si no contesta a tiempo se sigue sin el aviso, como cuando falla.
+      const respuesta = await conLimite(
+        buscarCargasParecidas(createClient(), { vendedorId, busqueda, clave }),
+        ESPERA_BUSQUEDA_MS,
+      );
+      if (!esRespuestaCorte(respuesta)) lista = respuesta;
     } catch {
       // El aviso es una ayuda: si no se pudo buscar, se guarda igual (y el
       // formulario no queda trabado "buscando").

@@ -93,7 +93,7 @@ describe("useGuardadoCarga: aviso de stock y Guardar igual", () => {
       await actual!.guardar();
     });
     expect(actual!.saving).toBe(false);
-    expect(actual!.error).toContain("No se pudo conectar");
+    expect(actual!.error).toContain("si ya se había guardado, no se duplica");
     expect(push).not.toHaveBeenCalled();
     await act(async () => {
       await actual!.guardar();

@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { SetFormHeader } from "@/components/page-header-context";
 import { AlertaStockEntrega } from "@/components/revendedores/entrega/alerta-stock-entrega";
 import { FormularioEntrega } from "@/components/revendedores/entrega/formulario-entrega";
@@ -70,7 +72,14 @@ type EntregaFormProps = {
  * (`components/revendedores/entrega/use-entrega-form.ts`), el paso 1 y el
  * paso 2 son sub-componentes de presentación propios.
  */
-export function EntregaForm({
+export function EntregaForm(props: EntregaFormProps) {
+  // "Cargar otro" tras un corte: el formulario arranca de cero.
+  const [vez, setVez] = useState(0);
+  return <Formulario key={vez} {...props} onVaciar={() => setVez((v) => v + 1)} />;
+}
+
+function Formulario({
+  onVaciar,
   vendedorId,
   vendedorNombre,
   productos,
@@ -83,7 +92,7 @@ export function EntregaForm({
   titulo,
   volverHref,
   volverLabel,
-}: EntregaFormProps) {
+}: EntregaFormProps & { onVaciar: () => void }) {
   const f = useEntregaForm({
     vendedorId,
     productos,
@@ -93,6 +102,7 @@ export function EntregaForm({
     pedidosEnPoder,
     feriaId,
     volverHref,
+    onVaciar,
   });
   const revisando = f.revision !== null;
 
@@ -132,6 +142,11 @@ export function EntregaForm({
         lotesConStock={lotesConStock}
         ultimoLotePorProducto={ultimoLotePorProducto}
         onLotesChange={f.handleLotesChange}
+        onLoteManual={f.editar}
+        guardado={f.clave}
+        reintentar={f.reintentar}
+        onCargarOtro={f.cargarOtro}
+        notaDegustacion={f.notaDegustacion}
         fecha={f.fecha}
         onCambiarFecha={f.setFecha}
         nota={f.nota}
@@ -153,6 +168,10 @@ export function EntregaForm({
           onActualizarFila={f.actualizarFila}
           totalCentavos={f.totalRevision}
           error={f.error}
+          guardado={f.clave}
+          reintentar={f.reintentar}
+          onCargarOtro={f.cargarOtro}
+          notaDegustacion={f.notaDegustacion}
           saving={f.saving}
           bloqueado={f.bloqueado}
           avisoParecidas={f.aviso.parecidas}

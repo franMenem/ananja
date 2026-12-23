@@ -119,7 +119,7 @@ describe("el código ya no escribe directo en las tablas revocadas", () => {
     expect(lee("lib/precios.ts")).toContain('guardarUnaVez(supabase, clave, "crear_deuda"');
     expect(lee("lib/precios.ts")).toContain('rpc("marcar_deuda_saldada"');
     expect(lee("lib/insumos.ts")).toContain('rpc("actualizar_umbral_insumo"');
-    expect(lee("components/stock/movimiento-form.tsx")).toContain('rpc("registrar_egreso_manual"');
+    expect(lee("components/stock/movimiento-form.tsx")).toContain('"registrar_egreso_manual"');
     expect(lee("components/comprobante-delete-button.tsx")).toContain('rpc("eliminar_comprobante"');
     expect(lee("app/(app)/gastos/[id]/page.tsx")).toContain('rpc("editar_gasto"');
     expect(lee("app/(app)/gastos/[id]/page.tsx")).toContain('rpc("eliminar_gasto"');

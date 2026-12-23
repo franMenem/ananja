@@ -9,7 +9,7 @@
 
 import { fechaDeTabla } from "@/lib/fechas";
 import { traducirErrorRpc, ERRORES_RPC_COMUNES } from "@/lib/dominio/errores-rpc";
-import { MENSAJE_SIN_CONEXION } from "@/components/ui/use-confirmacion";
+import { MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 
 // --- Ventas atadas a los ítems ---------------------------------------------
 
@@ -188,7 +188,7 @@ const SIN_CONEXION = /failed to fetch|fetch failed|networkerror|load failed/i;
 
 export function textoErrorEntrega(error: ErrorRpcEntrega, contexto: ContextoError): string {
   const codigo = error.message ?? "";
-  if (SIN_CONEXION.test(codigo)) return MENSAJE_SIN_CONEXION;
+  if (SIN_CONEXION.test(codigo)) return MENSAJE_NO_SABEMOS;
   const detalle = leerDetalle(error.details);
   const eliminar = contexto.accion === "eliminar";
   const generico = eliminar ? "No se pudo eliminar. Probá de nuevo." : "No se pudo guardar. Probá de nuevo.";

@@ -8,9 +8,6 @@ import { describe, expect, it } from "vitest";
 
 const RAIZ = process.cwd();
 
-/** La tiene otro cambio en curso; sumar acá solo con un motivo. */
-const SIN_REVISAR = new Set(["components/revendedores/corregir-entrega-form.tsx"]);
-
 function archivos(carpeta: string): string[] {
   return readdirSync(join(RAIZ, carpeta), { withFileTypes: true }).flatMap((entrada) => {
     const ruta = `${carpeta}/${entrada.name}`;
@@ -57,7 +54,7 @@ describe("hojas de useConfirmacion ante un corte", () => {
   it("todas las acciones lanzan ante un corte", () => {
     const usan = ["app", "components"]
       .flatMap(archivos)
-      .filter((ruta) => !SIN_REVISAR.has(ruta) && ruta !== "components/ui/use-confirmacion.ts")
+      .filter((ruta) => ruta !== "components/ui/use-confirmacion.ts")
       .map((ruta) => ({ ruta, texto: readFileSync(join(RAIZ, ruta), "utf8") }))
       .filter(({ texto }) => /\buseConfirmacion\(\)/.test(texto));
 

@@ -21,6 +21,9 @@ import {
 } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
 import { textoDiferencia } from "@/components/mi/feria-vista";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { conLimite } from "@/lib/con-limite";
 import { campoNumericoInvalido } from "@/lib/dominio/campo-numerico";
 import {
   calcularCierreFeria,
@@ -47,6 +50,10 @@ export function textoDiferenciaAdmin(diferenciaCentavos: number): string {
     ? `Faltan ${formatCentavos(-diferenciaCentavos)}`
     : `Sobran ${formatCentavos(diferenciaCentavos)}`;
 }
+
+/** Repetir no duplica: con la participación cerrada la base lo rechaza. */
+const CORTE_DEL_CIERRE =
+  "Se cortó la conexión y no sabemos si quedó guardado. Probá de nuevo: si ya estaba cerrada, no se carga dos veces.";
 
 function montoAProcesar(texto: string): number | null {
   return texto.trim() === "" ? 0 : parseMontoInput(texto);
@@ -177,6 +184,7 @@ export function CierreFeriaForm({
   const envio = useEnvio();
   const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
+  const recordarFoco = useDevolverFoco(saving);
 
   const preciosParseados: Record<string, number | null> = Object.fromEntries(
     productos.map((p) => [p.productoId, parseMontoInput(precios[p.productoId] ?? "")]),
@@ -217,11 +225,12 @@ export function CierreFeriaForm({
   }
 
   async function guardar() {
+    recordarFoco();
     if (!envio.empezar()) return;
     setError(null);
     try {
       const supabase = createClient();
-      const { error: rpcError } = await feriaCerrarParticipacion(supabase, {
+      const { error: rpcError } = await conLimite(feriaCerrarParticipacion(supabase, {
         feriaId,
         vendedorId,
         fecha,
@@ -235,11 +244,12 @@ export function CierreFeriaForm({
         mercadoPagoCentavos: mpC ?? 0,
         bancoCentavos: bancoC ?? 0,
         nota: nota.trim() || null,
-      });
+      }));
 
       if (rpcError) {
         setConfirmando(false);
-        setError(mensajeErrorFeria(rpcError.message));
+        const corte = rpcError.code === "" || rpcError.code === "57014";
+        setError(corte ? CORTE_DEL_CIERRE : mensajeErrorFeria(rpcError.message));
         envio.liberar();
         return;
       }
@@ -259,6 +269,7 @@ export function CierreFeriaForm({
       <SetFormHeader title={textos.tituloHeader} backHref={volverHref} backLabel={textos.backLabel} />
 
       <form onSubmit={handleSubmit} className={`flex flex-col gap-5${textos.claseForm}`}>
+        <CamposBloqueables bloqueado={saving}>
         <SeccionForm titulo={textos.tituloProductos}>
           {cierre.filas.length === 0 && textos.sinProductos && (
             <p className="text-[15px] text-text-muted">{textos.sinProductos}</p>
@@ -385,6 +396,7 @@ export function CierreFeriaForm({
             <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={2} />
           </Campo>
         </MasDatos>
+        </CamposBloqueables>
 
         {error && <MensajeError>{error}</MensajeError>}
 

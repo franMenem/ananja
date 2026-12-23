@@ -23,8 +23,21 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
-vi.mock("@/lib/ferias", () => ({ feriaCargarDegustacion: () => degustar() }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({
+    rpc: (n: string, a: Record<string, unknown>) =>
+      n === "guardar_una_vez" ? rpc(a.p_operacion as string, a.p_args as never) : rpc(n, a as never),
+  }) }));
+vi.mock("@/lib/ferias", async (original) => ({
+  ...(await original<typeof import("@/lib/ferias")>()),
+  // La función real nunca lanza: una excepción vuelve como corte.
+  feriaCargarDegustacion: async () => {
+    try {
+      return await degustar();
+    } catch {
+      return { error: { message: "TypeError: Failed to fetch", code: "" } };
+    }
+  },
+}));
 vi.mock("@/lib/revendedores", () => ({ buscarCargasParecidas: () => buscar() }));
 
 import { EntregaForm } from "@/components/revendedores/entrega-form";
@@ -46,7 +59,8 @@ const lote = (loteId: string, fecha: string): LoteConStockDeProducto => ({
 const LOTES = [lote("l1", "2020-01-05"), lote("l2", "2020-02-05")];
 const PARECIDA = { seccion: "entrega", id: "x", productoNombre: "Botella 500 ml", cantidad: 1, montoCentavos: null, fecha: "2020-03-01", createdAt: "2020-03-01T12:00:00Z" };
 const CORTE: Resp = { error: { message: "TypeError: Failed to fetch", code: "" } };
-const SIN_CARGAR = "La degustación no se cargó: si la entrega está, cargala desde la feria.";
+const SIN_CARGAR = "La degustación todavía no se cargó. Si ves que la entrega ya está, cargá la degustación desde la feria.";
+const REINTENTAR = "Se cortó la conexión y no sabemos si quedó guardado. Tocá Reintentar: si ya estaba, no se carga dos veces.";
 
 let root: Root | null = null;
 let el: HTMLDivElement | null = null;
@@ -102,7 +116,7 @@ describe("entrega: nada cambia mientras se envía", () => {
     expect(campos().map(bloqueado)).toEqual([false, false, false]);
   });
 
-  it("con «ya hay una entrega igual» a la vista los precios están fijos; tras un corte, vuelve a buscar", async () => {
+  it("con «ya hay una entrega igual» a la vista los precios están fijos; tras un corte, reintenta sin buscar", async () => {
     buscar.mockResolvedValue([PARECIDA]);
     await revisar();
     await clic("Confirmar entrega");
@@ -113,13 +127,14 @@ describe("entrega: nada cambia mientras se envía", () => {
     rpc.mockResolvedValueOnce(CORTE);
     await clic("Guardar igual");
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(el!.textContent).toContain("Fijate en la ficha antes de repetir.");
+    expect(el!.textContent).toContain(REINTENTAR);
     expect(q('a[target="_blank"]').getAttribute("href")).toBe("/revendedores/v1");
     expect(bloqueado(precio())).toBe(false);
 
-    await clic("Confirmar entrega");
-    expect(buscar).toHaveBeenCalledTimes(2);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    await clic("Reintentar");
+    expect(buscar).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
   });
 
   it("devolución en vuelo: los campos quedan fijos", async () => {
@@ -155,7 +170,8 @@ describe("entrega de feria con degustación: los tres cortes", () => {
     await enviarFormulario();
     cortar();
     await clic("Confirmar entrega");
-    expect(el!.textContent).toContain(`Fijate en la feria antes de repetir. ${SIN_CARGAR}`);
+    expect(el!.textContent).toContain(REINTENTAR);
+    expect(el!.textContent).toContain(SIN_CARGAR);
     expect(q('a[target="_blank"]').getAttribute("href")).toBe("/ferias/f1");
     expect(degustar).not.toHaveBeenCalled();
   });
@@ -188,7 +204,7 @@ describe("entrega de feria con degustación: los tres cortes", () => {
     await montar(feria);
     await degustacion();
     await enviarFormulario();
-    expect(el!.textContent).toContain("Se cortó la conexión y no sabemos si quedó guardado. Fijate en la feria antes de repetir.");
+    expect(el!.textContent).toContain(REINTENTAR);
     expect(el!.textContent).not.toContain(SIN_CARGAR);
     expect(rpc).not.toHaveBeenCalled();
   });

@@ -12,6 +12,9 @@ type AccionesGuardarProps = {
   /** "Guardar venta" al crear, "Guardar cambios" al editar. */
   etiqueta: string;
   cancelarHref: string;
+  /** Clave contra duplicados (`useClaveGuardado`); al editar no tiene estado. */
+  guardado?: { error: { mensaje: string; lugar?: LugarCorte } | null; ofrecerCargarOtro: boolean; reintentar: boolean };
+  onCargarOtro?: () => void;
 };
 
 /** Error del formulario (con link a Ventas si fue un corte), botón de
@@ -24,15 +27,17 @@ export function AccionesGuardar({
   resumenDescuento,
   etiqueta,
   cancelarHref,
+  guardado,
+  onCargarOtro,
 }: AccionesGuardarProps) {
   return (
     <>
-      <ErrorDeGuardado error={formError} />
+      <ErrorDeGuardado error={formError} guardado={guardado} ocupado={submitting} onCargarOtro={onCargarOtro} />
 
       <AccionesForm
-        etiqueta={etiqueta}
+        etiqueta={guardado?.reintentar ? "Reintentar" : etiqueta}
         cargando={submitting}
-        disabled={uploading}
+        disabled={!guardado?.reintentar && uploading}
         cancelarHref={cancelarHref}
         fija
         nota={resumenDescuento ? `Descuenta ${resumenDescuento} del depósito.` : undefined}

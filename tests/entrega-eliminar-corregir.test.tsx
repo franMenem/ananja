@@ -179,7 +179,7 @@ describe("CorregirEntregaForm", () => {
   });
 
   it("si la entrega cambió lo dice, ofrece volver a abrirla y los datos quedan", async () => {
-    rpc.mockResolvedValue({ error: { message: "ENTREGA_CAMBIO" } });
+    rpc.mockResolvedValue({ error: { message: "ENTREGA_CAMBIO", code: "P0001" } });
     pintar();
     elegir(selects()[1], "L2");
     await tocar("Guardar cambios");

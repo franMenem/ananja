@@ -42,6 +42,13 @@ type RevisionPedidoProps = {
   error: string | null;
   /** Si el guardado se cortó: dónde mirar antes de repetir. */
   lugar?: LugarCorte;
+  /** Clave contra duplicados (solo el alta). */
+  guardado?: { error: { mensaje: string; lugar?: LugarCorte } | null; ofrecerCargarOtro: boolean };
+  /** Corte sin resolver y nada editado: confirmar reenvía lo mismo. */
+  reintentar?: boolean;
+  onCargarOtro?: () => void;
+  /** Se cambió un monto real. */
+  onEditar?: () => void;
   onVolver: () => void;
   onConfirmar: (redondeos: RedondeoCosto[]) => void;
 };
@@ -172,6 +179,10 @@ export function RevisionPedido({
   saving,
   error,
   lugar,
+  guardado,
+  reintentar = false,
+  onCargarOtro,
+  onEditar,
   onVolver,
   onConfirmar,
 }: RevisionPedidoProps) {
@@ -199,6 +210,7 @@ export function RevisionPedido({
   }
 
   function cerrarMonto(clave: string) {
+    if (clave in montos) onEditar?.();
     setAbiertos((prev) => {
       const siguiente = new Set(prev);
       siguiente.delete(clave);
@@ -234,10 +246,18 @@ export function RevisionPedido({
 
   function setMonto(clave: string, valor: string) {
     setErrorLocal(null);
+    const antes = montos[clave];
+    // El campo reformatea al salir: con el mismo monto no es un cambio.
+    if (antes === undefined || parseMontoInput(antes) !== parseMontoInput(valor)) onEditar?.();
     setMontos((prev) => ({ ...prev, [clave]: valor }));
   }
 
   function confirmar() {
+    // El padre reenvía lo que ya mandó: no se valida de nuevo.
+    if (reintentar) {
+      onConfirmar([]);
+      return;
+    }
     const invalido = Object.values(montos).some((texto) => {
       const monto = parseMontoInput(texto);
       return monto === null || monto <= 0;
@@ -445,7 +465,14 @@ export function RevisionPedido({
         )}
       </CamposBloqueables>
 
-      {!errorLocal && error && lugar ? (
+      {guardado ? (
+        <ErrorDeGuardado
+          error={errorLocal ? { mensaje: errorLocal } : error ? { mensaje: error, lugar } : null}
+          guardado={guardado}
+          ocupado={saving}
+          onCargarOtro={onCargarOtro}
+        />
+      ) : !errorLocal && error && lugar ? (
         <ErrorDeGuardado error={{ mensaje: error, lugar }} />
       ) : (
         (errorLocal ?? error) && (
@@ -472,7 +499,7 @@ export function RevisionPedido({
           onClick={confirmar}
           className={`${BOTON_PRIMARIO} flex-[1.4] px-4`}
         >
-          Confirmar
+          {reintentar ? "Reintentar" : "Confirmar"}
         </BotonAccion>
       </div>
     </div>

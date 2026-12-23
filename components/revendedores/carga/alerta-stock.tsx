@@ -1,6 +1,7 @@
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { TextoAvisoStock } from "@/components/ui/texto-aviso-stock";
 import type { ErrorCarga } from "@/lib/dominio/carga-revendedor";
 
 /** "No hay stock suficiente" al confirmar: deja guardar igual (marca
@@ -25,9 +26,16 @@ export function AlertaStock({
       bloqueada={saving}
     >
       <h2 className="font-display text-[24px] text-text">No hay stock suficiente</h2>
-      <p className="mt-2 text-[16px] text-text-muted">
-        {alertaStock?.mensaje} Si igual se las llevó, podés guardar igual.
-      </p>
+      {alertaStock?.lineas ? (
+        <TextoAvisoStock
+          aviso={{ mensaje: alertaStock.mensaje, disponible: null, lineas: alertaStock.lineas }}
+          className="mt-2 text-[16px] text-text-muted"
+        />
+      ) : (
+        <p className="mt-2 text-[16px] text-text-muted">
+          {alertaStock?.mensaje} Si igual se las llevó, podés guardar igual.
+        </p>
+      )}
       <div className="mt-5 flex gap-2">
         <BotonAccion
           onClick={onGuardarIgual}

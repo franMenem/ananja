@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { MensajeError } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { SetFormHeader } from "@/components/page-header-context";
 import { AlertaStock } from "@/components/revendedores/carga/alerta-stock";
@@ -150,7 +151,7 @@ export function CargaForm({
 
   // "Ya hay algo igual cargado" (0045).
   const aviso = useCargasParecidas(vendedorId);
-  const guardado = useGuardadoCarga({ vendedorId, clave, input, problemas, textos, alFallar: aviso.olvidar });
+  const guardado = useGuardadoCarga({ vendedorId, clave, input, problemas, textos, lotes, alFallar: aviso.olvidar });
 
   const recordarFoco = useDevolverFoco(guardado.saving || aviso.buscando);
 
@@ -298,7 +299,9 @@ export function CargaForm({
       <div hidden={guardado.revisando} className="flex flex-col gap-5">
         <p className="text-[15px] leading-relaxed text-text-muted">{pregunta}</p>
 
-        {orden.map((x) => porSeccion[x])}
+        <CamposBloqueables bloqueado={guardado.saving || aviso.buscando}>
+          {orden.map((x) => porSeccion[x])}
+        </CamposBloqueables>
 
         <ListaProblemas problemas={problemasDe("general")} />
 

@@ -1,5 +1,6 @@
 import { BotonAccion } from "@/components/boton-accion";
 import { MontoInput } from "@/components/monto-input";
+import { Aviso } from "@/components/ui/aviso";
 import { AvisoCargaRepetida } from "@/components/revendedores/aviso-carga-repetida";
 import type { FilaRevision } from "@/components/revendedores/entrega/tipos";
 import type { LugarCorte } from "@/lib/dominio/corte";
@@ -25,6 +26,10 @@ export function RevisionEntrega({
   onActualizarFila,
   totalCentavos,
   error,
+  guardado,
+  reintentar = false,
+  onCargarOtro,
+  notaDegustacion = null,
   saving,
   bloqueado,
   avisoParecidas,
@@ -42,6 +47,11 @@ export function RevisionEntrega({
   onActualizarFila: (clave: string, campo: "costo" | "sugerido", valor: string) => void;
   totalCentavos: number;
   error: { mensaje: string; lugar?: LugarCorte } | null;
+  /** Clave contra duplicados (corte sin resolver). */
+  guardado?: { error: { mensaje: string; lugar?: LugarCorte } | null; ofrecerCargarOtro: boolean };
+  reintentar?: boolean;
+  onCargarOtro?: () => void;
+  notaDegustacion?: string | null;
   saving: boolean;
   /** Los campos no se pueden tocar (se envía o se espera un aviso). */
   bloqueado: boolean;
@@ -133,7 +143,8 @@ export function RevisionEntrega({
         <span className="font-medium tabular-nums">{formatCentavos(totalCentavos)}</span>.
       </p>
 
-      <ErrorDeGuardado error={error} />
+      {notaDegustacion && <Aviso role="status">{notaDegustacion}</Aviso>}
+      <ErrorDeGuardado error={error} guardado={guardado} ocupado={saving} onCargarOtro={onCargarOtro} />
 
       {avisoParecidas ? (
         <AvisoCargaRepetida
@@ -152,7 +163,7 @@ export function RevisionEntrega({
             onClick={onConfirmar}
             className="flex min-h-[54px] flex-[1.6] items-center justify-center bg-primary px-4 text-[16px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45 rounded-xl"
           >
-            Confirmar entrega
+            {reintentar ? "Reintentar" : "Confirmar entrega"}
           </BotonAccion>
           <button
             type="button"

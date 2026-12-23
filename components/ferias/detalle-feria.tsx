@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
@@ -23,6 +23,8 @@ import {
   TH_TOTAL,
 } from "@/components/ui/tabla";
 import type { FeriaRow, ParticipanteFeriaRow, ProductoParticipanteRow } from "@/lib/data/ferias";
+import { conLimite } from "@/lib/con-limite";
+import { MENSAJE_NO_SABEMOS_RECARGA } from "@/lib/dominio/corte";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
 import { feriaAbierta, revendedorasDisponibles, sePuedeCerrarFeria, totalesFeria } from "@/lib/dominio/feria-admin";
 import { totalesTablaFeria } from "@/lib/dominio/feria-tabla";
@@ -63,14 +65,26 @@ export function DetalleFeria({
   const [sumando, setSumando] = useState(false);
   const [trabajando, setTrabajando] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Candado contra el doble toque (el estado no alcanza: es del próximo render).
+  const candado = useRef(false);
 
-  async function ejecutar(clave: string, accion: () => PromiseLike<{ error: { message: string } | null }>) {
+  async function ejecutar(
+    clave: string,
+    accion: () => PromiseLike<{ error: { message: string; code?: string } | null }>,
+  ) {
+    if (candado.current) return false;
+    candado.current = true;
     setTrabajando(clave);
     setError(null);
-    const { error: rpcError } = await accion();
+    // Nunca lanza ni queda esperando: a los 20 s es un corte.
+    const { error: rpcError } = await conLimite(Promise.resolve().then(accion));
+    candado.current = false;
     setTrabajando(null);
     if (rpcError) {
-      setError(mensajeErrorFeria(rpcError.message));
+      if (rpcError.code === "" || rpcError.code === "57014") {
+        setError(MENSAJE_NO_SABEMOS_RECARGA);
+        router.refresh();
+      } else setError(mensajeErrorFeria(rpcError.message));
       return false;
     }
     router.refresh();
@@ -94,12 +108,19 @@ export function DetalleFeria({
 
       {feria.nota && <p className="text-[15px] text-text-muted">{feria.nota}</p>}
 
-      {error && <MensajeError>{error}</MensajeError>}
+      {error && !sumando && <MensajeError>{error}</MensajeError>}
 
       <div className="flex flex-wrap gap-2">
         {abierta && (
           <>
-            <button type="button" onClick={() => setSumando(true)} className={`${BOTON_PRIMARIO} flex px-4`}>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setSumando(true);
+              }}
+              className={`${BOTON_PRIMARIO} flex px-4`}
+            >
               + Sumar participante
             </button>
             <LinkBoton href={`/ferias/${feria.id}/editar`} className={`${BOTON_SECUNDARIO} flex px-4`}>
@@ -216,6 +237,7 @@ export function DetalleFeria({
               ))}
             </ul>
           )}
+          {error && <MensajeError>{error}</MensajeError>}
           <button
             type="button"
             disabled={trabajando !== null}

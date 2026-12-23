@@ -35,7 +35,17 @@ vi.mock("@/lib/data/insumos", () => ({
   listarRecetas: async () => ({ data: [] }),
   listarInsumosActivos: async () => ({ data: [] }),
 }));
-vi.mock("@/lib/lotes", () => ({ crearLote: (s: unknown, a: Record<string, unknown>) => crearLote(s, a) }));
+vi.mock("@/lib/lotes", async (original) => ({
+  ...(await original<typeof import("@/lib/lotes")>()),
+  // La función real nunca lanza: una excepción vuelve como corte.
+  crearLote: async (s: unknown, _clave: string, a: Record<string, unknown>) => {
+    try {
+      return await crearLote(s, a);
+    } catch {
+      return { data: null, error: { message: "TypeError: Failed to fetch", code: "" } };
+    }
+  },
+}));
 
 import { LoteForm } from "@/components/stock/lote-form";
 import { mensajeErrorLote } from "@/lib/dominio/lotes";
@@ -72,7 +82,7 @@ async function cargarYGuardar() {
     guardar().click();
   });
 }
-const permisos = () => crearLote.mock.calls.map((c) => c[1].permitirNegativo);
+const permisos = () => crearLote.mock.calls.map((c) => c[1].p_permitir_negativo);
 
 beforeEach(() => {
   crearLote.mockReset();
@@ -154,7 +164,7 @@ describe("LoteForm: aviso de insumo y cortes", () => {
     await act(async () => {
       boton("Guardar igual").click();
     });
-    expect(crearLote.mock.calls[1][1]).toEqual({ ...crearLote.mock.calls[0][1], permitirNegativo: true });
+    expect(crearLote.mock.calls[1][1]).toEqual({ ...crearLote.mock.calls[0][1], p_permitir_negativo: true });
   });
 
   it("doble toque en Guardar igual: una sola llamada de más", async () => {
@@ -179,22 +189,23 @@ describe("LoteForm: aviso de insumo y cortes", () => {
         throw new Error("offline");
       },
     ],
-  ])("corte (%s) con permiso: manda a mirar Pedidos y guardar de nuevo va sin permiso", async (_que, corte) => {
+  ])("corte (%s) con permiso: Reintentar manda lo mismo", async (_que, corte) => {
     crearLote.mockImplementationOnce(async () => INSUMO).mockImplementationOnce(corte);
     await montar();
     await cargarYGuardar();
     await act(async () => {
       boton("Guardar igual").click();
     });
-    expect(document.body.textContent).toContain("Fijate en Pedidos antes de repetir.");
+    expect(document.body.textContent).toContain("Tocá Reintentar");
     expect(document.querySelector('a[target="_blank"]')!.getAttribute("href")).toBe("/stock/lotes");
     expect(document.body.textContent).not.toContain("Insumo insuficiente");
-    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Reintentar"))).toBe(false);
+    expect(boton("Reintentar")).toBeDefined();
 
     await act(async () => {
       guardar().click();
     });
-    expect(permisos()).toEqual([false, true, false]);
+    expect(permisos()).toEqual([false, true, true]);
+    expect(crearLote.mock.calls[2][1]).toEqual(crearLote.mock.calls[1][1]);
   });
 
   it("los campos quedan fijos mientras se envía", async () => {
@@ -206,7 +217,7 @@ describe("LoteForm: aviso de insumo y cortes", () => {
   });
 
   it("un error común de la RPC se muestra sin link de corte", async () => {
-    crearLote.mockImplementationOnce(async () => ({ data: null, error: { message: "NO_AUTORIZADO" } }));
+    crearLote.mockImplementationOnce(async () => ({ data: null, error: { message: "NO_AUTORIZADO", code: "P0001" } }));
     await montar();
     await cargarYGuardar();
     expect(push).not.toHaveBeenCalled();

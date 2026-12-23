@@ -7,21 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import { OPERACIONES_UNA_VEZ } from "@/lib/guardar-una-vez";
 
-/**
- * Llamadas directas que todavía no migraron, "archivo operación". Al migrar una
- * se borra su renglón (el test falla si sobra); no se agregan nuevas.
- */
-const PENDIENTES = [
-  // -- Botellas --------------------------------------------------------------
-  "components/comprobante-form/use-guardar-comprobante.ts crear_comprobante",
-  "components/revendedores/entrega/use-entrega-form.ts registrar_entrega_revendedor",
-  "components/stock/movimiento-form.tsx registrar_egreso_manual",
-  "lib/ferias.ts feria_cargar_degustacion",
-  "lib/lotes.ts crear_lote",
-  "lib/revendedores.ts registrar_entrega_revendedor",
-
-];
-
 const RAIZ = process.cwd();
 const LLAMADA = new RegExp(
   `\\brpc\\s*(?:<[^()]*>)?\\s*\\(\\s*["'\`](${OPERACIONES_UNA_VEZ.join("|")})["'\`]`,
@@ -43,10 +28,10 @@ describe("rpc directo de las operaciones con clave", () => {
     expect(llamadas('supabase.rpc(\n  "crear_gasto",\n  datos)')).toEqual(["crear_gasto"]);
   });
 
-  it("solo quedan las pendientes de migrar", () => {
+  it("no queda ninguna", () => {
     const encontradas = ["app", "components", "lib"]
       .flatMap(archivos)
       .flatMap((ruta) => llamadas(readFileSync(join(RAIZ, ruta), "utf8")).map((op) => `${ruta} ${op}`));
-    expect([...new Set(encontradas)].sort()).toEqual([...PENDIENTES].sort());
+    expect(encontradas).toEqual([]);
   });
 });

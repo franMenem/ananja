@@ -85,10 +85,10 @@ export type CargaDegustacionArgs = {
 /** Respuesta de `feria_cargar_degustacion`. */
 export type ResultadoCargaDegustacion = { movimiento_ids: string[]; cantidad_total: number };
 
-/** Solo admin, feria abierta y participante pendiente. Saca botellas del stock
- * del pedido como degustación a cargo de Ananja (no son entrega ni deuda). */
-export async function feriaCargarDegustacion(supabase: Supa, args: CargaDegustacionArgs) {
-  return supabase.rpc("feria_cargar_degustacion", {
+/** Los argumentos de `feria_cargar_degustacion`, ya armados: es lo que se
+ * guarda para reenviar tal cual al reintentar tras un corte. */
+export function argsDegustacion(args: CargaDegustacionArgs): ArgsUnaVez<"feria_cargar_degustacion"> {
+  return {
     p_feria_id: args.feriaId,
     p_vendedor_id: args.vendedorId,
     p_items: args.items
@@ -100,7 +100,18 @@ export async function feriaCargarDegustacion(supabase: Supa, args: CargaDegustac
       })),
     p_fecha: args.fecha,
     p_nota: sinValor(args.nota),
-  });
+  };
+}
+
+/** Solo admin, feria abierta y participante pendiente. Saca botellas del stock
+ * del pedido como degustación a cargo de Ananja (no son entrega ni deuda). Una
+ * sola vez por `clave`. */
+export async function feriaCargarDegustacion(
+  supabase: Supa,
+  clave: string,
+  args: ArgsUnaVez<"feria_cargar_degustacion">,
+) {
+  return guardarUnaVez(supabase, clave, "feria_cargar_degustacion", args);
 }
 
 /** Solo admin, feria abierta y participante pendiente. Devuelve la degustación
