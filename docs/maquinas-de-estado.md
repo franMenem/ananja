@@ -99,7 +99,7 @@ Formato de cada ficha: qué es, dónde está la verdad en TS (`archivo` + `símb
 ## Tipo de entrega (entrega, devolucion)
 
 - TS: `lib/dominio/tipo-entrega.ts` (`TipoEntrega`, `normalizarTipoEntrega`).
-- Base: tabla `entregas_revendedor` (`0018_revendedores.sql`) con CHECK de `tipo`; RPC `registrar_entrega_revendedor` (`0098_candado_deposito.sql`).
+- Base: tabla `entregas_revendedor` (`0018_revendedores.sql`) con CHECK de `tipo`; RPC `registrar_entrega_revendedor` (`0103_faltantes_venta_entrega.sql`).
 
 ## Tareas (derivadas, sin estado propio)
 
