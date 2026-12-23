@@ -26,6 +26,18 @@ Formato de cada ficha: qué es, dónde está la verdad en TS (`archivo` + `símb
 - Base: la función envoltorio `guardar_una_vez` y la tabla `operaciones`.
 - Regla: las 24 operaciones de la lista se llaman solo por `guardarUnaVez` (`tests/rpc-directo.test.ts`). La clave vive lo que viven los datos escritos. Reintentar manda exactamente lo mismo. El corte se guarda aparte del error visible y lo resuelven solo un éxito, "ya guardada", un error de negocio, "Cargar otro" o elegir un cliente de la lista.
 
+## Libreta de guardados sin confirmar (enviado, corte)
+
+- TS: `lib/guardados-pendientes.ts` (`conLibreta`, `GuardadoPendiente`, `marcarALaVista`). El aviso: `components/guardados-pendientes.tsx` (`GuardadosPendientes`). La llenan `lib/guardar-una-vez.ts` (`guardarUnaVez`) y "Cargar movimiento" en `components/revendedores/carga/use-guardado.ts` (`enviarCarga`). Qué está a la vista: `components/ui/use-clave-guardado.ts` (`useClaveGuardado`, opción `aLaVista`).
+- Base: no aplica; vive en `localStorage`, por persona. Que reintentar no duplique lo garantizan las claves de la máquina de arriba.
+- Regla: la anota el envoltorio del envío, nunca una pantalla. Un hook de clave que vive en el padre de una hoja (o de un alta plegada) pasa `aLaVista` con la hoja abierta. `actualizar_costo_lote_vigente` no se reintenta desde el aviso. Al cerrar la sesión se borran, recién cuando la salida se hizo (`components/auth/usar-cerrar-sesion.ts`, `useCerrarSesion`).
+
+## Hoja "Entrá de nuevo" (cerrada, abierta, entrando)
+
+- TS: `components/auth/sesion-vencida.tsx` (`SesionVencida`). Los avisos y la persona actual: `lib/sesion-vencida.ts` (`avisarSesionVencida`, `avisarSesionRecuperada`, `apagarAvisoSesion`, `recordarPersona`). La detección: `lib/supabase/fetch-con-sesion.ts` (`fetchConSesion`).
+- Base: no aplica; detecta que un pedido a la base o a Storage salió sin sesión.
+- Regla: se detecta en el `fetch` del cliente, no en cada pantalla. Entrar la misma persona no recarga ni navega; lo que se lee con `components/ui/use-carga.ts` (`useCarga`) y `lib/vendedor-actual.ts` (`useVendedorActual`) se vuelve a pedir. Cerrar la sesión a propósito apaga el aviso.
+
 ## Hoja de confirmación (cerrada, confirmando, enviando, hecha)
 
 - TS: `components/ui/use-confirmacion.ts` (`siguienteEstado`, `useConfirmacion`, `EstadoConfirmacion`).

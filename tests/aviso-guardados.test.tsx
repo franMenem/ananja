@@ -1,0 +1,332 @@
+// @vitest-environment jsdom
+// Aviso de guardados sin confirmar, con las pantallas de verdad que guardan.
+// Datos inventados.
+import { act, createElement, useState, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type ErrorRpc = { message: string; code: string } | null;
+type Pedido = { p_clave: string; p_operacion: string; p_args: Record<string, unknown> };
+const rpc = vi.fn<(funcion: string, pedido: Pedido) => Promise<{ data: unknown; error: ErrorRpc }>>();
+type Carga = { vendedorId: string; clave: string; pedido: { p_entrega: unknown } };
+const registrarCarga = vi.fn<(s: unknown, a: Carga) => Promise<{ error: ErrorRpc }>>();
+const refresh = vi.fn();
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh }), usePathname: () => "/" }));
+vi.mock("next/link", () => ({
+  useLinkStatus: () => ({ pending: false }),
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- no va al <a>
+  default: ({ href, children, prefetch: _p, ...rest }: { href: string; children: React.ReactNode; prefetch?: boolean }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }));
+vi.mock("@/components/app/form-header-desktop", () => ({ FormHeaderDesktop: () => null }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/vendedor-actual", () => ({
+  useVendedorActual: () => ({ vendedor: { id: "v1", nombre: "Persona Inventada" }, loading: false }),
+}));
+vi.mock("@/lib/revendedores", () => ({
+  registrarCargaRevendedor: (s: unknown, a: Carga) => registrarCarga(s, a),
+  buscarCargasParecidas: async () => [],
+}));
+vi.mock("@/lib/data/clientes", () => ({
+  listarClientesActivosCompletos: async () => ({
+    data: [{ id: "c1", nombre: "Persona Inventada" }],
+    error: null,
+  }),
+  obtenerCliente: async () => null,
+}));
+
+import { AjustarSaldoButton } from "@/components/caja/ajustar-saldo-button";
+import { ClienteForm } from "@/components/cliente-form";
+import { ClienteSelect } from "@/components/cliente-select";
+import { GuardadosPendientes } from "@/components/guardados-pendientes";
+import { CargaForm } from "@/components/revendedores/carga-form";
+import { conLibreta, leerPendientes, type Envio } from "@/lib/guardados-pendientes";
+import { recordarPersona } from "@/lib/sesion-vencida";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const CORTE = { data: null, error: { message: "sin red", code: "" } };
+const OK = { data: { id: "n1" }, error: null };
+const YA = { data: null, error: { message: "OPERACION_YA_GUARDADA", code: "P0001" } };
+
+let root: Root | null = null;
+beforeEach(() => {
+  window.localStorage.clear();
+  recordarPersona({ userId: "u1", email: null });
+  rpc.mockReset().mockResolvedValue(CORTE);
+  registrarCarga.mockReset();
+  refresh.mockReset();
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+});
+
+/** El aviso arriba y la pantalla abajo, que se puede "dejar". */
+function Marco({ pantalla }: { pantalla?: ReactElement }) {
+  const [adentro, setAdentro] = useState(true);
+  return (
+    <>
+      <GuardadosPendientes />
+      {adentro && pantalla}
+      <button type="button" onClick={() => setAdentro(false)}>
+        Salir de la pantalla
+      </button>
+    </>
+  );
+}
+async function montar(pantalla?: ReactElement) {
+  const el = document.body.appendChild(document.createElement("div"));
+  root = createRoot(el);
+  await act(async () => root!.render(createElement(Marco, { pantalla })));
+}
+const aviso = () => document.querySelector('[aria-label="Guardados sin confirmar"]');
+const texto = () => aviso()?.textContent ?? "";
+const boton = (t: string, donde: ParentNode = document) =>
+  [...donde.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(t))!;
+const clic = (t: string, donde?: ParentNode) => act(async () => boton(t, donde).click());
+async function escribir(selector: string, valor: string) {
+  const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, valor);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+/** Deja en la libreta un guardado cortado, como si fuera de antes. */
+const cortado = (envio: Envio) => act(async () => void (await conLibreta(envio, async () => CORTE)));
+const gasto = (clave: string): Envio => ({ clave, operacion: "crear_gasto", args: { p_monto_centavos: 100 } });
+
+describe("aviso de guardados sin confirmar", () => {
+  it("oculto con el formulario a la vista; al salir aparece, y Reintentar manda lo mismo", async () => {
+    await montar(<ClienteForm mode="crear" />);
+    await escribir("#cliente-nombre", "Nombre inventado");
+    await clic("Guardar cliente");
+    expect(aviso()).toBeNull();
+    expect(document.body.textContent).toContain("Si salís, te queda un aviso para reintentar.");
+
+    await clic("Salir de la pantalla");
+    expect(texto()).toContain("Quedó sin confirmar: un cliente, hoy");
+    expect(texto()).toContain("Reintentar no la carga dos veces.");
+
+    rpc.mockResolvedValue(OK);
+    await clic("Reintentar");
+    const [[, primero], [, segundo]] = rpc.mock.calls;
+    expect(segundo).toEqual(primero);
+    expect(texto()).toContain("Listo, quedó guardada.");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(leerPendientes("u1")).toEqual([]);
+    await clic("Cerrar", aviso()!);
+    expect(aviso()).toBeNull();
+  });
+
+  it.each([
+    ["ya guardada", YA, "Ya estaba guardada, con lo que habías puesto antes."],
+    [
+      "rechazo",
+      { data: null, error: { message: "algo", code: "P0001" } },
+      "No se había guardado. Cargala de nuevo.",
+    ],
+  ])("Reintentar: %s", async (_, respuesta, mensaje) => {
+    await montar();
+    await cortado(gasto("k1"));
+    rpc.mockResolvedValue(respuesta);
+    await clic("Reintentar");
+    expect(texto()).toContain(mensaje);
+    expect(boton("Reintentar", aviso()!)).toBeUndefined();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("Reintentar con otro corte deja el texto de antes; con 401 dice que no se pudo comprobar", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    await clic("Reintentar");
+    expect(texto()).toContain("No sabemos si se guardó.");
+    rpc.mockResolvedValue({ data: null, error: { message: "JWT expired", code: "PGRST301" } });
+    await clic("Reintentar");
+    expect(texto()).toContain("No se pudo comprobar. Probá de nuevo o fijate antes de cargarla otra vez.");
+    expect(boton("Reintentar", aviso()!)).toBeDefined();
+    expect(leerPendientes("u1")).toHaveLength(1);
+  });
+
+  it("dos cortes de la misma clase, una línea cada uno; al guardar otro, lo dice", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    await cortado(gasto("k2"));
+    expect(aviso()!.querySelectorAll('[role="status"]')).toHaveLength(2);
+    expect(texto()).not.toContain("Después guardaste");
+    await new Promise((r) => setTimeout(r, 5));
+    await act(async () => void (await conLibreta(gasto("k3"), async () => ({ error: null }))));
+    expect(texto()).toContain("Después guardaste otro gasto. Si era el mismo, descartá este.");
+  });
+
+  it("actualizar el costo no ofrece Reintentar: lleva al pedido", async () => {
+    await montar();
+    await cortado({ clave: "k1", operacion: "actualizar_costo_lote_vigente", args: { p_lote_id: "l1" } });
+    expect(texto()).toContain("Abrí el pedido y fijate qué costo quedó.");
+    expect(boton("Reintentar", aviso()!)).toBeUndefined();
+    expect(aviso()!.querySelector("a")!.getAttribute("href")).toBe("/stock/lotes/l1");
+    expect(boton("Descartar", aviso()!)).toBeDefined();
+  });
+
+  it("lo que falta se dice con el resultado", async () => {
+    await montar();
+    await cortado({ ...gasto("k1"), falta: "La degustación no se cargó: cargala desde la feria." });
+    rpc.mockResolvedValue(OK);
+    await clic("Reintentar");
+    expect(texto()).toContain("Listo, quedó guardada. La degustación no se cargó: cargala desde la feria.");
+  });
+
+  it("descartar pide confirmar", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    await clic("Descartar");
+    expect(document.body.textContent).toContain("Si no se había guardado, se pierde.");
+    await clic("Cancelar");
+    expect(leerPendientes("u1")).toHaveLength(1);
+    await clic("Descartar");
+    await clic("Sí, descartar");
+    expect(leerPendientes("u1")).toEqual([]);
+    expect(aviso()).toBeNull();
+  });
+
+  it("de otra persona no muestra nada", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    await act(async () => recordarPersona({ userId: "u2", email: null }));
+    expect(aviso()).toBeNull();
+  });
+
+  it("un «enviado» de 10 s aparece solo a los 30", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2020-03-01T12:00:00Z"));
+    await montar();
+    await act(async () => void conLibreta(gasto("k1"), () => new Promise<{ error: null }>(() => {})));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    expect(aviso()).toBeNull();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(21_000)));
+    expect(texto()).toContain("Quedó sin confirmar: un gasto");
+  });
+
+  it("al volver a primer plano mira de nuevo", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2020-03-01T12:00:00Z"));
+    await montar();
+    await act(async () => void conLibreta(gasto("k1"), () => new Promise<{ error: null }>(() => {})));
+    vi.setSystemTime(new Date("2020-03-01T12:01:00Z"));
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(aviso()).not.toBeNull();
+  });
+
+  it("se entera de lo que anota otra pestaña", async () => {
+    await montar();
+    window.localStorage.setItem(
+      "ananja.guardados-pendientes.u1",
+      JSON.stringify([
+        { clave: "k9", operacion: "crear_gasto", args: {}, userId: "u1", desde: 1, ultimoEnvio: 1, estado: "corte" },
+      ]),
+    );
+    await act(async () => void window.dispatchEvent(new StorageEvent("storage", { key: "ananja.guardados-pendientes.u1" })));
+    expect(aviso()).not.toBeNull();
+  });
+
+  it.each([
+    ["anotado", "u1", true],
+    ["sin persona conocida (no se anota)", null, false],
+  ])("el error del formulario, %s", async (_, userId, anotado) => {
+    recordarPersona(userId ? { userId, email: null } : null);
+    await montar(<AjustarSaldoButton />);
+    await clic("Ajustar saldo");
+    await escribir('input[inputmode="decimal"]', "100");
+    await escribir("textarea", "Nota inventada");
+    await act(async () => {
+      document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    const hoja = document.querySelector('[role="dialog"]')!.textContent ?? "";
+    expect(hoja.includes("Si salís, te queda un aviso para reintentar.")).toBe(anotado);
+    expect(hoja.includes("Si salís de esta pantalla, lo que cargaste se pierde.")).toBe(!anotado);
+  });
+
+  it("hoja en el padre cerrada con corte: aparece; reabierta, se oculta", async () => {
+    await montar(<AjustarSaldoButton />);
+    await clic("Ajustar saldo");
+    await escribir('input[inputmode="decimal"]', "100");
+    await escribir("textarea", "Nota inventada");
+    await act(async () => {
+      document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(aviso()).toBeNull();
+
+    await clic("Cerrar");
+    expect(texto()).toContain("un ajuste de saldo");
+
+    await clic("Ajustar saldo");
+    expect(aviso()).toBeNull();
+  });
+
+  it("elegir el cliente de la lista tras un corte da el alta por resuelta", async () => {
+    await montar(<ClienteSelect value={null} onChange={() => {}} />);
+    await clic("Sin cliente");
+    await clic("+ Nuevo cliente");
+    await escribir('input[placeholder="Nombre o empresa"]', "Nombre inventado");
+    await clic("Crear y usar");
+    expect(leerPendientes("u1")).toHaveLength(1);
+    await clic("Persona Inventada");
+    expect(leerPendientes("u1")).toEqual([]);
+    expect(aviso()).toBeNull();
+  });
+
+  it("«Cargar movimiento»: oculto con el formulario; al salir, Reintentar manda la misma clave y pedido", async () => {
+    window.scrollTo = () => {};
+    registrarCarga.mockResolvedValue({ error: CORTE.error });
+    await montar(
+      <CargaForm
+        vendedorId="v1"
+        vendedorNombre="Persona Inventada"
+        seccionInicial="entrega"
+        conSeccion
+        encargadoNombre={null}
+        deudaCentavos={0}
+        pagosPendientes={[]}
+        productos={[{ id: "p1", nombre: "Botella 500 ml" }]}
+        lotes={[
+          {
+            loteId: "l1",
+            productoId: "p1",
+            fecha: "2020-01-05",
+            quedan: 8,
+            costoUnitarioCentavos: 100,
+            precioMinoristaSugeridoCentavos: 300,
+            costoAnanjaCentavos: 200,
+          },
+        ]}
+        items={[]}
+        ventas={[]}
+        preciosManuales={{}}
+        fechaLotePorId={{ l1: "2020-01-05" }}
+        hoy="2020-03-01"
+      />,
+    );
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="Sumar una"]')!.click());
+    await clic("Revisar antes de guardar");
+    await clic("Confirmar y guardar");
+    expect(aviso()).toBeNull();
+
+    await clic("Salir de la pantalla");
+    expect(texto()).toContain("un movimiento");
+    registrarCarga.mockResolvedValue({ error: { message: "CARGA_YA_GUARDADA", code: "P0001" } });
+    await clic("Reintentar");
+    const [primero, segundo] = registrarCarga.mock.calls.map((c) => c[1]);
+    expect(segundo.clave).toBe(primero.clave);
+    expect(segundo.vendedorId).toBe("v1");
+    expect(segundo.pedido).toEqual(primero.pedido);
+    expect(texto()).toContain("Ya estaba guardada");
+  });
+});

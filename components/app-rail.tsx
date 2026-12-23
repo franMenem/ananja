@@ -83,7 +83,7 @@ export function AppRail() {
     guardarSidebarColapsado(!colapsado);
   }
 
-  const { cerrarSesion, saliendo } = useCerrarSesion();
+  const { cerrarSesion, saliendo, confirmacion } = useCerrarSesion();
 
   return (
     <nav
@@ -203,6 +203,7 @@ export function AppRail() {
           {!colapsado && <span>Cerrar sesión</span>}
         </button>
       </div>
+      {confirmacion}
     </nav>
   );
 }

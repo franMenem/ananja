@@ -1,6 +1,8 @@
 import { CargarProvider } from "@/components/cargar/cargar-provider";
 import { AppHeader } from "@/components/app-header";
 import { AppRail } from "@/components/app-rail";
+import { SesionVencida } from "@/components/auth/sesion-vencida";
+import { GuardadosPendientes } from "@/components/guardados-pendientes";
 import { InstalarAppBanner } from "@/components/instalar-app-banner";
 import { PageHeaderProvider } from "@/components/page-header-context";
 import { PushReenlazar } from "@/components/push-reenlazar";
@@ -21,6 +23,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <div className="flex min-h-full min-w-0 flex-1 flex-col bg-background lg:flex-row">
         <ServiceWorkerRegister />
         <PushReenlazar />
+        <SesionVencida />
 
         <AppHeader />
         <AppRail />
@@ -43,6 +46,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
             tocando el borde de `<main>` con el mismo valor.
           */}
           <main className="mx-auto flex w-full min-w-0 flex-1 flex-col overflow-y-auto px-5 py-4 lg:px-[var(--page-px)] lg:py-[34px]">
+            <GuardadosPendientes />
             {children}
           </main>
 

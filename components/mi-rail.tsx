@@ -57,7 +57,7 @@ export function MiRail() {
     leerSidebarColapsadoServer,
   );
 
-  const { cerrarSesion, saliendo } = useCerrarSesion();
+  const { cerrarSesion, saliendo, confirmacion } = useCerrarSesion();
 
   return (
     <nav
@@ -142,6 +142,7 @@ export function MiRail() {
           {!colapsado && <span>Cerrar sesión</span>}
         </button>
       </div>
+      {confirmacion}
     </nav>
   );
 }

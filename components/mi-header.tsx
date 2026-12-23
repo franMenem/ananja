@@ -30,7 +30,7 @@ export function MiHeader() {
   const { vendedor } = useVendedorActual();
   const formHeader = useFormHeader();
 
-  const { cerrarSesion, saliendo } = useCerrarSesion();
+  const { cerrarSesion, saliendo, confirmacion } = useCerrarSesion();
 
   if (formHeader) {
     return (
@@ -79,6 +79,7 @@ export function MiHeader() {
           </BotonAccion>
         </div>
       </div>
+      {confirmacion}
     </header>
   );
 }

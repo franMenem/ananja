@@ -19,7 +19,7 @@ type SinAccesoContentProps = {
  * necesita el cliente de Supabase del browser (vía `useCerrarSesion`).
  */
 export function SinAccesoContent({ pendiente }: SinAccesoContentProps) {
-  const { cerrarSesion, saliendo } = useCerrarSesion();
+  const { cerrarSesion, saliendo, confirmacion } = useCerrarSesion();
 
   return (
     <AuthShell
@@ -48,6 +48,7 @@ export function SinAccesoContent({ pendiente }: SinAccesoContentProps) {
           Cerrar sesión
         </BotonAccion>
       </div>
+      {confirmacion}
     </AuthShell>
   );
 }

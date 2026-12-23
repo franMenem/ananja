@@ -1,3 +1,5 @@
+import { SesionVencida } from "@/components/auth/sesion-vencida";
+import { GuardadosPendientes } from "@/components/guardados-pendientes";
 import { InstalarAppBanner } from "@/components/instalar-app-banner";
 import { MiHeader } from "@/components/mi-header";
 import { MiRail } from "@/components/mi-rail";
@@ -26,12 +28,14 @@ export function MiShell({ children }: { children: React.ReactNode }) {
     <PageHeaderProvider>
       <div className="flex min-h-full min-w-0 flex-1 flex-col bg-background lg:flex-row">
         <ServiceWorkerRegister />
+        <SesionVencida />
 
         <MiHeader />
         <MiRail />
 
         <div className="flex min-h-full min-w-0 flex-1 flex-col">
           <main className="mx-auto flex w-full min-w-0 max-w-[480px] flex-1 flex-col overflow-y-auto px-5 py-4 lg:max-w-none lg:px-[var(--page-px)] lg:py-[34px]">
+            <GuardadosPendientes />
             {children}
           </main>
 

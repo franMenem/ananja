@@ -6,9 +6,11 @@ import { useCerrarSesion } from "@/components/auth/usar-cerrar-sesion";
 /** Salida de `/bienvenida` para quien abrió un link que no era para él
  * (o quiere entrar con otra cuenta): cierra la sesión y vuelve a `/login`. */
 export function SalirButton({ texto }: { texto: string }) {
-  const { cerrarSesion, saliendo } = useCerrarSesion();
+  const { cerrarSesion, saliendo, confirmacion } = useCerrarSesion();
 
   return (
+    <>
+      {confirmacion}
     <BotonAccion
       onClick={cerrarSesion}
       cargando={saliendo}
@@ -17,5 +19,6 @@ export function SalirButton({ texto }: { texto: string }) {
     >
       {texto}
     </BotonAccion>
+    </>
   );
 }
