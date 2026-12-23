@@ -8,6 +8,7 @@ import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { mensajeEliminarMovimientoStock } from "@/lib/dominio/movimientos-stock";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type EliminarMovimientoStockAccionProps = {
   movimientoId: string;
@@ -48,6 +49,7 @@ export function EliminarMovimientoStockAccion({
         const { error: rpcError } = await supabase.rpc("eliminar_movimiento_stock", {
           p_movimiento_id: movimientoId,
         });
+        lanzarSiEsCorte(rpcError);
         return rpcError ? traducirErrorRpc(rpcError.message, ERRORES_ELIMINAR, "No se pudo eliminar. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },

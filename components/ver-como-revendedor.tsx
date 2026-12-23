@@ -12,6 +12,7 @@ import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { NEGOCIO } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
 import { resetVendedorActualCache, useVendedorActual } from "@/lib/vendedor-actual";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type VerComoRevendedorProps = {
   /** `"rail"` — ítem del pie del rail de escritorio
@@ -60,6 +61,7 @@ export function VerComoRevendedor({ variante, colapsado = false }: VerComoRevend
           p_vendedor_id: vendedorId,
           p_habilitar: true,
         });
+        lanzarSiEsCorte(rpcError);
         if (rpcError) {
           return traducirErrorRpc(rpcError.message, ERRORES, "No se pudo activar. Probá de nuevo.");
         }

@@ -9,6 +9,7 @@ import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { formatMonto } from "@/lib/money";
 import { marcarDeudaSaldada } from "@/lib/precios";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type MarcarSaldadaButtonProps = {
   deudaId: string;
@@ -46,6 +47,7 @@ export function MarcarSaldadaButton({
       async () => {
         const supabase = createClient();
         const { error: updateError } = await marcarDeudaSaldada(supabase, deudaId);
+        lanzarSiEsCorte(updateError);
         return updateError ? "No se pudo guardar. Probá de nuevo." : null;
       },
       { alExito: () => router.refresh() },

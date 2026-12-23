@@ -8,6 +8,7 @@ import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { formatMonto } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 const ERRORES: Record<string, string> = {
   DEUDA_NO_ENCONTRADA: "Esta deuda ya no existe.",
@@ -41,6 +42,7 @@ export function EliminarDeudaButton({
       async () => {
         const supabase = createClient();
         const { error } = await supabase.rpc("eliminar_deuda", { p_deuda_id: deudaId });
+        lanzarSiEsCorte(error);
         return error ? traducirErrorRpc(error.message, ERRORES, "No se pudo eliminar la deuda. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },

@@ -9,6 +9,7 @@ import { BottomSheet } from "@/components/bottom-sheet";
 import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type TomaDirectoRevendedorProps = {
   vendedorId: string;
@@ -51,6 +52,7 @@ export function TomaDirectoRevendedor({ vendedorId, nombre, tomaDirecto }: TomaD
           p_vendedor_id: vendedorId,
           p_habilitar: habilitar,
         });
+        lanzarSiEsCorte(rpcError);
         return rpcError ? traducirErrorRpc(rpcError.message, ERRORES, "No se pudo guardar. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },

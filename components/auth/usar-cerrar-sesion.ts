@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { createClient } from "@/lib/supabase/client";
 import { olvidarReenlacePush } from "@/lib/push-client";
 import { resetVendedorActualCache } from "@/lib/vendedor-actual";
@@ -22,7 +23,11 @@ export function useCerrarSesion() {
     setSaliendo(true);
     try {
       olvidarReenlacePush();
-      await createClient().auth.signOut();
+      // Sin respuesta, el botón vuelve a estar disponible.
+      if (esRespuestaCorte(await conLimite(createClient().auth.signOut()))) {
+        setSaliendo(false);
+        return;
+      }
       resetVendedorActualCache();
       router.replace("/login");
       router.refresh();

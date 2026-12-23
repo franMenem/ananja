@@ -8,6 +8,7 @@ import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { mensajeEliminarDeposito, type MedioPago } from "@/lib/dominio/caja";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type EliminarDepositoAccionProps = {
   depositoId: string;
@@ -49,6 +50,7 @@ export function EliminarDepositoAccion({
         const { error: rpcError } = await supabase.rpc("eliminar_deposito_cuenta", {
           p_deposito_id: depositoId,
         });
+        lanzarSiEsCorte(rpcError);
         return rpcError ? traducirErrorRpc(rpcError.message, ERRORES_ELIMINAR, "No se pudo eliminar. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },

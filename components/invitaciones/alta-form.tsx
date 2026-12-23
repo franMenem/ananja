@@ -11,6 +11,9 @@ import {
 import { CredencialesPanel } from "@/components/invitaciones/credenciales-panel";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { Aviso } from "@/components/ui/aviso";
+import { AvisoRecargar } from "@/components/ui/error-de-guardado";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { CLASE_ETIQUETA, Campo, Entrada, MensajeError, Selector } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import {
@@ -53,11 +56,20 @@ const DESCRIPCION_ROL: Record<RolInvitacion, string> = {
  * Component).
  */
 export function AltaForm({ coordinadores }: { coordinadores: Admin[] }) {
-  const [estado, accion, enviando] = useActionState(darDeAlta, null);
+  // Server Action sin respuesta: un segundo intento quedaría en cola, así que
+  // no se ofrece reintentar, solo recargar.
+  const [vencio, setVencio] = useState(false);
+  const [estado, accion, enviando] = useActionState(async (anterior: Parameters<typeof darDeAlta>[0], datos: FormData) => {
+    const resultado = await conLimite(darDeAlta(anterior, datos));
+    if (!esRespuestaCorte(resultado)) return resultado;
+    setVencio(true);
+    return anterior;
+  }, null);
   const [modo, setModo] = useState<ModoAlta>("temporal");
   const [cerrado, setCerrado] = useState<string | null>(null);
   const [reintento, setReintento] = useState<{ envio: number; resultado: ResultadoAccion } | null>(null);
   const [reintentando, startTransition] = useTransition();
+  const candado = useEnvio();
 
   const reintentoActual = reintento && estado && reintento.envio === estado.envio ? reintento.resultado : null;
 
@@ -86,14 +98,15 @@ export function AltaForm({ coordinadores }: { coordinadores: Admin[] }) {
 
   function reintentar() {
     const actual = estado;
-    if (!actual?.userId) return;
+    if (!actual?.userId || vencio || !candado.empezar()) return;
     const userId = actual.userId;
     startTransition(async () => {
-      const resultado =
-        actual.reintento === "nueva_temporal"
-          ? await nuevaPasswordTemporal(userId)
-          : await reenviarInvitacion(userId);
-      setReintento({ envio: actual.envio, resultado });
+      const resultado = await conLimite(
+        actual.reintento === "nueva_temporal" ? nuevaPasswordTemporal(userId) : reenviarInvitacion(userId),
+      );
+      candado.liberar();
+      if (esRespuestaCorte(resultado)) setVencio(true);
+      else setReintento({ envio: actual.envio, resultado });
     });
   }
 
@@ -140,6 +153,7 @@ export function AltaForm({ coordinadores }: { coordinadores: Admin[] }) {
           {estado.estado === "ya_invitado" && estado.userId && !reintentoActual && (
             <BotonAccion
               onClick={reintentar}
+              disabled={vencio}
               cargando={reintentando}
               textoCargando="Un momento…"
               className="flex min-h-12 items-center self-start rounded-xl border border-primary px-4 text-[15px] font-semibold text-primary disabled:opacity-45"
@@ -160,7 +174,10 @@ export function AltaForm({ coordinadores }: { coordinadores: Admin[] }) {
         </p>
       )}
 
+      {vencio && <AvisoRecargar />}
+
       <AccionesForm
+        disabled={vencio}
         etiqueta={modo === "invitar" ? "Mandar invitación" : "Crear cuenta"}
         cargando={enviando}
         textoCargando="Guardando…"

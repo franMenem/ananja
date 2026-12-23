@@ -10,6 +10,7 @@ import { MEDIO_PAGO_LABELS, type MedioPago } from "@/lib/dominio/caja";
 import { formatCentavos } from "@/lib/money";
 import { formatPresentacion } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type CobroDelButton = { montoCentavos: number; medioPago: MedioPago };
 
@@ -85,6 +86,7 @@ export function ComprobanteDeleteButton({
         const { error: deleteError } = await supabase.rpc("eliminar_comprobante", {
           p_comprobante_id: comprobanteId,
         });
+        lanzarSiEsCorte(deleteError);
         return deleteError ? "No se pudo eliminar. Probá de nuevo." : null;
       },
       {

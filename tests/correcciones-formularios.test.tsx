@@ -36,8 +36,8 @@ vi.mock("@/lib/data/insumos", () => ({
   listarInsumosActivos: async () => ({ data: [] }),
 }));
 vi.mock("@/lib/lotes", () => ({ crearLote: () => llamar(), registrarPagoLote: () => llamar() }));
-vi.mock("@/lib/ferias", () => ({
-  feriaCrear: () => llamar(),
+vi.mock("@/lib/ferias", async (original) => ({
+  ...(await original<typeof import("@/lib/ferias")>()),
   feriaEditar: () => llamar(),
   feriaCerrarParticipacion: () => llamar(),
 }));
@@ -156,7 +156,7 @@ describe("una excepción no deja el formulario trabado", () => {
       "cliente",
       <ClienteForm key="c" mode="crear" />,
       () => escribir("#cliente-nombre", "Alguien"),
-      "No se pudo guardar. Probá de nuevo.",
+      "Se cortó la conexión",
     ],
     [
       "cobro",

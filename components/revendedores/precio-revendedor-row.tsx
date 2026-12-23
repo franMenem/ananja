@@ -5,6 +5,8 @@ import { useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { MontoInput } from "@/components/monto-input";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { createClient } from "@/lib/supabase/client";
 import { textoBotellas } from "@/lib/dominio/personas";
@@ -49,7 +51,8 @@ export function PrecioRevendedorRow({
   const [valor, setValor] = useState(
     precioActualCentavos !== null ? formatMontoDisplay(precioActualCentavos) : "",
   );
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
   const [actual, setActual] = useState(precioActualCentavos);
 
@@ -60,24 +63,25 @@ export function PrecioRevendedorRow({
       return;
     }
 
-    setSaving(true);
+    if (!envio.empezar()) return;
     setError(null);
 
-    const supabase = createClient();
-    const { error: rpcError } = await supabase.rpc("fijar_precio_revendedor", {
-      p_vendedor_id: vendedorId,
-      p_producto_id: productoId,
-      p_precio_centavos: centavos,
-    });
+    const { error: rpcError } = await conLimite(
+      createClient().rpc("fijar_precio_revendedor", {
+        p_vendedor_id: vendedorId,
+        p_producto_id: productoId,
+        p_precio_centavos: centavos,
+      }),
+    );
 
     if (rpcError) {
       setError(traducirErrorRpc(rpcError.message, ERRORES, "No se pudo guardar el precio. Probá de nuevo."));
-      setSaving(false);
+      envio.liberar();
       return;
     }
 
     setActual(centavos);
-    setSaving(false);
+    envio.liberar();
     setEditando(false);
   }
 
@@ -118,6 +122,7 @@ export function PrecioRevendedorRow({
           simbolo={null}
           className="min-w-0 flex-1"
           cajaClassName="flex items-center border-b border-primary"
+          disabled={saving}
           inputClassName="min-h-12 w-full min-w-0 bg-transparent px-1 text-base tabular-nums text-text focus:outline-none"
         />
         {precioMayoristaCentavos !== null && (

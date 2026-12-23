@@ -30,7 +30,6 @@ const eliminarMaterial = vi.fn();
 vi.mock("@/lib/material", () => ({
   eliminarMaterial: (...a: unknown[]) => eliminarMaterial(...a),
   actualizarMaterial: vi.fn(),
-  crearMaterial: vi.fn(),
 }));
 
 import { MaterialForm } from "@/components/material/material-form";
@@ -85,7 +84,7 @@ describe("MaterialForm — borrar", () => {
   });
 
   it("si falla muestra el error y se puede reintentar", async () => {
-    eliminarMaterial.mockResolvedValueOnce({ error: { message: "x" } });
+    eliminarMaterial.mockResolvedValueOnce({ error: { message: "x", code: "XX000" } });
     vi.spyOn(console, "error").mockImplementation(() => {});
     montar();
     act(() => boton("Eliminar este material").click());

@@ -7,6 +7,8 @@ import { useState } from "react";
 import { BotonAccion } from "@/components/boton-accion";
 import { MedioPagoChips } from "@/components/medio-pago-chips";
 import { MontoInput } from "@/components/monto-input";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { parseMontoInput } from "@/lib/money";
 import { envase } from "@/lib/negocio";
@@ -43,7 +45,8 @@ export function CargarPrecioVenta({
   const router = useRouter();
   const [precio, setPrecio] = useState("");
   const [medioPago, setMedioPago] = useState<MedioPago | null>(null);
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
   const [error, setError] = useState<string | null>(null);
 
   async function handleGuardar(event: React.FormEvent) {
@@ -53,21 +56,17 @@ export function CargarPrecioVenta({
       setError("Ingresá un precio válido.");
       return;
     }
-    setSaving(true);
+    if (!envio.empezar()) return;
     setError(null);
-    const supabase = createClient();
-    const { error: rpcError } = await fijarPrecioVentaRevendedor(
-      supabase,
-      grupoId,
-      centavos,
-      pideMedio ? medioPago : null,
+    const { error: rpcError } = await conLimite(
+      fijarPrecioVentaRevendedor(createClient(), grupoId, centavos, pideMedio ? medioPago : null),
     );
     if (rpcError) {
       setError(traducirErrorRpc(rpcError.message, ERRORES, "No se pudo guardar. Probá de nuevo."));
-      setSaving(false);
+      envio.liberar();
       return;
     }
-    setSaving(false);
+    envio.liberar();
     setPrecio("");
     setMedioPago(null);
     router.refresh();

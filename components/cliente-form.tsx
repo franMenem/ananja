@@ -3,10 +3,17 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { useEnvio } from "@/components/ui/use-envio";
 import { AccionesForm } from "@/components/ui/acciones-form";
-import { AreaTexto, Campo, Entrada, MensajeError } from "@/components/ui/campo";
+import { AreaTexto, Campo, Entrada } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
+import { conLimite } from "@/lib/con-limite";
+import type { LugarCorte } from "@/lib/dominio/corte";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { createClient } from "@/lib/supabase/client";
 
 export type ClienteFormInitial = {
@@ -16,6 +23,9 @@ export type ClienteFormInitial = {
   email: string | null;
   nota: string | null;
 };
+
+const EN_CLIENTES: LugarCorte = { nombre: "Clientes", href: "/clientes" };
+const ERROR_GUARDAR = "No se pudo guardar. Probá de nuevo.";
 
 type ClienteFormProps = {
   mode: "crear" | "editar";
@@ -39,72 +49,95 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
 
   const envio = useEnvio();
   const [formError, setFormError] = useState<string | null>(null);
+  const clave = useClaveGuardado<ArgsUnaVez<"crear_cliente">>();
+  const recordarFoco = useDevolverFoco(envio.ocupado);
+
+  /** Los argumentos según los campos; `null` (con el error puesto) si falta el nombre. */
+  function armar(): ArgsUnaVez<"crear_cliente"> | null {
+    const nombreTrim = nombre.trim();
+    if (!nombreTrim) {
+      setFormError("Ingresá el nombre o la empresa del cliente.");
+      return null;
+    }
+    return {
+      p_nombre: nombreTrim,
+      p_telefono: telefono.trim() || undefined,
+      p_direccion: direccion.trim() || undefined,
+      p_email: email.trim() || undefined,
+      p_nota: nota.trim() || undefined,
+    };
+  }
+
+  /** Cambio hecho por la persona: tras un corte, se vuelve a armar el pedido. */
+  function tocar(set: (valor: string) => void) {
+    return (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      set(event.target.value);
+      clave.editar();
+    };
+  }
+
+  function vaciarCampos() {
+    setNombre("");
+    setTelefono("");
+    setDireccion("");
+    setEmail("");
+    setNota("");
+  }
+
+  async function crear() {
+    const args = clave.envioAReintentar() ?? armar();
+    if (!args) return;
+    recordarFoco();
+    if (!envio.empezar()) return;
+
+    const { data, error } = await guardarUnaVez(createClient(), clave.clave(), "crear_cliente", args);
+    const resultado = clave.recibir(error, args, EN_CLIENTES);
+    if (resultado === "exito" && data) {
+      envio.completar();
+      router.push(`/clientes/${data.id}`);
+      router.refresh();
+      return;
+    }
+    // El corte y "ya guardada" los explica `clave`.
+    if (resultado === "error" || resultado === "exito") setFormError(ERROR_GUARDAR);
+    envio.liberar();
+  }
+
+  async function editar() {
+    const args = armar();
+    if (!args) return;
+    recordarFoco();
+    if (!envio.empezar()) return;
+
+    const { data, error } = await conLimite(
+      createClient().rpc("editar_cliente", { p_cliente_id: clienteId!, ...args }),
+    );
+    if (error || !data) {
+      envio.liberar();
+      setFormError(ERROR_GUARDAR);
+      return;
+    }
+    envio.completar();
+    router.push(`/clientes/${clienteId}`);
+    router.refresh();
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setFormError(null);
-
-    const nombreTrim = nombre.trim();
-    if (!nombreTrim) {
-      setFormError("Ingresá el nombre o la empresa del cliente.");
-      return;
-    }
-
-    if (!envio.empezar()) return;
-
-    try {
-      const supabase = createClient();
-      const payload = {
-        nombre: nombreTrim,
-        telefono: telefono.trim() || null,
-        direccion: direccion.trim() || null,
-        email: email.trim() || null,
-        nota: nota.trim() || null,
-      };
-
-      const { data, error } =
-        mode === "crear"
-          ? await supabase.rpc("crear_cliente", {
-              p_nombre: payload.nombre,
-              p_telefono: payload.telefono ?? undefined,
-              p_direccion: payload.direccion ?? undefined,
-              p_email: payload.email ?? undefined,
-              p_nota: payload.nota ?? undefined,
-            })
-          : await supabase.rpc("editar_cliente", {
-              p_cliente_id: clienteId!,
-              p_nombre: payload.nombre,
-              p_telefono: payload.telefono ?? undefined,
-              p_direccion: payload.direccion ?? undefined,
-              p_email: payload.email ?? undefined,
-              p_nota: payload.nota ?? undefined,
-            });
-
-      if (error || !data) {
-        envio.liberar();
-        setFormError("No se pudo guardar. Probá de nuevo.");
-        return;
-      }
-
-      // crear_cliente devuelve la fila y editar_cliente `{ id }`: ambas traen `id`.
-      envio.completar();
-      router.push(`/clientes/${(data as { id: string }).id}`);
-      router.refresh();
-    } catch {
-      envio.liberar();
-      setFormError("No se pudo guardar. Probá de nuevo.");
-    }
+    await (mode === "crear" ? crear() : editar());
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 pb-8">
+      <CamposBloqueables bloqueado={envio.ocupado}>
       <SeccionForm titulo="¿Quién es?">
         <Campo id="cliente-nombre" etiqueta="Nombre o empresa">
           <Entrada
             type="text"
             required
             value={nombre}
-            onChange={(event) => setNombre(event.target.value)}
+            onChange={tocar(setNombre)}
             placeholder="Ej: Almacén San José"
           />
         </Campo>
@@ -115,7 +148,7 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
             inputMode="tel"
             autoComplete="tel"
             value={telefono}
-            onChange={(event) => setTelefono(event.target.value)}
+            onChange={tocar(setTelefono)}
           />
         </Campo>
       </SeccionForm>
@@ -126,7 +159,7 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
             type="text"
             autoComplete="street-address"
             value={direccion}
-            onChange={(event) => setDireccion(event.target.value)}
+            onChange={tocar(setDireccion)}
           />
         </Campo>
 
@@ -136,19 +169,28 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
             inputMode="email"
             autoComplete="email"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={tocar(setEmail)}
           />
         </Campo>
 
         <Campo id="cliente-nota" etiqueta="Nota" opcional>
-          <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={3} />
+          <AreaTexto value={nota} onChange={tocar(setNota)} rows={3} />
         </Campo>
       </MasDatos>
+      </CamposBloqueables>
 
-      {formError && <MensajeError>{formError}</MensajeError>}
+      <ErrorDeGuardado
+        error={formError ? { mensaje: formError } : null}
+        guardado={clave}
+        ocupado={envio.ocupado}
+        onCargarOtro={() => {
+          clave.cargarOtro(vaciarCampos);
+          setFormError(null);
+        }}
+      />
 
       <AccionesForm
-        etiqueta="Guardar cliente"
+        etiqueta={clave.reintentar ? "Reintentar" : "Guardar cliente"}
         cargando={envio.ocupado}
         cancelarHref={mode === "editar" && clienteId ? `/clientes/${clienteId}` : "/clientes"}
       />

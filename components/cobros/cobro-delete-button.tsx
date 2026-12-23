@@ -9,6 +9,7 @@ import { eliminarCobro } from "@/lib/cobros";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { formatCentavos } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 type CobroDeleteButtonProps = {
   cobroId: string;
@@ -34,6 +35,7 @@ export function CobroDeleteButton({ cobroId, montoCentavos }: CobroDeleteButtonP
       async () => {
         const supabase = createClient();
         const { error: rpcError } = await eliminarCobro(supabase, cobroId);
+        lanzarSiEsCorte(rpcError);
         return rpcError ? traducirErrorRpc(rpcError.message, ERRORES, "No se pudo eliminar el cobro. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },

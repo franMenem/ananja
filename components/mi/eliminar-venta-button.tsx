@@ -10,6 +10,7 @@ import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { ERRORES_ELIMINAR_VENTA, textoEliminarVentaCoordinadora } from "@/lib/dominio/venta-coordinador";
 import { eliminarVentaRevendedor } from "@/lib/revendedores";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 /**
  * Botón + confirmación para borrar una venta entera (`eliminar_venta_revendedor`)
@@ -43,6 +44,7 @@ export function EliminarVentaButton({
       async () => {
         const supabase = createClient();
         const { error: rpcError } = await eliminarVentaRevendedor(supabase, ventaId);
+        lanzarSiEsCorte(rpcError);
         return rpcError
           ? traducirErrorRpc(rpcError.message, ERRORES_ELIMINAR_VENTA, "No se pudo borrar la venta. Probá de nuevo.")
           : null;

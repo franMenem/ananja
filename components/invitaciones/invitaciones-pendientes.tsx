@@ -10,6 +10,9 @@ import {
 } from "@/app/(app)/revendedores/invitar/actions";
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { AvisoRecargar } from "@/components/ui/error-de-guardado";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite, esRespuestaCorte } from "@/lib/con-limite";
 import { ETIQUETA_ROL, type InvitacionPendiente, type ResultadoAccion } from "@/lib/dominio/invitaciones";
 
 /**
@@ -39,6 +42,9 @@ function FilaInvitacion({ invitacion }: { invitacion: InvitacionPendiente }) {
   const [errorCancelar, setErrorCancelar] = useState<string | null>(null);
   const [reenviando, startReenvio] = useTransition();
   const [cancelando, startCancelar] = useTransition();
+  const candado = useEnvio();
+  // Server Action sin respuesta: un segundo intento quedaría en cola.
+  const [vencio, setVencio] = useState(false);
 
   const rol = ETIQUETA_ROL[invitacion.rol as keyof typeof ETIQUETA_ROL] ?? "Sin rol";
   const temporal = invitacion.tipo === "temporal";
@@ -47,19 +53,27 @@ function FilaInvitacion({ invitacion }: { invitacion: InvitacionPendiente }) {
     : `¿Cancelar la invitación de ${invitacion.nombre}?`;
 
   function reenviar() {
+    if (vencio || !candado.empezar()) return;
     setResultado(null);
     startReenvio(async () => {
-      setResultado(await reenviarInvitacion(invitacion.userId));
+      const r = await conLimite(reenviarInvitacion(invitacion.userId));
+      candado.liberar();
+      if (esRespuestaCorte(r)) setVencio(true);
+      else setResultado(r);
     });
   }
 
   function cancelar() {
+    if (vencio || !candado.empezar()) return;
     setErrorCancelar(null);
     startCancelar(async () => {
-      const r = temporal
-        ? await cancelarCuentaTemporal(invitacion.userId)
-        : await cancelarInvitacion(invitacion.userId);
-      if (r.ok) {
+      const r = await conLimite(
+        temporal ? cancelarCuentaTemporal(invitacion.userId) : cancelarInvitacion(invitacion.userId),
+      );
+      candado.liberar();
+      if (esRespuestaCorte(r)) {
+        setVencio(true);
+      } else if (r.ok) {
         setConfirmar(false);
       } else {
         setErrorCancelar(r.mensaje);
@@ -92,6 +106,7 @@ function FilaInvitacion({ invitacion }: { invitacion: InvitacionPendiente }) {
             {resultado.mensaje}
           </span>
         )}
+        {vencio && !confirmar && <AvisoRecargar />}
       </div>
 
       <div className="flex shrink-0 flex-wrap gap-2">
@@ -100,6 +115,7 @@ function FilaInvitacion({ invitacion }: { invitacion: InvitacionPendiente }) {
             cargando={reenviando}
             textoCargando="Enviando…"
             onClick={reenviar}
+            disabled={vencio}
             className="flex min-h-11 items-center justify-center border border-primary px-3 text-[14px] font-semibold text-primary disabled:opacity-45 rounded-xl"
           >
             Reenviar
@@ -132,12 +148,18 @@ function FilaInvitacion({ invitacion }: { invitacion: InvitacionPendiente }) {
             {errorCancelar}
           </p>
         )}
+        {vencio && (
+          <div className="mt-3">
+            <AvisoRecargar />
+          </div>
+        )}
 
         <div className="mt-5 flex gap-2">
           <BotonAccion
             cargando={cancelando}
             textoCargando="Cancelando…"
             onClick={cancelar}
+            disabled={vencio}
             className="min-h-11 flex-[1.6] bg-accent px-4 text-[16px] font-medium text-primary-foreground disabled:opacity-45"
           >
             Sí, cancelar

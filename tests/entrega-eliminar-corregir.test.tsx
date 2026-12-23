@@ -68,7 +68,7 @@ describe("EliminarEntregaAccion", () => {
   });
 
   it("el rechazo queda dentro de la hoja", async () => {
-    rpc.mockResolvedValue({ error: { message: "FERIA_CERRADA" } });
+    rpc.mockResolvedValue({ error: { message: "FERIA_CERRADA", code: "P0001" } });
     pintar();
     await tocar("Eliminar");
     await tocar("Sí, eliminar");

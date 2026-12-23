@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { Pastilla } from "@/components/ui/pastilla";
+import { useEnvio } from "@/components/ui/use-envio";
 import {
   CELDA_CON_LINK,
   CELDA_PRIMERA,
@@ -41,9 +42,11 @@ export function MaterialLista({ materiales }: MaterialListaProps) {
   const router = useRouter();
   const [moviendo, setMoviendo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Candado síncrono: `moviendo` recién se ve en el render siguiente.
+  const envio = useEnvio();
 
   async function handleMover(id: string, direccion: "subir" | "bajar") {
-    if (moviendo !== null) return;
+    if (!envio.empezar()) return;
     setMoviendo(`${id}:${direccion}`);
     setError(null);
 
@@ -55,6 +58,7 @@ export function MaterialLista({ materiales }: MaterialListaProps) {
       router.refresh();
     }
     setMoviendo(null);
+    envio.liberar();
   }
 
   return (

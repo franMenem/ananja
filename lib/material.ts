@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { conLimite } from "@/lib/con-limite";
 import { ordenarMateriales, type Material } from "@/lib/data/material";
 import { intercambiarOrden, type Direccion } from "@/lib/dominio/material";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database } from "@/lib/types";
 
 // Las lecturas (`listarMaterialesAdmin`, `listarMaterialesPublicados`,
@@ -16,20 +18,24 @@ export type CrearMaterialArgs = {
   publicado: boolean;
 };
 
-/** Alta vía RPC `crear_material` (solo admin) — devuelve el `{data, error}`
- * crudo de supabase-js (mismo criterio que `registrarVentaRevendedor` de
- * `lib/revendedores.ts`) para que el caller traduzca el error. `data` es
- * `{ id }`. */
-export async function crearMaterial(
-  supabase: SupabaseClient<Database>,
-  args: CrearMaterialArgs,
-) {
-  return supabase.rpc("crear_material", {
+export function argsCrearMaterial(args: CrearMaterialArgs): ArgsUnaVez<"crear_material"> {
+  return {
     p_titulo: args.titulo,
     p_cuerpo: args.cuerpo,
     p_orden: args.orden,
     p_publicado: args.publicado,
-  });
+  };
+}
+
+/** Alta vía RPC `crear_material` (solo admin), sin duplicar al repetir.
+ * Devuelve `{data, error}` como `rpc` para que el caller traduzca el error;
+ * `data` es `{ id }`. */
+export async function crearMaterial(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  args: ArgsUnaVez<"crear_material">,
+) {
+  return guardarUnaVez(supabase, clave, "crear_material", args);
 }
 
 export type ActualizarMaterialArgs = {
@@ -80,7 +86,7 @@ export async function moverMaterial(
   const updates = intercambiarOrden(ordenados, index, direccion);
   if (updates === null) return null;
 
-  const { error } = await supabase.rpc("reordenar_materiales", { p_items: updates });
+  const { error } = await conLimite(supabase.rpc("reordenar_materiales", { p_items: updates }));
 
   if (error) {
     console.error("moverMaterial", error);

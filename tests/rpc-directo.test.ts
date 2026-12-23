@@ -19,7 +19,6 @@ const PENDIENTES = [
   "lib/coordinador.ts registrar_entrega_revendedor",
   "lib/coordinador.ts registrar_venta_coordinador",
   "lib/ferias.ts feria_cargar_degustacion",
-  "lib/ferias.ts feria_crear",
   "lib/insumos.ts ajustar_insumo",
   "lib/insumos.ts registrar_compra_insumos_factura",
   "lib/lotes.ts crear_lote",
@@ -38,13 +37,6 @@ const PENDIENTES = [
   "lib/lotes.ts registrar_pago_lote",
   "lib/precios.ts crear_deuda",
   "lib/revendedores.ts informar_pago_revendedor",
-
-  // -- Altas -----------------------------------------------------------------
-  "app/(app)/gastos/categoria-select.tsx crear_categoria_gasto",
-  "components/cliente-form.tsx crear_cliente",
-  "components/cliente-select.tsx crear_cliente",
-  "lib/insumos.ts crear_insumo",
-  "lib/material.ts crear_material",
 ];
 
 const RAIZ = process.cwd();

@@ -1,7 +1,10 @@
 "use client";
 
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
-import { CLASE_ENTRADA, CLASE_ETIQUETA, MensajeError } from "@/components/ui/campo";
+import { CLASE_ENTRADA, CLASE_ETIQUETA } from "@/components/ui/campo";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useEnvio } from "@/components/ui/use-envio";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AvisoCarga } from "@/components/ui/aviso-carga";
@@ -10,13 +13,13 @@ import { useCarga } from "@/components/ui/use-carga";
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { listarClientesActivosCompletos, obtenerCliente, type Cliente } from "@/lib/data/clientes";
-import { esCorte } from "@/lib/dominio/corte";
+import { MENSAJE_CLIENTE_YA_CREADO } from "@/lib/dominio/corte";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { createClient } from "@/lib/supabase/client";
 
 export type { Cliente };
 
 const ERROR_AL_CREAR = "No se pudo crear el cliente. Probá de nuevo.";
-const SIN_RESPUESTA = "No sabemos si se creó. Fijate en la lista antes de repetir.";
 const ESPERA_MS = 20_000;
 
 /** Estos campos viven dentro del formulario de la venta: Enter la guardaría
@@ -36,6 +39,10 @@ type ClienteSelectProps = {
  * bloquea guardar. Permite buscar entre los clientes activos o dar de alta
  * uno nuevo con solo el nombre (el resto de la ficha se completa después
  * desde /clientes/[id]).
+ *
+ * El alta usa clave contra duplicados (`useClaveGuardado`). Cerrar la hoja
+ * limpia nombre, búsqueda y error, salvo con un corte sin resolver; elegir un
+ * cliente de la lista lo da por resuelto.
  */
 export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
   const [open, setOpen] = useState(false);
@@ -48,7 +55,9 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
   const [creating, setCreating] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState("");
   const [creatingError, setCreatingError] = useState<string | null>(null);
-  const [savingNuevo, setSavingNuevo] = useState(false);
+  const envio = useEnvio();
+  const savingNuevo = envio.ocupado;
+  const clave = useClaveGuardado<ArgsUnaVez<"crear_cliente">>();
   const buscador = useRef<HTMLInputElement>(null);
   const campoNombre = useRef<HTMLInputElement>(null);
   // La persona ya eligió (también "Sin cliente"): la lectura del cliente
@@ -100,10 +109,19 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
     return clientes.filter((c) => c.nombre.toLowerCase().includes(q));
   }, [clientes, query]);
 
+  function limpiarHoja() {
+    setQuery("");
+    setCreating(false);
+    setNuevoNombre("");
+    setCreatingError(null);
+  }
+
   /** Cerrar la hoja sin elegir. Mientras se crea un cliente no se puede: se
    * guardaría la venta sin él. */
   function cerrar() {
-    if (!savingNuevo) setOpen(false);
+    if (savingNuevo) return;
+    if (clave.cerrar()) limpiarHoja();
+    setOpen(false);
   }
 
   // Los botones que se bloquean o desaparecen ("Crear y usar", "Probar de
@@ -118,70 +136,39 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
     setSelected(cliente);
     onChange(cliente?.id ?? null, cliente);
     setOpen(false);
-    setQuery("");
-    setCreating(false);
-    setNuevoNombre("");
-    setCreatingError(null);
+    // "Sin cliente" no resuelve un corte: el alta queda como estaba.
+    if (cliente) clave.renovar();
+    if (cliente || clave.cerrar()) limpiarHoja();
   }
 
   async function handleCrearCliente() {
-    const nombre = nuevoNombre.trim();
-    if (!nombre) {
-      setCreatingError("Ingresá un nombre.");
-      return;
+    let args = clave.envioAReintentar();
+    if (!args) {
+      const nombre = nuevoNombre.trim();
+      if (!nombre) {
+        setCreatingError("Ingresá un nombre.");
+        return;
+      }
+      args = { p_nombre: nombre };
     }
-
-    setSavingNuevo(true);
+    if (!envio.empezar()) return;
     setCreatingError(null);
 
-    let espera: ReturnType<typeof setTimeout> | undefined;
-    let pedido;
-    try {
-      // `Promise.resolve`: el pedido de supabase-js sale cada vez que se le
-      // hace `then`, así que se le hace una sola.
-      pedido = Promise.resolve(createClient().rpc("crear_cliente", { p_nombre: nombre }));
-      const respuesta = await Promise.race([
-        pedido,
-        new Promise<null>((resolver) => {
-          espera = setTimeout(() => resolver(null), ESPERA_MS);
-        }),
-      ]);
+    const { data, error } = await guardarUnaVez(createClient(), clave.clave(), "crear_cliente", args);
+    const resultado = clave.recibir(error, args);
+    envio.liberar();
 
-      if (respuesta === null) {
-        // Si llega tarde se suma a la lista, pero no se elige solo.
-        void pedido.then(
-          ({ data }) => {
-            if (data) setNuevos((prev) => [...prev, data]);
-          },
-          () => {},
-        );
-        noSeSabe();
-        return;
-      }
-
-      const { data, error } = respuesta;
-      if (error && esCorte(error)) {
-        noSeSabe();
-        return;
-      }
-      if (error || !data) {
-        setCreatingError(ERROR_AL_CREAR);
-        return;
-      }
-
+    if (resultado === "exito" && data) {
       setNuevos((prev) => [...prev, data]);
       handleSelect(data);
-    } catch {
-      noSeSabe();
-    } finally {
-      clearTimeout(espera);
-      setSavingNuevo(false);
+      return;
     }
-  }
-
-  function noSeSabe() {
-    setCreatingError(SIN_RESPUESTA);
-    // La búsqueda puesta podría esconder justo al que se creó.
+    if (resultado === "error" || resultado === "exito") {
+      setCreatingError(ERROR_AL_CREAR);
+      return;
+    }
+    // Corte o ya creado: se relee la lista. La búsqueda puesta podría
+    // esconder justo al que se creó.
     setQuery("");
     reintentar();
   }
@@ -288,23 +275,43 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
                 <input
                   type="text"
                   value={nuevoNombre}
-                  onChange={(event) => setNuevoNombre(event.target.value)}
+                  onChange={(event) => {
+                    setNuevoNombre(event.target.value);
+                    clave.editar();
+                  }}
+                  readOnly={savingNuevo}
                   onKeyDown={sinEnviarLaVenta}
                   ref={campoNombre}
                   placeholder="Nombre o empresa"
                   autoFocus
                   className={CLASE_ENTRADA}
                 />
-                {creatingError && (
-                  <MensajeError>{creatingError}</MensajeError>
-                )}
+                {/* "Ya guardada" sin link: sacaría de la venta. */}
+                <ErrorDeGuardado
+                  error={
+                    creatingError
+                      ? { mensaje: creatingError }
+                      : clave.estado.yaGuardada
+                        ? { mensaje: MENSAJE_CLIENTE_YA_CREADO }
+                        : null
+                  }
+                  guardado={clave}
+                  ocupado={savingNuevo}
+                  onCargarOtro={() => {
+                    clave.cargarOtro(() => setNuevoNombre(""));
+                    setCreatingError(null);
+                  }}
+                />
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => {
+                      // Con un corte sin resolver, lo cargado queda.
+                      if (clave.cerrar()) {
+                        setNuevoNombre("");
+                        setCreatingError(null);
+                      }
                       setCreating(false);
-                      setNuevoNombre("");
-                      setCreatingError(null);
                     }}
                     disabled={savingNuevo}
                     className={`${BOTON_SECUNDARIO} flex flex-1 px-3 disabled:opacity-45`}
@@ -318,7 +325,7 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
                     onClick={() => void handleCrearCliente()}
                     className={`${BOTON_PRIMARIO} flex-1 px-3`}
                   >
-                    Crear y usar
+                    {clave.reintentar ? "Reintentar" : "Crear y usar"}
                   </BotonAccion>
                 </div>
                 <p className="text-[14px] text-text-muted">

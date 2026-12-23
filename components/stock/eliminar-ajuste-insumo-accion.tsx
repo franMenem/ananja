@@ -8,6 +8,7 @@ import { useConfirmacion } from "@/components/ui/use-confirmacion";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { mensajeEliminarAjusteInsumo } from "@/lib/dominio/insumos";
 import { createClient } from "@/lib/supabase/client";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 
 const ERRORES: Record<string, string> = {
   MOVIMIENTO_INVALIDO: "Este ajuste ya no existe.",
@@ -43,6 +44,7 @@ export function EliminarAjusteInsumoAccion({
       async () => {
         const supabase = createClient();
         const { error } = await supabase.rpc("eliminar_ajuste_insumo", { p_movimiento_id: movimientoId });
+        lanzarSiEsCorte(error);
         return error ? traducirErrorRpc(error.message, ERRORES, "No se pudo eliminar el ajuste. Probá de nuevo.") : null;
       },
       { alExito: () => router.refresh() },
