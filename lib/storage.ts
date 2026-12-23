@@ -9,6 +9,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { conLimite } from "@/lib/con-limite";
+import { MENSAJE_SUBIDA_FALLIDA } from "@/lib/dominio/corte";
 import { NEGOCIO } from "@/lib/negocio";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/lib/types";
@@ -35,6 +37,23 @@ const EXTENSION_BY_MIME: Record<(typeof ALLOWED_MIME_TYPES)[number], string> =
   };
 
 export class ArchivoInvalidoError extends Error {}
+
+/** La foto no subió (falló o venció): el guardado todavía no se mandó. */
+export class SubidaFallidaError extends Error {}
+
+export const LIMITE_SUBIDA_MS = 120_000;
+
+/** Sube al bucket con límite propio; lanza `SubidaFallidaError`. */
+export async function subirAlBucket(path: string, file: File): Promise<void> {
+  const supabase = createClient();
+  const { error } = await conLimite(
+    supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false }),
+    LIMITE_SUBIDA_MS,
+  );
+  if (error) {
+    throw new SubidaFallidaError(MENSAJE_SUBIDA_FALLIDA);
+  }
+}
 
 const EXTENSIONES_VALIDAS = Object.values(EXTENSION_BY_MIME);
 
@@ -119,15 +138,7 @@ export async function subirComprobante(file: File, carpeta?: string): Promise<st
   const ext = extensionFor(file);
   const path = `${carpeta ? `${carpeta}/` : ""}${year}/${month}/${crypto.randomUUID()}.${ext}`;
 
-  const supabase = createClient();
-  const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
-    contentType: file.type,
-    upsert: false,
-  });
-
-  if (error) {
-    throw new Error("No se pudo subir el archivo. Probá de nuevo.");
-  }
+  await subirAlBucket(path, file);
 
   return path;
 }

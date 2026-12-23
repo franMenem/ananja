@@ -68,6 +68,8 @@ export function VerComoRevendedor({ variante, colapsado = false }: VerComoRevend
       },
       {
         seguirOcupada: true,
+        // Está montado en toda la app: cerrada la hoja, no saca de donde esté.
+        navegaAunqueSeHayaCerrado: false,
         alExito: () => {
           router.push("/mi");
           router.refresh();

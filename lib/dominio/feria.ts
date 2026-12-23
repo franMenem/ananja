@@ -136,6 +136,8 @@ export function diferenciaPlata(totalCentavos: number, cobradoCentavos: number):
 
 /** Errores de las funciones de feria (0078), código -> mensaje. */
 export const ERRORES_FERIA: Record<string, string> = {
+  OPERACION_YA_GUARDADA:
+    "El primer intento sí se había guardado, con lo que habías puesto antes. Abrí la feria para corregirlo.",
   ...ERRORES_RPC_COMUNES,
   FERIA_CERRADA: "Esta feria ya está cerrada.",
   FERIA_NO_ENCONTRADA: "No encontramos esa feria.",

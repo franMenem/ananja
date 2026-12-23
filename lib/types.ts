@@ -2607,6 +2607,33 @@ export type Database = {
           },
         ]
       }
+      operaciones: {
+        Row: {
+          clave: string
+          created_at: string
+          operacion: string
+          pedido_hash: string
+          respuesta: Json | null
+          user_id: string
+        }
+        Insert: {
+          clave: string
+          created_at?: string
+          operacion: string
+          pedido_hash: string
+          respuesta?: Json | null
+          user_id: string
+        }
+        Update: {
+          clave?: string
+          created_at?: string
+          operacion?: string
+          pedido_hash?: string
+          respuesta?: Json | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       pagos_revendedor: {
         Row: {
           created_at: string
@@ -5565,6 +5592,10 @@ export type Database = {
       guardar_proveedor: { Args: { p_nombre: string }; Returns: undefined }
       guardar_suscripcion_push: {
         Args: { p_endpoint: string; p_keys: Json }
+        Returns: Json
+      }
+      guardar_una_vez: {
+        Args: { p_args: Json; p_clave: string; p_operacion: string }
         Returns: Json
       }
       informar_deposito_cuenta: {

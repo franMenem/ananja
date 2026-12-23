@@ -5,8 +5,7 @@
  * termina como `gastos.imagen_path`). Solo para el cliente.
  */
 
-import { BUCKET } from "@/lib/storage";
-import { createClient } from "@/lib/supabase/client";
+import { subirAlBucket } from "@/lib/storage";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = [
@@ -50,15 +49,7 @@ export async function subirFotoCompra(file: File): Promise<string> {
   const ext = extensionFor(file);
   const path = `gastos/${year}/${month}/${crypto.randomUUID()}.${ext}`;
 
-  const supabase = createClient();
-  const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
-    contentType: file.type,
-    upsert: false,
-  });
-
-  if (error) {
-    throw new Error("No se pudo subir la foto. Probá de nuevo.");
-  }
+  await subirAlBucket(path, file);
 
   return path;
 }

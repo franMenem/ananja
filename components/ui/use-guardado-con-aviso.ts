@@ -44,7 +44,11 @@ import { mensajeCorte, type LugarCorte } from "@/lib/dominio/corte";
  *   Cualquier otro evento en cualquier otra fase se ignora.
  *
  * CORTE DE RED (`esCorte`, `lib/dominio/corte.ts`): no se sabe si quedó
- * guardado. No hay reintento automático: `cortar(lugar)` dice dónde mirar.
+ * guardado. No hay reintento automático. Con clave contra duplicados
+ * (`use-clave-guardado.ts`) el corte lo guarda ese hook: acá solo se llama a
+ * `liberar()` y `ErrorDeGuardado` muestra su mensaje y "Cargar otro".
+ * `cortar(lugar)` ("fijate antes de repetir") queda para lo que no usa clave
+ * (edición de venta).
  *
  * USO:
  *   const g = useGuardadoConAviso<StockAlert>();

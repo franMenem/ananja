@@ -18,13 +18,19 @@ Formato de cada ficha: qué es, dónde está la verdad en TS (`archivo` + `símb
 
 - TS: `components/ui/use-guardado-con-aviso.ts` (`useGuardadoConAviso`, `siguienteEstadoGuardado`, `EstadoGuardado`, `ErrorGuardado`). Construido sobre `useEnvio` (el candado es el suyo). Lo usan `components/revendedores/entrega/use-entrega-form.ts`, `components/revendedores/carga/use-guardado.ts`, `components/comprobante-form/use-guardar-comprobante.ts`, `components/stock/lote-form.tsx`, `components/stock/movimiento-form.tsx` y `components/plata/depositar-form.tsx`.
 - Base: no aplica; los avisos (`STOCK_INSUFICIENTE`, `INSUMO_INSUFICIENTE`, `SALDO_INSUFICIENTE`…) los devuelve la RPC de cada formulario y "Guardar igual" manda `permitir_negativo`.
-- Regla: el flujo "aviso, Guardar igual" va por esta máquina; no hay `alerta` + `permitirNegativoRef` sueltos. "Guardar igual" manda el intento completo que quedó guardado en el aviso, sin releer el formulario; después de cualquier falla se guarda sin permiso. Mientras se envía los campos quedan fijos (`components/ui/campos-bloqueables.tsx`). Un corte de red (`esCorte`, `lib/dominio/corte.ts`) no se reintenta solo: `cortar` dice dónde mirar antes de repetir; los códigos conocidos se miran primero. `components/mi/venta-form.tsx` usa un aviso SIN "Guardar igual" a propósito y queda afuera.
+- Regla: el flujo "aviso, Guardar igual" va por esta máquina; no hay `alerta` + `permitirNegativoRef` sueltos. "Guardar igual" manda el intento completo que quedó guardado en el aviso, sin releer el formulario; después de cualquier falla se guarda sin permiso. Mientras se envía los campos quedan fijos (`components/ui/campos-bloqueables.tsx`). Un corte de red (`esCorte`, `lib/dominio/corte.ts`) no se reintenta solo: con clave contra duplicados lo lleva la máquina de abajo; `cortar` ("fijate antes de repetir") queda para lo que no la usa. Los códigos conocidos se miran primero. `components/mi/venta-form.tsx` usa un aviso SIN "Guardar igual" a propósito y queda afuera.
+
+## Clave contra duplicados y corte sin resolver
+
+- TS: `components/ui/use-clave-guardado.ts` (`useClaveGuardado`, `siguienteClave`, `EstadoClave`) y `lib/guardar-una-vez.ts` (`guardarUnaVez`, `OPERACIONES_UNA_VEZ`, `resuelveCorte`, `resultadoDeGuardar`). Mensajes en `lib/dominio/corte.ts`; los dibuja `components/ui/error-de-guardado.tsx`. Límite de tiempo en `lib/con-limite.ts` (`conLimite`).
+- Base: la función envoltorio `guardar_una_vez` y la tabla `operaciones`.
+- Regla: las 24 operaciones de la lista se llaman solo por `guardarUnaVez` (`tests/rpc-directo.test.ts`). La clave vive lo que viven los datos escritos. Reintentar manda exactamente lo mismo. El corte se guarda aparte del error visible y lo resuelven solo un éxito, "ya guardada", un error de negocio, "Cargar otro" o elegir un cliente de la lista.
 
 ## Hoja de confirmación (cerrada, confirmando, enviando, hecha)
 
 - TS: `components/ui/use-confirmacion.ts` (`siguienteEstado`, `useConfirmacion`, `EstadoConfirmacion`).
 - Base: no aplica; la acción que dispara tiene su propia validación en la RPC que llame.
-- Regla: botones de "Eliminar / Rechazar / Marcar" con hoja usan `useConfirmacion`, no el trío `open` + `saving` + `error`.
+- Regla: botones de "Eliminar / Rechazar / Marcar" con hoja usan `useConfirmacion`, no el trío `open` + `saving` + `error`. El límite de 20 s es del hook; ante un corte la acción llama a `lanzarSiEsCorte` (`lib/dominio/corte.ts`). El resultado tardío está descripto en la cabecera del hook.
 
 ## Pago de una revendedora (pendiente, confirmado, rechazado)
 

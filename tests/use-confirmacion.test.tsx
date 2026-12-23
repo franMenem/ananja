@@ -3,7 +3,11 @@ import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { MENSAJE_SIN_CONEXION, siguienteEstado, useConfirmacion, type EstadoConfirmacion } from "@/components/ui/use-confirmacion";
+const refrescar = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: refrescar }) }));
+
+import { siguienteEstado, useConfirmacion, type EstadoConfirmacion } from "@/components/ui/use-confirmacion";
+import { lanzarSiEsCorte, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,7 +68,24 @@ afterEach(() => {
   act(() => root?.unmount());
   contenedor?.remove();
   root = null;
+  refrescar.mockReset();
+  vi.useRealTimers();
 });
+
+/** Abre, confirma una acción que no contesta y deja pasar los 20 s. */
+async function vencida(opciones: Parameters<Api["confirmar"]>[1] = {}) {
+  vi.useFakeTimers();
+  montar();
+  let llegar!: (mensaje: string | null) => void;
+  act(() => api.abrir());
+  act(() => void api.confirmar(() => new Promise((r) => (llegar = r)), opciones));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
+  expect(api.error).toBe(MENSAJE_NO_SABEMOS);
+  expect(api.ocupada).toBe(false);
+  return async (mensaje: string | null) => {
+    await act(async () => llegar(mensaje));
+  };
+}
 
 describe("useConfirmacion", () => {
   it("falla, cancela, reabre: sin error", async () => {
@@ -121,7 +142,19 @@ describe("useConfirmacion", () => {
     expect(api.abierta).toBe(false);
   });
 
-  it("si la acción lanza, vuelve a confirmando con el mensaje de conexión", async () => {
+  it("ante un corte la acción lanza y no se sabe", async () => {
+    montar();
+    act(() => api.abrir());
+    await act(async () =>
+      api.confirmar(async () => {
+        lanzarSiEsCorte({ code: "" });
+        return "no llega";
+      }),
+    );
+    expect(api.error).toBe(MENSAJE_NO_SABEMOS);
+  });
+
+  it("si la acción lanza, vuelve a confirmando sin saber", async () => {
     montar();
     act(() => api.abrir());
     await act(async () =>
@@ -129,7 +162,60 @@ describe("useConfirmacion", () => {
         throw new Error("red");
       }),
     );
-    expect(api.error).toBe(MENSAJE_SIN_CONEXION);
+    expect(api.error).toBe(MENSAJE_NO_SABEMOS);
     expect(api.ocupada).toBe(false);
+  });
+});
+
+describe("resultado que llega después de los 20 s", () => {
+  it("hoja abierta: un éxito actúa como a tiempo", async () => {
+    const alExito = vi.fn();
+    const llegar = await vencida({ alExito });
+    await llegar(null);
+    expect(api.abierta).toBe(false);
+    expect(alExito).toHaveBeenCalledTimes(1);
+    expect(refrescar).not.toHaveBeenCalled();
+  });
+
+  it("hoja abierta: un fallo muestra su mensaje", async () => {
+    const llegar = await vencida();
+    await llegar("No se pudo borrar.");
+    expect(api.error).toBe("No se pudo borrar.");
+  });
+
+  it("hoja cerrada: un fallo se ignora", async () => {
+    const llegar = await vencida();
+    act(() => api.cancelar());
+    await llegar("No se pudo borrar.");
+    expect(api.abierta).toBe(false);
+    expect(refrescar).not.toHaveBeenCalled();
+    act(() => api.abrir());
+    expect(api.error).toBeNull();
+  });
+
+  it("cerrada y reabierta es otro intento: un éxito solo refresca", async () => {
+    const alExito = vi.fn();
+    const llegar = await vencida({ alExito });
+    act(() => api.cancelar());
+    act(() => api.abrir());
+    await llegar(null);
+    expect(refrescar).toHaveBeenCalledTimes(1);
+    expect(alExito).not.toHaveBeenCalled();
+    expect(api.abierta).toBe(true);
+  });
+
+  it.each([
+    ["misma ruta", "/", {}, 1],
+    ["otra ruta", "/otra", {}, 0],
+    ["montado en toda la app", "/", { navegaAunqueSeHayaCerrado: false }, 0],
+  ])("cerrada y la acción navega, %s", async (_, rutaAlLlegar, extra, veces) => {
+    const alExito = vi.fn();
+    const llegar = await vencida({ alExito, seguirOcupada: true, ...extra });
+    act(() => api.cancelar());
+    window.history.pushState({}, "", rutaAlLlegar);
+    await llegar(null);
+    window.history.pushState({}, "", "/");
+    expect(alExito).toHaveBeenCalledTimes(veces);
+    expect(refrescar).toHaveBeenCalledTimes(1 - veces);
   });
 });

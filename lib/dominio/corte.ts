@@ -3,6 +3,10 @@
  * devuelve `error` sin `code` (cadena vacía), y un 502/504 de la puerta de
  * enlace llega sin `code`. Los errores de la base siempre traen uno. Primero
  * se miran los mensajes conocidos y recién después se pregunta si es corte.
+ *
+ * Lo que usa clave contra duplicados (`lib/guardar-una-vez.ts`) ofrece
+ * "Reintentar"; `mensajeCorte` ("fijate antes de repetir") queda solo para lo
+ * que no la usa (edición de venta).
  */
 
 /** Adónde mirar antes de repetir: cómo se nombra en el texto y adónde va el link. */
@@ -18,10 +22,45 @@ export const enLaFeria = (feriaId: string): LugarCorte => ({ nombre: "la feria",
 /** Código de `?errorDegustacion=` cuando no se sabe si la degustación quedó. */
 export const CODIGO_CORTE = "CORTE";
 
+/** `guardar_una_vez`: esa clave ya guardó OTRO pedido. */
+export const OPERACION_YA_GUARDADA = "OPERACION_YA_GUARDADA";
+
 export function esCorte(error: { code?: string | null }): boolean {
   return !error.code;
 }
 
 export function mensajeCorte(lugar: LugarCorte): string {
   return `Se cortó la conexión y no sabemos si quedó guardado. Fijate en ${lugar.nombre} antes de repetir.`;
+}
+
+export const MENSAJE_CORTE_REINTENTAR =
+  "Se cortó la conexión y no sabemos si quedó guardado. Tocá Reintentar: si ya estaba, no se carga dos veces.";
+
+/** Corte sin resolver y la persona editó un campo: el botón ya dice "Guardar". */
+export const MENSAJE_CORTE_EDITADO =
+  "Se cortó la conexión y no sabemos si el primer intento quedó guardado. Si ya estaba, no se carga dos veces: te avisamos.";
+
+export function mensajeYaGuardada(lugar?: LugarCorte): string {
+  const corregir = lugar ? ` Abrí ${lugar.nombre} para corregirlo.` : "";
+  return `El primer intento sí se había guardado, con lo que habías puesto antes.${corregir}`;
+}
+
+/** `OPERACION_YA_GUARDADA` en el selector de cliente (sin link: sacaría de la venta). */
+export const MENSAJE_CLIENTE_YA_CREADO = "Ya se había creado con el nombre anterior: elegilo de la lista.";
+
+/** La foto no subió: el guardado todavía no se mandó. */
+export const MENSAJE_SUBIDA_FALLIDA = "No se pudo subir la foto. No se guardó nada.";
+/** Lo mismo con un corte pendiente de un intento anterior. */
+export const MENSAJE_SUBIDA_FALLIDA_CON_CORTE =
+  "No se pudo subir la foto nueva. Seguimos sin saber si el primer intento quedó guardado.";
+
+/** Hoja de confirmación que venció o se cortó. */
+export const MENSAJE_NO_SABEMOS = "No sabemos si se hizo. Cerrá esta hoja y fijate antes de repetir.";
+/** Server Action que venció: no se reintenta (quedaría en cola). */
+export const MENSAJE_NO_SABEMOS_RECARGA = "No sabemos si se hizo. Recargá la página y fijate.";
+
+/** Para la acción de una hoja de `useConfirmacion`: ante un corte se LANZA (no
+ * se traduce), y el hook dice "No sabemos si se hizo". */
+export function lanzarSiEsCorte(error: { code?: string | null } | null | undefined): void {
+  if (error && (esCorte(error) || error.code === "57014")) throw new Error("CORTE");
 }
