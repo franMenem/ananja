@@ -26,7 +26,7 @@ import {
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { hoyISO } from "@/lib/fechas";
-import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
+import { formatCentavos, formatMontoDisplay, parseMontoInput, mismoMonto } from "@/lib/money";
 import { NEGOCIO } from "@/lib/negocio";
 import {
   comprobanteObligatorio,
@@ -218,7 +218,10 @@ export function PagoForm({
             id="monto"
             label="Monto"
             value={monto}
-            onChange={tocar(setMonto)}
+            onChange={(texto) => {
+            setMonto(texto);
+            if (!mismoMonto(monto, texto)) c.editar();
+          }}
             required
             placeholder="$ 0,00"
             simbolo={null}
@@ -238,7 +241,12 @@ export function PagoForm({
               type="file"
               accept="image/*,.pdf,.heic"
               className="peer sr-only"
-              onChange={(event) => tocar(setArchivo)(event.target.files?.[0] ?? null)}
+              onChange={(event) => {
+                const elegido = event.target.files?.[0] ?? null;
+                // Volver a elegir el mismo archivo tiene que avisar de nuevo.
+                event.target.value = "";
+                tocar(setArchivo)(elegido);
+              }}
             />
             <label
               htmlFor="comprobante-pago"

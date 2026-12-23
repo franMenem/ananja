@@ -55,6 +55,8 @@ type FacturaGastoSeccionProps = {
   /** El gasto ya cambió de factura (o se le quitó) — el caller actualiza
    * su copia local de `gasto.imagen_path`. */
   onCambiada: (imagenPath: string | null) => void;
+  /** No se sabe si se quitó: el caller vuelve a leer el gasto. */
+  onReleer?: () => void;
 };
 
 /**
@@ -70,6 +72,7 @@ export function FacturaGastoSeccion({
   imagenPath,
   isAdmin,
   onCambiada,
+  onReleer,
 }: FacturaGastoSeccionProps) {
   const [estado, setEstado] = useState<Estado>({ fase: "ver" });
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -152,6 +155,7 @@ export function FacturaGastoSeccion({
 
   /** Vuelve a `ver` descartando el error y el path pendiente. */
   function volver() {
+    if (estado.fase === "quitar" && estado.error === MENSAJE_NO_SABEMOS) onReleer?.();
     setEstado({ fase: "ver" });
   }
 

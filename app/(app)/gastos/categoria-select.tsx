@@ -1,7 +1,7 @@
 "use client";
 
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { CLASE_ETIQUETA, MensajeError } from "@/components/ui/campo";
 import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
@@ -23,7 +23,13 @@ type CategoriaSelectProps = {
   /** Se llama con el id de la categoría elegida (o recién creada). */
   onChange: (categoriaId: string) => void;
   className?: string;
+  /** Avisa mientras el campo de categoría nueva está abierto (o agregándose):
+   * el formulario no se manda así, porque `value` sigue siendo la anterior. */
+  onAltaAbierta?: (abierta: boolean) => void;
 };
+
+/** Lo que dice el formulario si se lo quiere mandar con el alta abierta. */
+export const MENSAJE_ALTA_ABIERTA = "Terminá de agregar la categoría o tocá Cancelar.";
 
 /**
  * Selector de categoría de gasto con alta rápida inline ("+ Nueva
@@ -36,6 +42,7 @@ export function CategoriaSelect({
   value,
   onChange,
   className,
+  onAltaAbierta,
 }: CategoriaSelectProps) {
   // Categorías dadas de alta desde este selector (se suman a la lista cargada).
   const [nuevas, setNuevas] = useState<CategoriaGasto[]>([]);
@@ -45,6 +52,11 @@ export function CategoriaSelect({
   const envio = useEnvio();
   const saving = envio.ocupado;
   const clave = useClaveGuardado<ArgsUnaVez<"crear_categoria_gasto">>();
+
+  useEffect(() => {
+    onAltaAbierta?.(adding);
+    return () => onAltaAbierta?.(false);
+  }, [adding, onAltaAbierta]);
 
   // Un fallo de la lista no se confunde con "no hay categorías": en el lugar
   // del select se avisa y se puede reintentar, sin trabar el resto del form.
@@ -160,6 +172,12 @@ export function CategoriaSelect({
               clave.editar();
             }}
             readOnly={saving}
+            onKeyDown={(event) => {
+              // Enter agrega la categoría: no manda el formulario de afuera.
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              void handleAdd();
+            }}
             placeholder="Nombre de la categoría"
             className="min-h-12 min-w-[9rem] flex-1 border border-[#d0cec8] bg-surface px-3 text-[16px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded-xl"
           />

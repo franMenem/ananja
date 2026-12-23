@@ -22,7 +22,7 @@ import type { ConceptoPago } from "@/lib/dominio/gastos";
 import { mensajeErrorLote, montosSugeridosPago, type ConceptoPagoLote } from "@/lib/dominio/lotes";
 import { argsRegistrarPagoLote, registrarPagoLote, type PagoLoteItem } from "@/lib/lotes";
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
-import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
+import { formatCentavos, formatMontoDisplay, parseMontoInput, mismoMonto } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 import type { Enums } from "@/lib/types";
 import {
@@ -137,7 +137,10 @@ export function PagoLoteForm({
   const restante = pendienteCentavos - totalCargado;
 
   function actualizarFila(key: string, cambios: Partial<FilaPago>) {
-    c.editar();
+    const fila = filas.find((f) => f.key === key);
+    const soloFormato =
+      cambios.monto !== undefined && fila !== undefined && mismoMonto(fila.monto, cambios.monto);
+    if (!soloFormato) c.editar();
     setFilas((prev) => prev.map((f) => (f.key === key ? { ...f, ...cambios } : f)));
   }
 

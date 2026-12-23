@@ -186,6 +186,8 @@ describe("resultado que llega después de los 20 s", () => {
   it("hoja cerrada: un fallo se ignora", async () => {
     const llegar = await vencida();
     act(() => api.cancelar());
+    // Cerrar con "no sabemos" a la vista refresca; acá se mira lo que llega después.
+    refrescar.mockClear();
     await llegar("No se pudo borrar.");
     expect(api.abierta).toBe(false);
     expect(refrescar).not.toHaveBeenCalled();
@@ -197,6 +199,8 @@ describe("resultado que llega después de los 20 s", () => {
     const alExito = vi.fn();
     const llegar = await vencida({ alExito });
     act(() => api.cancelar());
+    // Cerrar con "no sabemos" a la vista refresca; acá se mira lo que llega después.
+    refrescar.mockClear();
     act(() => api.abrir());
     await llegar(null);
     expect(refrescar).toHaveBeenCalledTimes(1);
@@ -212,6 +216,8 @@ describe("resultado que llega después de los 20 s", () => {
     const alExito = vi.fn();
     const llegar = await vencida({ alExito, seguirOcupada: true, ...extra });
     act(() => api.cancelar());
+    // Cerrar con "no sabemos" a la vista refresca; acá se mira lo que llega después.
+    refrescar.mockClear();
     window.history.pushState({}, "", rutaAlLlegar);
     await llegar(null);
     window.history.pushState({}, "", "/");

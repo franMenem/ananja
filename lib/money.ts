@@ -70,6 +70,12 @@ export function parseMontoInput(input: string): number | null {
   return bigintANumberSeguro(redondearRacional(resultado.valor, 2));
 }
 
+/** El campo se formateó solo al salir ("1500" → "1.500,00"): no es una edición. */
+export function mismoMonto(antes: string, despues: string): boolean {
+  const valor = parseMontoInput(antes);
+  return antes === despues || (valor !== null && valor === parseMontoInput(despues));
+}
+
 /**
  * Parsea un porcentaje ingresado por el usuario ("8", "8,5" o "8.5", o una
  * cuenta como "10,5+2") a un `number`. A diferencia de `parseMontoInput`,

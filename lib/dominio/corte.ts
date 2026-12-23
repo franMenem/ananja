@@ -54,6 +54,10 @@ export const MENSAJE_SUBIDA_FALLIDA = "No se pudo subir la foto. No se guardó n
 export const MENSAJE_SUBIDA_FALLIDA_CON_CORTE =
   "No se pudo subir la foto nueva. Seguimos sin saber si el primer intento quedó guardado.";
 
+/** Ediciones que dejan lo mismo si se repiten: no se afirma que falló. */
+export const MENSAJE_CORTE_REPETIBLE =
+  "Se cortó la conexión y no sabemos si quedó guardado. Podés probar de nuevo: no se duplica.";
+
 /** Hoja de confirmación que venció o se cortó. */
 export const MENSAJE_NO_SABEMOS = "No sabemos si se hizo. Cerrá esta hoja y fijate antes de repetir.";
 /** Server Action que venció: no se reintenta (quedaría en cola). */

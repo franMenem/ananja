@@ -16,7 +16,7 @@ import { SetFormHeader } from "@/components/page-header-context";
 import { type MedioPago } from "@/lib/dominio/caja";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { hoyISO } from "@/lib/fechas";
-import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
+import { formatCentavos, formatMontoDisplay, parseMontoInput, mismoMonto } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 import { MEDIOS_DESTINO_TRANSFERENCIA } from "@/lib/dominio/transferencias";
 import { CLASE_CAJA_MONTO, CLASE_ETIQUETA, CLASE_INPUT_MONTO_GRANDE } from "@/components/ui/campo";
@@ -203,7 +203,7 @@ export function DepositarForm({
               value={montoInput}
               onChange={(valor) => {
                 setMontoInput(valor);
-                c.editar();
+                if (!mismoMonto(montoInput, valor)) c.editar();
               }}
               required
               placeholder="$ 0,00"

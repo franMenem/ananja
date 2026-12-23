@@ -13,7 +13,7 @@ import { CamposPagoCaja } from "@/components/pagos/campos-pago-caja";
 import { argsRegistrarCobro, registrarCobro } from "@/lib/cobros";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { hoyISO } from "@/lib/fechas";
-import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
+import { formatCentavos, formatMontoDisplay, parseMontoInput, mismoMonto } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Enums } from "@/lib/types";
@@ -124,7 +124,10 @@ export function CobroForm({ comprobanteId, deudaCentavos, volverA }: CobroFormPr
         tituloSeccion="¿Cuánto cobraste?"
         montoLabel="Monto"
         montoValue={montoInput}
-        onMontoChange={tocar(setMontoInput)}
+        onMontoChange={(texto) => {
+            setMontoInput(texto);
+            if (!mismoMonto(montoInput, texto)) c.editar();
+          }}
         captionMonto={`Debe ${formatCentavos(deudaCentavos)}.`}
         medioLabel="¿Cómo te pagaron?"
         medioValue={medioPago}

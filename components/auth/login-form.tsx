@@ -21,6 +21,15 @@ type LoginFormProps = {
   aviso: string | null;
 };
 
+/** Cada causa dice lo suyo: "Incorrectos" solo cuando el servidor lo dijo. */
+function mensajeErrorIngreso(respuesta: { error: { code?: string; status?: number } | object | null }): string {
+  const error = respuesta.error as { code?: string; status?: number };
+  if (esRespuestaCorte(respuesta) || error.status === 0) return MENSAJE_SIN_CONEXION;
+  if (error.status === 429) return "Demasiados intentos. Esperá unos minutos y probá de nuevo.";
+  if (error.code === "invalid_credentials") return "Email o contraseña incorrectos.";
+  return "No se pudo ingresar. Probá de nuevo en un rato.";
+}
+
 const labelClass = "text-[14px] text-text-muted";
 const submitClass =
   "mt-1 flex min-h-[54px] items-center justify-center bg-primary text-[16px] font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-45";
@@ -53,12 +62,11 @@ export function LoginForm({ aviso }: LoginFormProps) {
     if (!envio.empezar()) return;
     setError(null);
 
-    const { error: signInError } = await conLimite(createClient().auth.signInWithPassword({ email, password }));
+    const respuesta = await conLimite(createClient().auth.signInWithPassword({ email, password }));
 
-    if (signInError) {
+    if (respuesta.error) {
       envio.liberar();
-      // "Incorrectos" solo cuando el servidor lo dijo.
-      setError(signInError.code === "invalid_credentials" ? "Email o contraseña incorrectos." : MENSAJE_SIN_CONEXION);
+      setError(mensajeErrorIngreso(respuesta));
       return;
     }
 

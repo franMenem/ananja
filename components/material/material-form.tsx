@@ -18,7 +18,7 @@ import { SetFormHeader } from "@/components/page-header-context";
 import { TextoMaterial } from "@/components/texto-material";
 import type { Material } from "@/lib/data/material";
 import { conLimite } from "@/lib/con-limite";
-import { lanzarSiEsCorte, type LugarCorte } from "@/lib/dominio/corte";
+import { esCorte, lanzarSiEsCorte, MENSAJE_CORTE_REPETIBLE, type LugarCorte } from "@/lib/dominio/corte";
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { actualizarMaterial, argsCrearMaterial, crearMaterial, eliminarMaterial } from "@/lib/material";
 import { createClient } from "@/lib/supabase/client";
@@ -118,7 +118,7 @@ export function MaterialForm({ material = null, siguienteOrden = 0 }: MaterialFo
     const { error: dbError } = await conLimite(actualizarMaterial(createClient(), id, datos));
     if (dbError) {
       console.error("MaterialForm.editar", dbError);
-      setError(ERROR_GUARDAR);
+      setError(esCorte(dbError) ? MENSAJE_CORTE_REPETIBLE : ERROR_GUARDAR);
       envio.liberar();
       return;
     }

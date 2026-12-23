@@ -11,7 +11,7 @@ import { MEDIO_PAGO_LABELS, MEDIOS_CAJA, type MedioPago } from "@/lib/dominio/ca
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { hoyISO } from "@/lib/fechas";
 import { createClient } from "@/lib/supabase/client";
-import { parseMontoInput } from "@/lib/money";
+import { parseMontoInput, mismoMonto } from "@/lib/money";
 import { useVendedorActual } from "@/lib/vendedor-actual";
 import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
 import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
@@ -233,7 +233,10 @@ export function AjustarSaldoButton({
             id="ajuste-monto"
             label="Monto"
             value={montoInput}
-            onChange={tocar(setMontoInput)}
+            onChange={(texto) => {
+            setMontoInput(texto);
+            if (!mismoMonto(montoInput, texto)) c.editar();
+          }}
             required
             placeholder="$ 0,00"
             simbolo={null}
