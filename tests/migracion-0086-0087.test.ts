@@ -116,7 +116,7 @@ describe("el código ya no escribe directo en las tablas revocadas", () => {
     for (const f of archivos) {
       expect(lee(f), f).not.toMatch(/\.from\("(deudas|movimientos_stock|gastos|comprobantes|insumos)"\)\s*\.(insert|update|delete|upsert)\(/);
     }
-    expect(lee("lib/precios.ts")).toContain('rpc("crear_deuda"');
+    expect(lee("lib/precios.ts")).toContain('guardarUnaVez(supabase, clave, "crear_deuda"');
     expect(lee("lib/precios.ts")).toContain('rpc("marcar_deuda_saldada"');
     expect(lee("lib/insumos.ts")).toContain('rpc("actualizar_umbral_insumo"');
     expect(lee("components/stock/movimiento-form.tsx")).toContain('rpc("registrar_egreso_manual"');

@@ -22,7 +22,8 @@ vi.mock("next/navigation", () => ({
 }));
 const informar = vi.fn<(...a: unknown[]) => Promise<{ error: null }>>(async () => ({ error: null }));
 let encargado: { data: { id: string; nombre: string } | null; error: string | null } = { data: null, error: null };
-vi.mock("@/lib/revendedores", () => ({
+vi.mock("@/lib/revendedores", async (original) => ({
+  ...(await original<typeof import("@/lib/revendedores")>()),
   informarPagoRevendedor: (...a: unknown[]) => informar(...a),
   leerMiEncargado: async () => encargado,
   listarPagosRevendedor: async () => ({ data: [], error: null }),
@@ -93,7 +94,7 @@ describe("PagoForm", () => {
       document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(informar).toHaveBeenCalledTimes(1);
-    expect(informar.mock.calls[0][1]).toMatchObject({ montoCentavos: 150000, medioPago: "efectivo" });
+    expect(informar.mock.calls[0][2]).toMatchObject({ p_monto_centavos: 150000, p_medio_pago: "efectivo" });
   });
 });
 

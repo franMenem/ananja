@@ -4,13 +4,18 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AccionesForm } from "@/components/ui/acciones-form";
-import { MensajeError } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
 import { CamposPagoCaja } from "@/components/pagos/campos-pago-caja";
-import { registrarCobro } from "@/lib/cobros";
+import { argsRegistrarCobro, registrarCobro } from "@/lib/cobros";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { hoyISO } from "@/lib/fechas";
 import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Enums } from "@/lib/types";
 
 type MedioPago = Enums<"medio_pago">;
@@ -44,77 +49,109 @@ export function CobroForm({ comprobanteId, deudaCentavos, volverA }: CobroFormPr
   const [medioPago, setMedioPago] = useState<MedioPago | null>(null);
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const envio = useEnvio();
+  const c = useClaveGuardado<ArgsUnaVez<"registrar_cobro">>();
+  const recordarFoco = useDevolverFoco(envio.ocupado);
   const [formError, setFormError] = useState<string | null>(null);
+  const lugar = { nombre: "la venta", href: volverA };
 
-  function handleRpcError(error: { message?: string }) {
-    setFormError(traducirErrorRpc(error.message, ERRORES, "No se pudo registrar el cobro. Probá de nuevo."));
+  /** Valida y arma lo que se manda; `null` si hay un error (ya a la vista). */
+  function armar(): ArgsUnaVez<"registrar_cobro"> | null {
+    const montoCentavos = parseMontoInput(montoInput);
+    const invalido =
+      montoCentavos === null || montoCentavos <= 0
+        ? "Ingresá un monto válido."
+        : montoCentavos > deudaCentavos
+          ? "El cobro supera lo que debe."
+          : !medioPago
+            ? "Elegí un medio de pago."
+            : null;
+    if (invalido) {
+      setFormError(invalido);
+      return null;
+    }
+    return argsRegistrarCobro({
+      comprobanteId,
+      montoCentavos: montoCentavos!,
+      medioPago: medioPago!,
+      fecha,
+      nota: nota.trim() || undefined,
+    });
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setFormError(null);
+    // Reintentar no vuelve a validar: la deuda leída puede haber bajado ya.
+    const args = c.envioAReintentar() ?? armar();
+    if (!args || !envio.empezar()) return;
+    recordarFoco();
 
-    const montoCentavos = parseMontoInput(montoInput);
-    if (montoCentavos === null || montoCentavos <= 0) {
-      setFormError("Ingresá un monto válido.");
-      return;
-    }
-    if (montoCentavos > deudaCentavos) {
-      setFormError("El cobro supera lo que debe.");
-      return;
-    }
-    if (!medioPago) {
-      setFormError("Elegí un medio de pago.");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const supabase = createClient();
-      const { error } = await registrarCobro(supabase, {
-        comprobanteId,
-        montoCentavos,
-        medioPago,
-        fecha,
-        nota: nota.trim() || undefined,
-      });
-
-      if (error) {
-        handleRpcError(error);
-        setSubmitting(false);
-        return;
-      }
-
+    const { error } = await registrarCobro(createClient(), c.clave(), args);
+    const que = c.recibir(error, args, lugar);
+    if (que === "exito") {
+      envio.completar();
       router.push(volverA);
       router.refresh();
-    } catch {
-      handleRpcError({});
-      setSubmitting(false);
+      return;
     }
+    if (que === "error") {
+      setFormError(traducirErrorRpc(error!.message, ERRORES, "No se pudo registrar el cobro. Probá de nuevo."));
+    }
+    envio.liberar();
+  }
+
+  /** Cambia un campo: tras un corte, el botón vuelve a decir "Guardar". */
+  function tocar<T>(poner: (valor: T) => void) {
+    return (valor: T) => {
+      poner(valor);
+      c.editar();
+    };
+  }
+
+  function vaciarCampos() {
+    setMontoInput(formatMontoDisplay(deudaCentavos));
+    setMedioPago(null);
+    setFecha(hoyISO());
+    setNota("");
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 pb-8">
+      <CamposBloqueables bloqueado={envio.ocupado}>
       <CamposPagoCaja
         idPrefix="cobro"
         tituloSeccion="¿Cuánto cobraste?"
         montoLabel="Monto"
         montoValue={montoInput}
-        onMontoChange={setMontoInput}
+        onMontoChange={tocar(setMontoInput)}
         captionMonto={`Debe ${formatCentavos(deudaCentavos)}.`}
         medioLabel="¿Cómo te pagaron?"
         medioValue={medioPago}
-        onMedioChange={setMedioPago}
+        onMedioChange={tocar(setMedioPago)}
         fecha={fecha}
-        onFechaChange={setFecha}
+        onFechaChange={tocar(setFecha)}
         nota={nota}
-        onNotaChange={setNota}
+        onNotaChange={tocar(setNota)}
       />
 
-      {formError && <MensajeError>{formError}</MensajeError>}
+      </CamposBloqueables>
 
-      <AccionesForm etiqueta="Registrar cobro" cargando={submitting} cancelarHref={volverA} />
+      <ErrorDeGuardado
+        error={formError ? { mensaje: formError } : null}
+        guardado={c}
+        ocupado={envio.ocupado}
+        onCargarOtro={() => {
+          c.cargarOtro(vaciarCampos);
+          setFormError(null);
+        }}
+      />
+
+      <AccionesForm
+        etiqueta={c.reintentar ? "Reintentar" : "Registrar cobro"}
+        cargando={envio.ocupado}
+        cancelarHref={volverA}
+      />
     </form>
   );
 }

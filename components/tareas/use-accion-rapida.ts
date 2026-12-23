@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import { conLimite } from "@/lib/con-limite";
+import { esCorte, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 
-type ResultadoRpc = { error: { message: string } | null };
+type ResultadoRpc = { error: { message: string; code?: string | null } | null };
 
 type OpcionesEjecutar = {
   erroresPorCodigo: Record<string, string>;
@@ -11,6 +13,8 @@ type OpcionesEjecutar = {
    * acá" (otra persona ya lo resolvió) — en vez de mostrarse como error,
    * disparan `onExito` igual que un guardado exitoso, sin mensaje. */
   codigosSilenciosos?: string[];
+  /** Qué decir si venció o se cortó (no se sabe si se hizo). */
+  mensajeSinRespuesta?: string;
   /** Se llama tanto en el éxito real como en un código silencioso — el
    * caller decide qué cerrar/refrescar (`cerrar()`, `refrescarTareas()`,
    * `router.refresh()`, resets propios como `motivo`). */
@@ -30,6 +34,7 @@ type OpcionesEjecutar = {
  * usa.
  */
 export function useAccionRapida() {
+  const enVuelo = useRef(false);
   const [abierto, setAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,10 +48,14 @@ export function useAccionRapida() {
     setAbierto(false);
   }
 
-  async function ejecutar(rpcCall: () => Promise<ResultadoRpc>, opts: OpcionesEjecutar) {
+  async function ejecutar(rpcCall: () => PromiseLike<ResultadoRpc>, opts: OpcionesEjecutar) {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
     setGuardando(true);
     setError(null);
-    const { error: rpcError } = await rpcCall();
+    // `rpcCall` se llama adentro de la promesa: si lanza, también es un corte.
+    const { error: rpcError } = await conLimite(Promise.resolve().then(rpcCall));
+    enVuelo.current = false;
     setGuardando(false);
 
     if (rpcError) {
@@ -54,7 +63,13 @@ export function useAccionRapida() {
         opts.onExito();
         return;
       }
-      setError(traducirErrorRpc(rpcError.message, opts.erroresPorCodigo, opts.mensajeErrorGenerico));
+      const conocido = traducirErrorRpc(rpcError.message, opts.erroresPorCodigo, "");
+      setError(
+        conocido ||
+          (esCorte(rpcError) || rpcError.code === "57014"
+            ? (opts.mensajeSinRespuesta ?? MENSAJE_NO_SABEMOS)
+            : opts.mensajeErrorGenerico),
+      );
       return;
     }
 

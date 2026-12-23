@@ -19,9 +19,17 @@ import {
   MensajeError,
 } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { useFotoSubida } from "@/components/ui/use-foto-subida";
+import { MENSAJE_SUBIDA_FALLIDA, MENSAJE_SUBIDA_FALLIDA_CON_CORTE } from "@/lib/dominio/corte";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { formatFecha, hoyISO } from "@/lib/fechas";
-import { BUCKET } from "@/lib/storage";
+import { subirFotoCompra, validarFotoCompra } from "@/lib/foto-compra";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { createClient } from "@/lib/supabase/client";
 import { parseMontoInput } from "@/lib/money";
 import { notificarPush } from "@/lib/push-client";
@@ -29,71 +37,6 @@ import { useVendedorActual } from "@/lib/vendedor-actual";
 import type { Enums } from "@/lib/types";
 
 type MedioPago = Enums<"medio_pago">;
-
-// Subida del comprobante de gasto: reglas del contrato (contracts/database.md)
-// — bucket privado (`BUCKET`, ver lib/negocio.ts § NEGOCIO.bucket), máx
-// 10 MB, MIME imagen o PDF. Path propio (prefijo `gastos/`, ver
-// subirFotoGasto) en vez de `lib/storage.ts § subirComprobante`, que guarda
-// los comprobantes de venta sin ese prefijo.
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-const ALLOWED_MIME_TYPES = [
-  "image/heic",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "application/pdf",
-] as const;
-const EXTENSION_BY_MIME: Record<(typeof ALLOWED_MIME_TYPES)[number], string> =
-  {
-    "image/heic": "heic",
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
-    "application/pdf": "pdf",
-  };
-
-function extensionFor(file: File): string {
-  const byMime =
-    EXTENSION_BY_MIME[file.type as (typeof ALLOWED_MIME_TYPES)[number]];
-  if (byMime) return byMime;
-  const fromName = file.name.split(".").pop();
-  return fromName ? fromName.toLowerCase() : "bin";
-}
-
-function validateFoto(file: File): string | null {
-  if (file.size > MAX_FILE_SIZE_BYTES) {
-    return "El archivo supera el tamaño máximo permitido (10 MB).";
-  }
-  if (
-    !ALLOWED_MIME_TYPES.includes(
-      file.type as (typeof ALLOWED_MIME_TYPES)[number],
-    )
-  ) {
-    return "Formato no soportado. Usá una foto (JPG, PNG, HEIC, WebP) o un PDF.";
-  }
-  return null;
-}
-
-/** Sube la foto del gasto a `comprobantes/gastos/AAAA/MM/<uuid>.<ext>`. */
-async function subirFotoGasto(file: File): Promise<string> {
-  const now = new Date();
-  const year = String(now.getFullYear());
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const ext = extensionFor(file);
-  const path = `gastos/${year}/${month}/${crypto.randomUUID()}.${ext}`;
-
-  const supabase = createClient();
-  const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
-    contentType: file.type,
-    upsert: false,
-  });
-
-  if (error) {
-    throw new Error("No se pudo subir la foto. Probá de nuevo.");
-  }
-
-  return path;
-}
 
 type GastoFormProps = {
   /** A dónde volver tras guardar. Default `/gastos`. */
@@ -129,102 +72,133 @@ export function GastoForm({ volverA }: GastoFormProps) {
   const [foto, setFoto] = useState<File | null>(null);
   const [fotoError, setFotoError] = useState<string | null>(null);
 
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const c = useClaveGuardado<ArgsUnaVez<"crear_gasto">>();
+  const subirFoto = useFotoSubida();
+  const saving = envio.ocupado;
+  const recordarFoco = useDevolverFoco(saving);
   const [error, setError] = useState<string | null>(null);
+  const lugar = { nombre: "Gastos", href: "/gastos" };
 
   function handleFotoChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
     setFotoError(null);
     if (!file) {
       setFoto(null);
+      c.editar();
       return;
     }
-    const validationError = validateFoto(file);
+    const validationError = validarFotoCompra(file);
     if (validationError) {
       setFotoError(validationError);
       setFoto(null);
       event.target.value = "";
+      c.editar();
       return;
     }
     setFoto(file);
+    c.editar();
+  }
+
+  /** Valida, sube la foto y arma lo que se manda; `null` si no se puede
+   * seguir (el error ya está a la vista). */
+  async function armar(): Promise<ArgsUnaVez<"crear_gasto"> | null> {
+    const montoCentavos = parseMontoInput(monto);
+    const invalido =
+      montoCentavos === null || montoCentavos <= 0
+        ? "Ingresá un monto válido."
+        : !categoriaId
+          ? "Elegí una categoría."
+          : !medioPago
+            ? "Elegí un medio de pago."
+            : !fecha
+              ? "Ingresá una fecha."
+              : null;
+    if (invalido) {
+      setError(invalido);
+      return null;
+    }
+
+    let imagenPath: string | undefined;
+    if (foto) {
+      try {
+        imagenPath = await subirFoto(foto, subirFotoCompra);
+      } catch {
+        setError(c.cortePendiente ? MENSAJE_SUBIDA_FALLIDA_CON_CORTE : MENSAJE_SUBIDA_FALLIDA);
+        return null;
+      }
+    }
+
+    return {
+      p_monto_centavos: montoCentavos!,
+      p_categoria_id: categoriaId!,
+      p_medio_pago: medioPago!,
+      p_fecha: fecha,
+      p_nota: nota.trim() || undefined,
+      p_imagen_path: imagenPath,
+    };
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (!envio.empezar()) return;
+    recordarFoco();
     setError(null);
 
-    const montoCentavos = parseMontoInput(monto);
-    if (montoCentavos === null || montoCentavos <= 0) {
-      setError("Ingresá un monto válido.");
-      return;
-    }
-    if (!categoriaId) {
-      setError("Elegí una categoría.");
-      return;
-    }
-    if (!medioPago) {
-      setError("Elegí un medio de pago.");
-      return;
-    }
-    if (!fecha) {
-      setError("Ingresá una fecha.");
+    // Reintentar no vuelve a validar ni a subir: manda lo mismo que se cortó.
+    const args = c.envioAReintentar() ?? (await armar());
+    if (!args) {
+      envio.liberar();
       return;
     }
 
-    setSaving(true);
-
-    try {
-      let imagenPath: string | undefined;
-      if (foto) {
-        imagenPath = await subirFotoGasto(foto);
-      }
-
-      const supabase = createClient();
-      const { data: rpcData, error: rpcError } = await supabase.rpc(
-        "crear_gasto",
-        {
-          p_monto_centavos: montoCentavos,
-          p_categoria_id: categoriaId,
-          p_medio_pago: medioPago,
-          p_fecha: fecha,
-          p_nota: nota.trim() || undefined,
-          p_imagen_path: imagenPath,
-        },
-      );
-
-      if (rpcError) {
-        setSaving(false);
-        setError(mensajeErrorGasto(rpcError.message));
-        return;
-      }
-
+    const { data, error: rpcError } = await guardarUnaVez(createClient(), c.clave(), "crear_gasto", args);
+    const que = c.recibir(rpcError, args, lugar);
+    if (que === "exito") {
+      envio.completar();
       // Web Push (US5) tras el alta exitosa — best-effort, nunca bloquea.
       // El servidor arma el título/detalle reales a partir del `gasto_id`
       // (hardening del hallazgo #3 de la auditoría de seguridad).
-      const gastoId = (rpcData as { gasto_id?: string } | null)?.gasto_id;
+      const gastoId = (data as { gasto_id?: string } | null)?.gasto_id;
       if (gastoId) {
         void notificarPush("gasto_nuevo", gastoId);
       }
-
       router.push(volverA ?? "/gastos");
-    } catch {
-      // Falla de red (fetch/subida) u otro error inesperado: no se pierde
-      // nada de lo ya cargado, el usuario puede reintentar.
-      setSaving(false);
-      setError(
-        "No se pudo conectar. Verificá tu conexión e intentá de nuevo — no perdiste los datos cargados.",
-      );
+      return;
     }
+    if (que === "error") setError(mensajeErrorGasto(rpcError!.message));
+    envio.liberar();
+  }
+
+  /** Cambia un campo: tras un corte, el botón vuelve a decir "Guardar". */
+  function tocar<T>(poner: (valor: T) => void) {
+    return (valor: T) => {
+      poner(valor);
+      c.editar();
+    };
+  }
+
+  function vaciarCampos() {
+    setMonto("");
+    setCategoriaId(null);
+    setMedioPago(null);
+    setFecha(hoyISO());
+    setNota("");
+    setFoto(null);
+    setFotoError(null);
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <CamposBloqueables bloqueado={saving}>
       <SeccionForm titulo="¿Cuánto fue?">
         <MontoInput
           id="monto"
           label="Monto"
           value={monto}
-          onChange={setMonto}
+          onChange={tocar(setMonto)}
           required
           placeholder="0,00"
           cajaClassName={CLASE_CAJA_MONTO}
@@ -232,11 +206,11 @@ export function GastoForm({ volverA }: GastoFormProps) {
           inputClassName={CLASE_INPUT_MONTO_GRANDE}
         />
 
-        <CategoriaSelect value={categoriaId} onChange={setCategoriaId} />
+        <CategoriaSelect value={categoriaId} onChange={tocar(setCategoriaId)} />
       </SeccionForm>
 
       <SeccionForm titulo="¿De qué cuenta sale la plata?">
-        <MedioPagoChips value={medioPago} onChange={setMedioPago} ocultarRotulo />
+        <MedioPagoChips value={medioPago} onChange={tocar(setMedioPago)} ocultarRotulo />
       </SeccionForm>
 
       {!vendedorLoading && vendedor && (
@@ -258,13 +232,13 @@ export function GastoForm({ volverA }: GastoFormProps) {
             type="date"
             required
             value={fecha}
-            onChange={(event) => setFecha(event.target.value)}
+            onChange={(event) => tocar(setFecha)(event.target.value)}
             className="tabular-nums"
           />
         </Campo>
 
         <Campo id="nota" etiqueta="Nota" opcional>
-          <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={3} />
+          <AreaTexto value={nota} onChange={(event) => tocar(setNota)(event.target.value)} rows={3} />
         </Campo>
 
         <div className="flex flex-col gap-1.5">
@@ -319,10 +293,20 @@ export function GastoForm({ volverA }: GastoFormProps) {
         </div>
       </MasDatos>
 
-      {error && <MensajeError>{error}</MensajeError>}
+      </CamposBloqueables>
+
+      <ErrorDeGuardado
+        error={error ? { mensaje: error } : null}
+        guardado={c}
+        ocupado={saving}
+        onCargarOtro={() => {
+          c.cargarOtro(vaciarCampos);
+          setError(null);
+        }}
+      />
 
       <AccionesForm
-        etiqueta={error ? "Reintentar" : "Guardar gasto"}
+        etiqueta={c.reintentar ? "Reintentar" : "Guardar gasto"}
         cargando={saving}
         cancelarHref={volverA ?? "/gastos"}
         fija

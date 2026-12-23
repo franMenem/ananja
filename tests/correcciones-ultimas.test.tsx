@@ -24,8 +24,8 @@ vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }
 vi.mock("@/components/app/form-header-desktop", () => ({ FormHeaderDesktop: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc: llamar }) }));
 vi.mock("@/lib/material", () => ({ actualizarMaterial: () => llamar(), crearMaterial: () => llamar() }));
-vi.mock("@/lib/revendedores", () => ({
-  informarPagoRevendedor: () => llamar(),
+vi.mock("@/lib/revendedores", async (original) => ({
+  ...(await original<typeof import("@/lib/revendedores")>()),
   registrarVentaRevendedor: () => llamar(),
 }));
 vi.mock("@/lib/storage", () => ({ ArchivoInvalidoError: class extends Error {}, subirComprobantePagoRevendedor: vi.fn() }));

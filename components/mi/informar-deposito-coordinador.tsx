@@ -2,7 +2,7 @@
 
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
@@ -14,10 +14,14 @@ import { hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { NEGOCIO } from "@/lib/negocio";
 import { subirComprobanteDepositoCoordinador, validarArchivoComprobante } from "@/lib/storage";
-import { createClient } from "@/lib/supabase/client";
 import { validarMontoDeposito } from "@/lib/dominio/tareas";
 import { MEDIOS_DESTINO_TRANSFERENCIA } from "@/lib/dominio/transferencias";
 import { CLASE_CAJA_MONTO, CLASE_INPUT_MONTO_GRANDE } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useFotoSubida } from "@/components/ui/use-foto-subida";
+import { MENSAJE_SUBIDA_FALLIDA, MENSAJE_SUBIDA_FALLIDA_CON_CORTE } from "@/lib/dominio/corte";
 
 const ERRORES: Record<string, string> = {
   NO_AUTORIZADO: "No tenés permiso para esto.",
@@ -28,11 +32,9 @@ const ERRORES: Record<string, string> = {
   // uno esperando que un admin lo confirme o lo rechace.
   AVISO_PENDIENTE: "Ya avisaste un depósito y está esperando confirmación.",
   // Comprobante (0071): siempre es una transferencia, así que la UI lo exige.
-  // `COMPROBANTE_REQUERIDO` y `SUBIDA_FALLIDA` los arma este componente
-  // (no vienen de la base).
+  // `COMPROBANTE_REQUERIDO` lo arma este componente (no viene de la base).
   COMPROBANTE_REQUERIDO: "Adjuntá el comprobante de la transferencia.",
   COMPROBANTE_INVALIDO: "No se pudo usar ese comprobante. Elegilo de nuevo.",
-  SUBIDA_FALLIDA: "No se pudo subir el comprobante. Probá de nuevo.",
 };
 
 type InformarDepositoCoordinadorProps = {
@@ -59,19 +61,20 @@ type InformarDepositoCoordinadorProps = {
  *
  * Comprobante (0071_comprobante_deposito_informado.sql): obligatorio en la
  * UI (siempre es una transferencia). Al enviar se sube primero el archivo y
- * recién después se llama al RPC con `p_imagen_path`. Si el RPC falla, el
- * archivo ya está en Storage: se recuerda el path (`subido`, atado al
- * `File` elegido) para reintentar sin volver a subirlo y no dejar archivos
- * huérfanos; si la persona elige otro archivo, ese path se descarta solo
- * (cambia el `File`).
+ * recién después se llama a la base con `p_imagen_path`. Si eso falla, el
+ * archivo ya está en Storage: `useFotoSubida` recuerda el path mientras el
+ * `File` elegido sea el mismo, para no volver a subirlo ni dejar archivos
+ * huérfanos.
  */
 export function InformarDepositoCoordinador({ montoCentavos, vendedorId }: InformarDepositoCoordinadorProps) {
   const router = useRouter();
   const [medio, setMedio] = useState<MedioPago | null>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
-  const subido = useRef<{ archivo: File; path: string } | null>(null);
+  const subirFoto = useFotoSubida();
 
   const {
+    clave,
+    cargarOtro,
     abierto,
     abrir,
     cerrar,
@@ -85,6 +88,17 @@ export function InformarDepositoCoordinador({ montoCentavos, vendedorId }: Infor
     usarExcedente: usarDisponible,
     descartarExceso,
   } = useAccionRapidaMonto({
+    operacion: "informar_deposito_cuenta",
+    hoy: hoyISO,
+    lugar: { nombre: "tu inicio", href: "/mi" },
+    vaciar: () => {
+      setMedio(null);
+      setArchivo(null);
+    },
+    // La base no aceptó ese archivo: hay que elegirlo de nuevo (se sube otra vez).
+    alError: (codigo) => {
+      if (codigo === "COMPROBANTE_INVALIDO") setArchivo(null);
+    },
     montoInicialCentavos: montoCentavos,
     validar: (texto, tope, permitirExceso) => {
       const validacion = validarMontoDeposito(texto, tope, permitirExceso);
@@ -92,42 +106,24 @@ export function InformarDepositoCoordinador({ montoCentavos, vendedorId }: Infor
         ? { tipo: "excede", centavos: validacion.centavos, topeCentavos: validacion.disponibleCentavos }
         : validacion;
     },
-    ejecutar: async ({ centavos }) => {
-      if (!medio) return { error: { message: "MEDIO_INVALIDO" } };
-      if (!archivo) return { error: { message: "COMPROBANTE_REQUERIDO" } };
-
-      // Subir solo si este archivo todavía no se subió (reintento tras un
-      // fallo del RPC: se reusa el path, ver comentario del componente).
-      let path = subido.current?.archivo === archivo ? subido.current.path : null;
-      if (path === null) {
-        try {
-          path = await subirComprobanteDepositoCoordinador(archivo, vendedorId);
-          subido.current = { archivo, path };
-        } catch {
-          return { error: { message: "SUBIDA_FALLIDA" } };
-        }
+    armar: async ({ centavos, fecha, cortePendiente }) => {
+      if (!medio) return { mensaje: "Elegí Mercado Pago o Banco." };
+      if (!archivo) return { mensaje: ERRORES.COMPROBANTE_REQUERIDO };
+      let path: string;
+      try {
+        path = await subirFoto(archivo, (f) => subirComprobanteDepositoCoordinador(f, vendedorId));
+      } catch {
+        return { mensaje: cortePendiente ? MENSAJE_SUBIDA_FALLIDA_CON_CORTE : MENSAJE_SUBIDA_FALLIDA };
       }
-
-      const supabase = createClient();
-      const resultado = await supabase.rpc("informar_deposito_cuenta", {
-        p_medio_pago: medio,
-        p_monto_centavos: centavos,
-        p_fecha: hoyISO(),
-        p_imagen_path: path,
-      });
-      // La base no aceptó ese path: no sirve reintentar con el mismo.
-      if (resultado.error?.message === "COMPROBANTE_INVALIDO") subido.current = null;
-      return resultado;
+      return {
+        args: { p_medio_pago: medio, p_monto_centavos: centavos, p_fecha: fecha, p_imagen_path: path },
+      };
     },
     codigoExcede: "SALDO_INSUFICIENTE",
     campoTopeEnDetalle: "disponible",
     erroresPorCodigo: ERRORES,
     mensajeErrorGenerico: "No se pudo avisar el depósito. Probá de nuevo.",
-    onOk: () => {
-      setArchivo(null);
-      subido.current = null;
-      router.refresh();
-    },
+    onOk: () => router.refresh(),
   });
 
   function elegirArchivo(event: React.ChangeEvent<HTMLInputElement>) {
@@ -142,17 +138,24 @@ export function InformarDepositoCoordinador({ montoCentavos, vendedorId }: Infor
     }
     setError(null);
     setArchivo(elegido);
+    clave.editar();
   }
 
+  const recordarFoco = useDevolverFoco(guardando);
+
   function guardar() {
-    if (!medio) {
-      setError("Elegí Mercado Pago o Banco.");
-      return;
+    // Reintentar no vuelve a validar ni a subir.
+    if (!clave.envioAReintentar()) {
+      if (!medio) {
+        setError("Elegí Mercado Pago o Banco.");
+        return;
+      }
+      if (!archivo) {
+        setError(ERRORES.COMPROBANTE_REQUERIDO);
+        return;
+      }
     }
-    if (!archivo) {
-      setError(ERRORES.COMPROBANTE_REQUERIDO);
-      return;
-    }
+    recordarFoco();
     void enviar();
   }
 
@@ -174,6 +177,7 @@ export function InformarDepositoCoordinador({ montoCentavos, vendedorId }: Infor
           confirmar.
         </p>
 
+        <CamposBloqueables bloqueado={guardando}>
         <div className="mt-4 flex flex-col gap-4">
           <MontoInput
             id="informar-deposito-monto"
@@ -189,7 +193,10 @@ export function InformarDepositoCoordinador({ montoCentavos, vendedorId }: Infor
             <span className="text-[15px] font-semibold text-text">Cuenta destino</span>
             <MedioPagoChips
               value={medio}
-              onChange={setMedio}
+              onChange={(nuevo) => {
+                setMedio(nuevo);
+                clave.editar();
+              }}
               opciones={MEDIOS_DESTINO_TRANSFERENCIA}
               ocultarRotulo
               className="mt-1.5"
@@ -213,17 +220,21 @@ export function InformarDepositoCoordinador({ montoCentavos, vendedorId }: Infor
               type="file"
               accept="image/*,.pdf,.heic"
               className="sr-only"
-              disabled={guardando}
               onChange={elegirArchivo}
             />
           </div>
         </div>
 
-        {error && (
-          <p role="alert" className="mt-3 text-[16px] text-accent">
-            {error}
-          </p>
-        )}
+        </CamposBloqueables>
+
+        <div className="mt-3 empty:hidden">
+          <ErrorDeGuardado
+            error={error ? { mensaje: error } : null}
+            guardado={clave}
+            ocupado={guardando}
+            onCargarOtro={cargarOtro}
+          />
+        </div>
 
         {excedeCentavos !== null ? (
           // A diferencia de `DepositarRapido`, acá no hay "Guardar igual":
@@ -262,7 +273,7 @@ export function InformarDepositoCoordinador({ montoCentavos, vendedorId }: Infor
               onClick={guardar}
               className={`${BOTON_PRIMARIO} flex flex-[1.6] px-4`}
             >
-              Avisar
+              {clave.reintentar ? "Reintentar" : "Avisar"}
             </BotonAccion>
             <button
               type="button"

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { ConceptoPago } from "@/lib/dominio/gastos";
 import type { PCostosLote } from "@/lib/dominio/lotes";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database, Enums, Json } from "@/lib/types";
 
 type MedioPago = Enums<"medio_pago">;
@@ -58,17 +59,20 @@ export async function fijarCostosLote(
  * `lote_costos`/`gastos`/`deudas`/`lotes_produccion`; agrega una fila por
  * producto en `lote_valoraciones` (historial append-only).
  */
-export async function actualizarCostoLoteVigente(
-  supabase: SupabaseClient<Database>,
+export function argsActualizarCostoLote(
   loteId: string,
   costos: PCostosLote,
   nota: string | null = null,
+): ArgsUnaVez<"actualizar_costo_lote_vigente"> {
+  return { p_lote_id: loteId, p_costos: costos as unknown as Json, p_nota: nota ?? undefined };
+}
+
+export async function actualizarCostoLoteVigente(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  envio: ArgsUnaVez<"actualizar_costo_lote_vigente">,
 ) {
-  return supabase.rpc("actualizar_costo_lote_vigente", {
-    p_lote_id: loteId,
-    p_costos: costos as unknown as Json,
-    p_nota: nota ?? undefined,
-  });
+  return guardarUnaVez(supabase, clave, "actualizar_costo_lote_vigente", envio);
 }
 
 export type PagoLoteItem = {
@@ -88,14 +92,9 @@ export type RegistrarPagoLoteArgs = {
   nota: string | null;
 };
 
-/** Registra el pago real (uno o varios medios) de un pedido vía RPC
- * `registrar_pago_lote` — crea un gasto por medio, todos con
- * `concepto_lote = 'pago'`. */
-export async function registrarPagoLote(
-  supabase: SupabaseClient<Database>,
-  args: RegistrarPagoLoteArgs,
-) {
-  return supabase.rpc("registrar_pago_lote", {
+/** Los argumentos de `registrar_pago_lote`, ya armados. */
+export function argsRegistrarPagoLote(args: RegistrarPagoLoteArgs): ArgsUnaVez<"registrar_pago_lote"> {
+  return {
     p_lote_id: args.loteId,
     p_fecha: args.fecha,
     p_pagos: args.pagos.map((p) => ({
@@ -106,5 +105,16 @@ export async function registrarPagoLote(
         : {}),
     })),
     p_nota: args.nota ?? undefined,
-  });
+  };
+}
+
+/** Registra el pago real (uno o varios medios) de un pedido
+ * (`registrar_pago_lote`, una sola vez por `clave`) — crea un gasto por medio,
+ * todos con `concepto_lote = 'pago'`. */
+export async function registrarPagoLote(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  envio: ArgsUnaVez<"registrar_pago_lote">,
+) {
+  return guardarUnaVez(supabase, clave, "registrar_pago_lote", envio);
 }

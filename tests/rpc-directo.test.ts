@@ -26,19 +26,6 @@ const PENDIENTES = [
   "lib/revendedores.ts registrar_entrega_revendedor",
   "lib/revendedores.ts registrar_venta_revendedor",
 
-  // -- Plata -----------------------------------------------------------------
-  "components/caja/ajustar-saldo-button.tsx crear_ajuste_caja",
-  "components/gasto-form.tsx crear_gasto",
-  "components/mi/informar-deposito-coordinador.tsx informar_deposito_cuenta",
-  "components/plata/depositar-form.tsx registrar_deposito_cuenta",
-  "components/tareas/depositar-rapido.tsx registrar_deposito_cuenta",
-  "lib/cobros.ts registrar_cobro",
-  "lib/deudas.ts registrar_pago_deuda",
-  "lib/lotes.ts actualizar_costo_lote_vigente",
-  "lib/lotes.ts registrar_pago_lote",
-  "lib/precios.ts crear_deuda",
-  "lib/revendedores.ts informar_pago_revendedor",
-
   // -- Altas -----------------------------------------------------------------
   "app/(app)/gastos/categoria-select.tsx crear_categoria_gasto",
   "components/cliente-form.tsx crear_cliente",

@@ -6,7 +6,13 @@ import { useState } from "react";
 
 import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { useConfirmacion } from "@/components/ui/use-confirmacion";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
 import { MEDIO_PAGO_LABELS, mensajeEliminarAjuste, type MedioPago } from "@/lib/dominio/caja";
+import { esCorte, lanzarSiEsCorte } from "@/lib/dominio/corte";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { formatCentavos } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
@@ -56,27 +62,25 @@ export function AjusteCajaAcciones({
   className,
 }: AjusteCajaAccionesProps) {
   const router = useRouter();
-  const [sheet, setSheet] = useState<"editar" | "eliminar" | null>(null);
+  const [editando, setEditando] = useState(false);
+  const eliminacion = useConfirmacion();
   const [fechaInput, setFechaInput] = useState(fecha);
   const [notaInput, setNotaInput] = useState(nota);
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
+  const recordarFoco = useDevolverFoco(saving);
   const [error, setError] = useState<string | null>(null);
 
   function abrirEditar() {
     setFechaInput(fecha);
     setNotaInput(nota);
     setError(null);
-    setSheet("editar");
-  }
-
-  function abrirEliminar() {
-    setError(null);
-    setSheet("eliminar");
+    setEditando(true);
   }
 
   function cerrar() {
     if (saving) return;
-    setSheet(null);
+    setEditando(false);
     setError(null);
   }
 
@@ -86,54 +90,38 @@ export function AjusteCajaAcciones({
       setError("La nota es obligatoria: contá por qué cambiás el ajuste.");
       return;
     }
-
-    setSaving(true);
+    if (!envio.empezar()) return;
+    recordarFoco();
     setError(null);
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await supabase.rpc("editar_ajuste_caja", {
+
+    const { error: rpcError } = await conLimite(
+      createClient().rpc("editar_ajuste_caja", {
         p_ajuste_id: ajusteId,
         p_fecha: fechaInput,
         p_nota: notaInput.trim(),
-      });
+      }),
+    );
+    envio.liberar();
 
-      if (rpcError) {
-        setError(traducirErrorRpc(rpcError.message, ERRORES_EDITAR, "No se pudo guardar. Probá de nuevo."));
-        setSaving(false);
-        return;
-      }
-
-      setSaving(false);
-      setSheet(null);
-      router.refresh();
-    } catch {
-      setSaving(false);
-      setError("No se pudo conectar. Verificá tu conexión e intentá de nuevo.");
+    if (rpcError) {
+      setError(
+        esCorte(rpcError)
+          ? "Se cortó la conexión y no sabemos si quedó guardado. Podés guardar de nuevo: no se duplica."
+          : traducirErrorRpc(rpcError.message, ERRORES_EDITAR, "No se pudo guardar. Probá de nuevo."),
+      );
+      return;
     }
+
+    setEditando(false);
+    router.refresh();
   }
 
-  async function handleEliminar() {
-    setSaving(true);
-    setError(null);
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await supabase.rpc("eliminar_ajuste_caja", {
-        p_ajuste_id: ajusteId,
-      });
-
-      if (rpcError) {
-        setError(traducirErrorRpc(rpcError.message, ERRORES_ELIMINAR, "No se pudo eliminar. Probá de nuevo."));
-        setSaving(false);
-        return;
-      }
-
-      setSaving(false);
-      setSheet(null);
-      router.refresh();
-    } catch {
-      setSaving(false);
-      setError("No se pudo conectar. Verificá tu conexión e intentá de nuevo.");
-    }
+  async function eliminar(): Promise<string | null> {
+    const { error: rpcError } = await createClient().rpc("eliminar_ajuste_caja", { p_ajuste_id: ajusteId });
+    lanzarSiEsCorte(rpcError);
+    return rpcError
+      ? traducirErrorRpc(rpcError.message, ERRORES_ELIMINAR, "No se pudo eliminar. Probá de nuevo.")
+      : null;
   }
 
   return (
@@ -148,14 +136,14 @@ export function AjusteCajaAcciones({
         </button>
         <button
           type="button"
-          onClick={abrirEliminar}
+          onClick={eliminacion.abrir}
           className="inline-flex min-h-11 min-w-11 items-center justify-center text-[14px] text-text-muted hover:text-accent"
         >
           Eliminar
         </button>
       </div>
 
-      <BottomSheet open={sheet === "editar"} onClose={cerrar} bloqueada={saving} ariaLabel="Editar ajuste" variant="mark">
+      <BottomSheet open={editando} onClose={cerrar} bloqueada={saving} ariaLabel="Editar ajuste" variant="mark">
         <div className="flex items-baseline justify-between">
           <h2 className="font-display text-[26px] text-text">Editar ajuste</h2>
           <button
@@ -174,6 +162,7 @@ export function AjusteCajaAcciones({
         </p>
 
         <form onSubmit={handleGuardar} className="mt-5 flex flex-col gap-5">
+          <CamposBloqueables bloqueado={saving}>
           <div>
             <label
               htmlFor="ajuste-editar-fecha"
@@ -208,6 +197,8 @@ export function AjusteCajaAcciones({
             />
           </div>
 
+          </CamposBloqueables>
+
           {error && (
             <p role="alert" className="text-[16px] text-accent">
               {error}
@@ -235,7 +226,13 @@ export function AjusteCajaAcciones({
         </form>
       </BottomSheet>
 
-      <BottomSheet open={sheet === "eliminar"} onClose={cerrar} bloqueada={saving} ariaLabel="Eliminar ajuste" variant="accent">
+      <BottomSheet
+        open={eliminacion.abierta}
+        onClose={eliminacion.cancelar}
+        bloqueada={eliminacion.ocupada}
+        ariaLabel="Eliminar ajuste"
+        variant="accent"
+      >
         <span className="text-[14px] font-medium text-accent">
           Eliminar ajuste
         </span>
@@ -243,25 +240,25 @@ export function AjusteCajaAcciones({
           {mensajeEliminarAjuste(medioPago, montoCentavos)}
         </p>
         {nota && <p className="mt-2 text-[16px] text-text-muted">{nota}</p>}
-        {error && (
+        {eliminacion.error && (
           <p role="alert" className="mt-2 text-[14px] text-accent">
-            {error}
+            {eliminacion.error}
           </p>
         )}
         <div className="mt-5 flex gap-2">
           <button
             type="button"
-            onClick={cerrar}
-            disabled={saving}
+            onClick={eliminacion.cancelar}
+            disabled={eliminacion.ocupada}
             className="min-h-11 flex-1 border border-primary px-4 text-[16px] font-medium text-primary disabled:opacity-45 rounded-xl"
           >
             Cancelar
           </button>
           <BotonAccion
-            cargando={saving}
+            cargando={eliminacion.ocupada}
             textoCargando="Eliminando…"
             type="button"
-            onClick={() => void handleEliminar()}
+            onClick={() => void eliminacion.confirmar(eliminar, { alExito: () => router.refresh() })}
             className="min-h-11 flex-1 bg-accent px-4 text-[16px] font-medium text-primary-foreground disabled:opacity-45"
           >
             Eliminar

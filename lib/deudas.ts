@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { calcularEstadoDeuda, deudaSigueDebiendose, type EstadoDeuda } from "@/lib/dominio/deudas";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { leerTodasLasPaginas } from "@/lib/paginado";
 import type { Database, Enums, Tables } from "@/lib/types";
 
@@ -163,26 +164,31 @@ export type RegistrarPagoDeudaArgs = {
   nota?: string;
 };
 
-/**
- * Registra un pago parcial o total sobre una deuda (RPC
- * `registrar_pago_deuda`, `supabase/migrations/0027_pagos_deuda.sql`).
- * Devuelve el `{data, error}` crudo de supabase-js, igual que
- * `registrarCobro` (`lib/cobros.ts`) — el caller traduce `error.message`
- * (`MONTO_INVALIDO`, `MONTO_CAJA_INVALIDO`, `PAGO_EXCEDE_SALDO`,
- * `DEUDA_NO_ENCONTRADA`, `DEUDA_YA_SALDADA`, `NO_AUTORIZADO`) a texto.
- */
-export async function registrarPagoDeuda(
-  supabase: SupabaseClient<Database>,
-  args: RegistrarPagoDeudaArgs,
-) {
-  return supabase.rpc("registrar_pago_deuda", {
+/** Los argumentos de `registrar_pago_deuda`, ya armados. */
+export function argsRegistrarPagoDeuda(args: RegistrarPagoDeudaArgs): ArgsUnaVez<"registrar_pago_deuda"> {
+  return {
     p_deuda_id: args.deudaId,
     p_monto_centavos: args.montoCentavos,
     p_medio_pago: args.medioPago,
     p_fecha: args.fecha,
     p_monto_caja_centavos: args.montoCajaCentavos,
     p_nota: args.nota,
-  });
+  };
+}
+
+/**
+ * Registra un pago parcial o total sobre una deuda (`registrar_pago_deuda`,
+ * `supabase/migrations/0027_pagos_deuda.sql`), una sola vez por `clave`. El
+ * caller traduce `error.message` (`MONTO_INVALIDO`, `MONTO_CAJA_INVALIDO`,
+ * `PAGO_EXCEDE_SALDO`, `DEUDA_NO_ENCONTRADA`, `DEUDA_YA_SALDADA`,
+ * `NO_AUTORIZADO`).
+ */
+export async function registrarPagoDeuda(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  envio: ArgsUnaVez<"registrar_pago_deuda">,
+) {
+  return guardarUnaVez(supabase, clave, "registrar_pago_deuda", envio);
 }
 
 /**

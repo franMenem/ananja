@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database, Enums } from "@/lib/types";
 
 type MedioPago = Enums<"medio_pago">;
@@ -15,26 +16,29 @@ export type RegistrarCobroArgs = {
   nota?: string;
 };
 
-/**
- * Registra un cobro sobre una venta a crédito (RPC `registrar_cobro`).
- * Devuelve el `{data, error}` crudo de supabase-js, igual que
- * `registrarVentaRevendedor`/`eliminarVentaRevendedor` (lib/revendedores.ts)
- * — el caller traduce `error.message` (`MONTO_INVALIDO`,
- * `COBRO_EXCEDE_DEUDA`, `COMPROBANTE_NO_ENCONTRADO`, `NO_AUTORIZADO`) a
- * texto, mismo criterio que el resto de la app (ver
- * `components/revendedores/carga-form.tsx`).
- */
-export async function registrarCobro(
-  supabase: SupabaseClient<Database>,
-  args: RegistrarCobroArgs,
-) {
-  return supabase.rpc("registrar_cobro", {
+/** Los argumentos de `registrar_cobro`, ya armados: son los que se guardan
+ * para "Reintentar" tal cual. */
+export function argsRegistrarCobro(args: RegistrarCobroArgs): ArgsUnaVez<"registrar_cobro"> {
+  return {
     p_comprobante_id: args.comprobanteId,
     p_monto_centavos: args.montoCentavos,
     p_medio_pago: args.medioPago,
     p_fecha: args.fecha,
     p_nota: args.nota,
-  });
+  };
+}
+
+/**
+ * Registra un cobro sobre una venta a crédito (`registrar_cobro`, una sola vez
+ * por `clave`). El caller traduce `error.message` (`MONTO_INVALIDO`,
+ * `COBRO_EXCEDE_DEUDA`, `COMPROBANTE_NO_ENCONTRADO`, `NO_AUTORIZADO`).
+ */
+export async function registrarCobro(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  envio: ArgsUnaVez<"registrar_cobro">,
+) {
+  return guardarUnaVez(supabase, clave, "registrar_cobro", envio);
 }
 
 /**

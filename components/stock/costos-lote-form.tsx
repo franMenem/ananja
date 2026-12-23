@@ -15,6 +15,10 @@ import {
   type TanqueAceiteHint,
   type UltimasComprasEtiquetas,
 } from "@/components/stock/costos-lote-campos";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
+import { esCorte } from "@/lib/dominio/corte";
 import { formatFecha } from "@/lib/fechas";
 import { RevisionPedido } from "@/components/stock/revision-pedido";
 import type { RecetaEtiquetaConInsumo } from "@/lib/dominio/costos-lote";
@@ -30,6 +34,9 @@ import {
 } from "@/lib/dominio/lotes";
 import { fijarCostosLote } from "@/lib/lotes";
 import { createClient } from "@/lib/supabase/client";
+
+const MENSAJE_CORTE_COSTOS =
+  "Se cortó la conexión y no sabemos si quedó guardado. Podés guardar de nuevo: no se duplica.";
 
 type CostosLoteFormProps = {
   loteId: string;
@@ -90,7 +97,10 @@ export function CostosLoteForm({
   const router = useRouter();
   const [costos, setCostos] = useState<CostosLoteState>(valorInicial);
   const [revisando, setRevisando] = useState(false);
-  const [saving, setSaving] = useState(false);
+  // Sin clave: guardar reemplaza los costos, repetirlo no duplica.
+  const envio = useEnvio();
+  const saving = envio.ocupado;
+  const recordarFoco = useDevolverFoco(saving);
   const [error, setError] = useState<string | null>(null);
 
   const productoIds = items.map((i) => i.productoId);
@@ -153,22 +163,18 @@ export function CostosLoteForm({
       return;
     }
 
+    if (!envio.empezar()) return;
+    recordarFoco();
     setError(null);
-    setSaving(true);
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await fijarCostosLote(supabase, loteId, pCostos);
-      if (rpcError) {
-        setError(mensajeErrorLote(rpcError.message, rpcError.details));
-        return;
-      }
-      router.push(`/stock/lotes/${loteId}`);
-      router.refresh();
-    } catch {
-      setError("No se pudo conectar. Revisá la conexión e intentá de nuevo.");
-    } finally {
-      setSaving(false);
+    const { error: rpcError } = await conLimite(fijarCostosLote(createClient(), loteId, pCostos));
+    if (rpcError) {
+      setError(esCorte(rpcError) ? MENSAJE_CORTE_COSTOS : mensajeErrorLote(rpcError.message, rpcError.details));
+      envio.liberar();
+      return;
     }
+    envio.completar();
+    router.push(`/stock/lotes/${loteId}`);
+    router.refresh();
   }
 
   return (

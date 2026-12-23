@@ -5,11 +5,18 @@ import { useState } from "react";
 
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { EN_PLATA } from "@/lib/dominio/corte";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { MontoInput } from "@/components/monto-input";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { hoyISO } from "@/lib/fechas";
 import { parseMontoInput } from "@/lib/money";
-import { crearDeuda } from "@/lib/precios";
+import { argsCrearDeuda, crearDeuda } from "@/lib/precios";
 import { createClient } from "@/lib/supabase/client";
 import {
   AreaTexto,
@@ -19,7 +26,6 @@ import {
   CLASE_SIMBOLO_MONTO_GRANDE,
   Campo,
   Entrada,
-  MensajeError,
 } from "@/components/ui/campo";
 
 type Moneda = "USD" | "ARS";
@@ -42,60 +48,70 @@ export function DeudaForm() {
   const [montoInput, setMontoInput] = useState("");
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const envio = useEnvio();
+  const c = useClaveGuardado<ArgsUnaVez<"crear_deuda">>();
+  const recordarFoco = useDevolverFoco(envio.ocupado);
   const [formError, setFormError] = useState<string | null>(null);
+
+  /** Valida y arma lo que se manda; `null` si hay un error (ya a la vista). */
+  function armar(): ArgsUnaVez<"crear_deuda"> | null {
+    if (!descripcion.trim()) {
+      setFormError("Poné una descripción para la deuda.");
+      return null;
+    }
+    const montoCentavos = parseMontoInput(montoInput);
+    if (montoCentavos === null || montoCentavos <= 0) {
+      setFormError("Ingresá un monto válido, mayor a cero.");
+      return null;
+    }
+    return argsCrearDeuda({
+      descripcion: descripcion.trim(),
+      moneda,
+      montoCentavos,
+      fecha,
+      nota: nota.trim() || null,
+    });
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setFormError(null);
+    const args = c.envioAReintentar() ?? armar();
+    if (!args || !envio.empezar()) return;
+    recordarFoco();
 
-    if (!descripcion.trim()) {
-      setFormError("Poné una descripción para la deuda.");
-      return;
-    }
-
-    const montoCentavos = parseMontoInput(montoInput);
-    if (montoCentavos === null || montoCentavos <= 0) {
-      setFormError("Ingresá un monto válido, mayor a cero.");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const supabase = createClient();
-      const { error } = await crearDeuda(supabase, {
-        descripcion: descripcion.trim(),
-        moneda,
-        montoCentavos,
-        fecha,
-        nota: nota.trim() || null,
-      });
-
-      if (error) {
-        setFormError(traducirErrorRpc(error.message, ERRORES, "No se pudo guardar. Probá de nuevo."));
-        setSubmitting(false);
-        return;
-      }
-
+    const { error } = await crearDeuda(createClient(), c.clave(), args);
+    const que = c.recibir(error, args, EN_PLATA);
+    if (que === "exito") {
+      envio.completar();
       router.push("/plata");
       router.refresh();
-    } catch {
-      setFormError(
-        "No se pudo guardar por un problema de conexión. Los datos quedaron cargados: revisá tu conexión e intentá de nuevo.",
-      );
-      setSubmitting(false);
+      return;
     }
+    if (que === "error") {
+      setFormError(traducirErrorRpc(error!.message, ERRORES, "No se pudo guardar. Probá de nuevo."));
+    }
+    envio.liberar();
+  }
+
+  function vaciarCampos() {
+    setDescripcion("");
+    setMoneda("ARS");
+    setMontoInput("");
+    setFecha(hoyISO());
+    setNota("");
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5 pb-8">
+      <CamposBloqueables bloqueado={envio.ocupado}>
       <SeccionForm titulo="¿Qué se debe y cuánto?">
         <Campo id="descripcion" etiqueta="Descripción">
           <Entrada
             type="text"
             required
             value={descripcion}
-            onChange={(event) => setDescripcion(event.target.value)}
+            onChange={(event) => { setDescripcion(event.target.value); c.editar(); }}
           />
         </Campo>
 
@@ -112,7 +128,10 @@ export function DeudaForm() {
                 <button
                   key={opcion}
                   type="button"
-                  onClick={() => setMoneda(opcion)}
+                  onClick={() => {
+                    setMoneda(opcion);
+                    c.editar();
+                  }}
                   aria-pressed={selected}
                   className={`min-h-12 flex-1 px-3 text-[16px] font-semibold transition-colors ${
                     selected ? "bg-primary text-primary-foreground" : "bg-surface-raised text-text"
@@ -129,7 +148,10 @@ export function DeudaForm() {
           id="monto"
           label={`Monto (${moneda})`}
           value={montoInput}
-          onChange={setMontoInput}
+          onChange={(valor) => {
+            setMontoInput(valor);
+            c.editar();
+          }}
           required
           placeholder="0,00"
           simbolo={moneda === "USD" ? "USD" : "$"}
@@ -141,16 +163,26 @@ export function DeudaForm() {
 
       <MasDatos abierto={nota.trim() !== "" || (fecha !== "" && fecha !== hoyISO())}>
         <Campo id="fecha" etiqueta="Fecha">
-          <Entrada type="date" required value={fecha} onChange={(event) => setFecha(event.target.value)} className="tabular-nums" />
+          <Entrada type="date" required value={fecha} onChange={(event) => { setFecha(event.target.value); c.editar(); }} className="tabular-nums" />
         </Campo>
         <Campo id="nota" etiqueta="Nota" opcional>
-          <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={2} />
+          <AreaTexto value={nota} onChange={(event) => { setNota(event.target.value); c.editar(); }} rows={2} />
         </Campo>
       </MasDatos>
 
-      {formError && <MensajeError>{formError}</MensajeError>}
+      </CamposBloqueables>
 
-      <AccionesForm etiqueta="Guardar deuda" cargando={submitting} cancelarHref="/plata" />
+      <ErrorDeGuardado
+        error={formError ? { mensaje: formError } : null}
+        guardado={c}
+        ocupado={envio.ocupado}
+        onCargarOtro={() => {
+          c.cargarOtro(vaciarCampos);
+          setFormError(null);
+        }}
+      />
+
+      <AccionesForm etiqueta={c.reintentar ? "Reintentar" : "Guardar deuda"} cargando={envio.ocupado} cancelarHref="/plata" />
     </form>
   );
 }

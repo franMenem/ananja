@@ -8,6 +8,11 @@ import { MontoInput } from "@/components/monto-input";
 import { MedioPagoChips } from "@/components/medio-pago-chips";
 import { AccionesForm } from "@/components/ui/acciones-form";
 import { Aviso } from "@/components/ui/aviso";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
 import { NumeroGrande } from "@/components/ui/numero-grande";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import { Tarjeta } from "@/components/ui/tarjeta";
@@ -15,7 +20,8 @@ import { SetFormHeader } from "@/components/page-header-context";
 import { formatFecha, hoyISO } from "@/lib/fechas";
 import type { ConceptoPago } from "@/lib/dominio/gastos";
 import { mensajeErrorLote, montosSugeridosPago, type ConceptoPagoLote } from "@/lib/dominio/lotes";
-import { registrarPagoLote, type PagoLoteItem } from "@/lib/lotes";
+import { argsRegistrarPagoLote, registrarPagoLote, type PagoLoteItem } from "@/lib/lotes";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { formatCentavos, formatMontoDisplay, parseMontoInput } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 import type { Enums } from "@/lib/types";
@@ -27,7 +33,6 @@ import {
   CLASE_SIMBOLO_MONTO_GRANDE,
   Campo,
   Entrada,
-  MensajeError,
 } from "@/components/ui/campo";
 
 type MedioPago = Enums<"medio_pago">;
@@ -118,7 +123,9 @@ export function PagoLoteForm({
   });
   const [fechaPago, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const envio = useEnvio();
+  const c = useClaveGuardado<ArgsUnaVez<"registrar_pago_lote">>();
+  const recordarFoco = useDevolverFoco(envio.ocupado);
   const [formError, setFormError] = useState<string | null>(null);
 
   const cargadoPorClave = new Map<string, number>();
@@ -130,12 +137,14 @@ export function PagoLoteForm({
   const restante = pendienteCentavos - totalCargado;
 
   function actualizarFila(key: string, cambios: Partial<FilaPago>) {
+    c.editar();
     setFilas((prev) => prev.map((f) => (f.key === key ? { ...f, ...cambios } : f)));
   }
 
   function agregarFila(grupo: Grupo) {
     const libreGrupo = grupo.pendienteCentavos - (cargadoPorClave.get(grupo.clave) ?? 0);
     const sugerido = Math.min(libreGrupo, restante);
+    c.editar();
     setFilas((prev) => [
       ...prev,
       crearFila(grupo.clave, sugerido > 0 ? formatMontoDisplay(sugerido) : ""),
@@ -143,13 +152,12 @@ export function PagoLoteForm({
   }
 
   function quitarFila(key: string) {
+    c.editar();
     setFilas((prev) => prev.filter((f) => f.key !== key));
   }
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setFormError(null);
-
+  /** Valida y arma lo que se manda; `null` si hay un error (ya a la vista). */
+  function armar(): ArgsUnaVez<"registrar_pago_lote"> | null {
     const pagos: PagoLoteItem[] = [];
     for (const fila of filas) {
       const monto = parseMontoInput(fila.monto);
@@ -159,12 +167,12 @@ export function PagoLoteForm({
         setFormError(
           `${etiqueta}: revisá el monto (hay una cuenta sin terminar o un número que no se entiende).`,
         );
-        return;
+        return null;
       }
       if (monto === null || monto <= 0) continue;
       if (!fila.medioPago) {
         setFormError("Elegí el medio de pago de cada fila cargada.");
-        return;
+        return null;
       }
       const grupo = grupos.find((g) => g.clave === fila.clave);
       pagos.push({
@@ -176,7 +184,7 @@ export function PagoLoteForm({
 
     if (pagos.length === 0) {
       setFormError("Cargá al menos un monto.");
-      return;
+      return null;
     }
 
     for (const grupo of grupos) {
@@ -184,38 +192,46 @@ export function PagoLoteForm({
         setFormError(
           `${grupo.etiqueta}: el pago supera lo que falta (${formatCentavos(grupo.pendienteCentavos)}).`,
         );
-        return;
+        return null;
       }
     }
 
     const total = pagos.reduce((acc, p) => acc + p.montoCentavos, 0);
     if (total > pendienteCentavos) {
       setFormError("El total supera lo que falta de este pedido.");
-      return;
+      return null;
     }
 
-    setSubmitting(true);
-    try {
-      const supabase = createClient();
-      const { error } = await registrarPagoLote(supabase, {
-        loteId,
-        fecha: fechaPago,
-        pagos,
-        nota: nota.trim() || null,
-      });
+    return argsRegistrarPagoLote({ loteId, fecha: fechaPago, pagos, nota: nota.trim() || null });
+  }
 
-      if (error) {
-        setFormError(mensajeErrorLote(error.message, error.details));
-        setSubmitting(false);
-        return;
-      }
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setFormError(null);
+    // Reintentar no vuelve a validar: lo que falta puede haber bajado ya.
+    const args = c.envioAReintentar() ?? armar();
+    if (!args || !envio.empezar()) return;
+    recordarFoco();
 
+    const { error } = await registrarPagoLote(createClient(), c.clave(), args);
+    const que = c.recibir(error, args, { nombre: "el pedido", href: `/stock/lotes/${loteId}` });
+    if (que === "exito") {
+      envio.completar();
       router.push(`/stock/lotes/${loteId}`);
       router.refresh();
-    } catch {
-      setFormError(mensajeErrorLote(undefined));
-      setSubmitting(false);
+      return;
     }
+    if (que === "error") setFormError(mensajeErrorLote(error!.message, error!.details));
+    envio.liberar();
+  }
+
+  function vaciarCampos() {
+    const sugeridos = montosSugeridosPago(grupos, pendienteCentavos);
+    setFilas(
+      grupos.map((g) => crearFila(g.clave, sugeridos[g.clave] > 0 ? formatMontoDisplay(sugeridos[g.clave]) : "")),
+    );
+    setFecha(hoyISO());
+    setNota("");
   }
 
   return (
@@ -245,6 +261,7 @@ export function PagoLoteForm({
       )}
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <CamposBloqueables bloqueado={envio.ocupado}>
         {grupos.map((grupo) => {
           const filasGrupo = filas.filter((f) => f.clave === grupo.clave);
           const cargado = cargadoPorClave.get(grupo.clave) ?? 0;
@@ -328,20 +345,36 @@ export function PagoLoteForm({
               type="date"
               required
               value={fechaPago}
-              onChange={(event) => setFecha(event.target.value)}
+              onChange={(event) => {
+                setFecha(event.target.value);
+                c.editar();
+              }}
               className="tabular-nums"
             />
           </Campo>
           <Campo id="pago-lote-nota" etiqueta="Nota" opcional>
-            <AreaTexto value={nota} onChange={(event) => setNota(event.target.value)} rows={2} />
+            <AreaTexto value={nota} onChange={(event) => {
+                setNota(event.target.value);
+                c.editar();
+              }} rows={2} />
           </Campo>
         </SeccionForm>
 
-        {formError && <MensajeError>{formError}</MensajeError>}
+        </CamposBloqueables>
+
+        <ErrorDeGuardado
+          error={formError ? { mensaje: formError } : null}
+          guardado={c}
+          ocupado={envio.ocupado}
+          onCargarOtro={() => {
+            c.cargarOtro(vaciarCampos);
+            setFormError(null);
+          }}
+        />
 
         <AccionesForm
-          etiqueta="Registrar pago"
-          cargando={submitting}
+          etiqueta={c.reintentar ? "Reintentar" : "Registrar pago"}
+          cargando={envio.ocupado}
           cancelarHref={`/stock/lotes/${loteId}`}
           fija
         />

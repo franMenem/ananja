@@ -15,11 +15,14 @@ import type { MedioPago } from "@/lib/dominio/caja";
 import { formatFecha, hoyISO } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { NEGOCIO } from "@/lib/negocio";
-import { createClient } from "@/lib/supabase/client";
 import { validarMontoDeposito } from "@/lib/dominio/tareas";
 import { MEDIOS_DESTINO_TRANSFERENCIA } from "@/lib/dominio/transferencias";
 import { Aviso } from "@/components/ui/aviso";
 import { CLASE_CAJA_MONTO, CLASE_INPUT_MONTO_GRANDE } from "@/components/ui/campo";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { EN_PLATA } from "@/lib/dominio/corte";
 
 const ERRORES: Record<string, string> = {
   NO_AUTORIZADO: "No tenés permiso para esto.",
@@ -64,11 +67,13 @@ export function DepositarRapido({
   const tituloHoja = propia ? "Pasar a la cuenta" : `Registrar que ${tenedorNombre} lo pasó`;
   const router = useRouter();
   const refrescarTareas = useRefrescarTareas();
-  const [medio, setMedio] = useState<MedioPago | null>(
-    medioInicial !== null && MEDIOS_DESTINO_TRANSFERENCIA.includes(medioInicial) ? medioInicial : null,
-  );
+  const medioPorDefecto =
+    medioInicial !== null && MEDIOS_DESTINO_TRANSFERENCIA.includes(medioInicial) ? medioInicial : null;
+  const [medio, setMedio] = useState<MedioPago | null>(medioPorDefecto);
 
   const {
+    clave,
+    cargarOtro,
     abierto,
     abrir,
     cerrar,
@@ -82,6 +87,10 @@ export function DepositarRapido({
     usarExcedente: usarDisponible,
     descartarExceso,
   } = useAccionRapidaMonto({
+    operacion: "registrar_deposito_cuenta",
+    hoy: hoyISO,
+    lugar: EN_PLATA,
+    vaciar: () => setMedio(medioPorDefecto),
     montoInicialCentavos: montoCentavos,
     validar: (texto, tope, permitirExceso) => {
       const validacion = validarMontoDeposito(texto, tope, permitirExceso);
@@ -89,19 +98,17 @@ export function DepositarRapido({
         ? { tipo: "excede", centavos: validacion.centavos, topeCentavos: validacion.disponibleCentavos }
         : validacion;
     },
-    ejecutar: async ({ centavos, permitirExceso }) => {
-      // Defensivo: en la práctica nunca se llega acá con `medio` null —
-      // `guardar()` ya lo valida antes de disparar `enviar()`, y "Guardar
-      // igual"/"Usar $" solo aparecen dentro del mismo flujo ya validado.
-      if (!medio) return { error: { message: "MEDIO_INVALIDO" } };
-      const supabase = createClient();
-      return await supabase.rpc("registrar_deposito_cuenta", {
-        p_tenedor_id: tenedorId,
-        p_medio_pago: medio,
-        p_monto_centavos: centavos,
-        p_fecha: hoyISO(),
-        p_permitir_negativo: permitirExceso,
-      });
+    armar: async ({ centavos, permitirExceso, fecha }) => {
+      if (!medio) return { mensaje: "Elegí Mercado Pago o Banco." };
+      return {
+        args: {
+          p_tenedor_id: tenedorId,
+          p_medio_pago: medio,
+          p_monto_centavos: centavos,
+          p_fecha: fecha,
+          p_permitir_negativo: permitirExceso,
+        },
+      };
     },
     codigoExcede: "SALDO_INSUFICIENTE",
     campoTopeEnDetalle: "disponible",
@@ -113,11 +120,15 @@ export function DepositarRapido({
     },
   });
 
+  const recordarFoco = useDevolverFoco(guardando);
+
   function guardar() {
-    if (!medio) {
+    // Reintentar no vuelve a validar.
+    if (!clave.envioAReintentar() && !medio) {
       setError("Elegí Mercado Pago o Banco.");
       return;
     }
+    recordarFoco();
     void enviar();
   }
 
@@ -139,6 +150,7 @@ export function DepositarRapido({
         Fecha: {formatFecha(hoyISO())}.
       </p>
 
+      <CamposBloqueables bloqueado={guardando}>
       <div className="mt-4 flex flex-col gap-4">
         <MontoInput
           id={`deposito-rapido-${tenedorId}`}
@@ -159,7 +171,10 @@ export function DepositarRapido({
           )}
           <MedioPagoChips
             value={medio}
-            onChange={setMedio}
+            onChange={(nuevo) => {
+              setMedio(nuevo);
+              clave.editar();
+            }}
             opciones={MEDIOS_DESTINO_TRANSFERENCIA}
             ocultarRotulo
             className="mt-1.5"
@@ -167,11 +182,16 @@ export function DepositarRapido({
         </div>
       </div>
 
-      {error && (
-        <p role="alert" className="mt-3 text-[16px] text-accent">
-          {error}
-        </p>
-      )}
+      </CamposBloqueables>
+
+      <div className="mt-3 empty:hidden">
+        <ErrorDeGuardado
+          error={error ? { mensaje: error } : null}
+          guardado={clave}
+          ocupado={guardando}
+          onCargarOtro={cargarOtro}
+        />
+      </div>
 
       {saldoInsuficiente !== null ? (
         <div className="mt-4 border-t-2 border-accent pt-3">
@@ -216,7 +236,7 @@ export function DepositarRapido({
             onClick={guardar}
             className={`${BOTON_PRIMARIO} flex flex-[1.6] px-4`}
           >
-            Guardar depósito
+            {clave.reintentar ? "Reintentar" : "Guardar depósito"}
           </BotonAccion>
           <button
             type="button"

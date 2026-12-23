@@ -13,6 +13,13 @@ import { hoyISO } from "@/lib/fechas";
 import { createClient } from "@/lib/supabase/client";
 import { parseMontoInput } from "@/lib/money";
 import { useVendedorActual } from "@/lib/vendedor-actual";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useEnvio } from "@/components/ui/use-envio";
+import { EN_PLATA } from "@/lib/dominio/corte";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { CLASE_CAJA_MONTO, CLASE_INPUT_MONTO_GRANDE } from "@/components/ui/campo";
 
 type Signo = "suma" | "resta";
@@ -65,7 +72,10 @@ export function AjustarSaldoButton({
   const [montoInput, setMontoInput] = useState("");
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const c = useClaveGuardado<ArgsUnaVez<"crear_ajuste_caja">>();
+  const saving = envio.ocupado;
+  const recordarFoco = useDevolverFoco(saving);
   const [error, setError] = useState<string | null>(null);
 
   function resetForm() {
@@ -77,54 +87,58 @@ export function AjustarSaldoButton({
     setError(null);
   }
 
+  /** Con un corte sin resolver, cerrar y reabrir conserva lo escrito. */
   function handleClose() {
     if (saving) return;
     setOpen(false);
-    resetForm();
+    if (c.cerrar()) resetForm();
+    else setError(null);
+  }
+
+  /** Valida y arma lo que se manda; `null` si hay un error (ya a la vista). */
+  function armar(): ArgsUnaVez<"crear_ajuste_caja"> | null {
+    const montoAbs = parseMontoInput(montoInput);
+    if (montoAbs === null || montoAbs <= 0) {
+      setError("Ingresá un monto válido, mayor a cero.");
+      return null;
+    }
+    if (!nota.trim()) {
+      setError("La nota es obligatoria: contá por qué ajustás el saldo.");
+      return null;
+    }
+    return {
+      p_medio_pago: medioPago,
+      p_monto_centavos: signo === "resta" ? -montoAbs : montoAbs,
+      p_nota: nota.trim(),
+      p_fecha: fecha,
+    };
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    const args = c.envioAReintentar() ?? armar();
+    if (!args || !envio.empezar()) return;
+    recordarFoco();
 
-    const montoAbs = parseMontoInput(montoInput);
-    if (montoAbs === null || montoAbs <= 0) {
-      setError("Ingresá un monto válido, mayor a cero.");
-      return;
-    }
-    if (!nota.trim()) {
-      setError("La nota es obligatoria: contá por qué ajustás el saldo.");
-      return;
-    }
-
-    const montoCentavos = signo === "resta" ? -montoAbs : montoAbs;
-
-    setSaving(true);
-    try {
-      const supabase = createClient();
-      const { error: rpcError } = await supabase.rpc("crear_ajuste_caja", {
-        p_medio_pago: medioPago,
-        p_monto_centavos: montoCentavos,
-        p_nota: nota.trim(),
-        p_fecha: fecha,
-      });
-
-      if (rpcError) {
-        setError(traducirErrorRpc(rpcError.message, ERRORES, "No se pudo guardar el ajuste. Probá de nuevo."));
-        setSaving(false);
-        return;
-      }
-
-      setSaving(false);
+    const { error: rpcError } = await guardarUnaVez(createClient(), c.clave(), "crear_ajuste_caja", args);
+    const que = c.recibir(rpcError, args, EN_PLATA);
+    envio.liberar();
+    if (que === "exito") {
       setOpen(false);
       resetForm();
       router.refresh();
-    } catch {
-      setSaving(false);
-      setError(
-        "No se pudo conectar. Verificá tu conexión e intentá de nuevo.",
-      );
+    } else if (que === "error") {
+      setError(traducirErrorRpc(rpcError!.message, ERRORES, "No se pudo guardar el ajuste. Probá de nuevo."));
     }
+  }
+
+  /** Cambia un campo: tras un corte, el botón vuelve a decir "Guardar". */
+  function tocar<T>(poner: (valor: T) => void) {
+    return (valor: T) => {
+      poner(valor);
+      c.editar();
+    };
   }
 
   return (
@@ -156,6 +170,7 @@ export function AjustarSaldoButton({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5">
+          <CamposBloqueables bloqueado={saving}>
           <div>
             <span className="text-[14px] text-text-muted">
               Medio
@@ -167,7 +182,7 @@ export function AjustarSaldoButton({
                   <button
                     key={medio}
                     type="button"
-                    onClick={() => setMedioPago(medio)}
+                    onClick={() => tocar(setMedioPago)(medio)}
                     aria-pressed={selected}
                     className={`min-h-11 flex-1 px-2 text-[14px] font-medium transition-colors ${
                       selected
@@ -189,7 +204,7 @@ export function AjustarSaldoButton({
             <div className="mt-1.5 flex gap-px overflow-hidden rounded-xl border border-border bg-border">
               <button
                 type="button"
-                onClick={() => setSigno("suma")}
+                onClick={() => tocar(setSigno)("suma")}
                 aria-pressed={signo === "suma"}
                 className={`min-h-11 flex-1 px-3 text-[16px] font-semibold transition-colors ${
                   signo === "suma"
@@ -201,7 +216,7 @@ export function AjustarSaldoButton({
               </button>
               <button
                 type="button"
-                onClick={() => setSigno("resta")}
+                onClick={() => tocar(setSigno)("resta")}
                 aria-pressed={signo === "resta"}
                 className={`min-h-11 flex-1 px-3 text-[16px] font-semibold transition-colors ${
                   signo === "resta"
@@ -218,7 +233,7 @@ export function AjustarSaldoButton({
             id="ajuste-monto"
             label="Monto"
             value={montoInput}
-            onChange={setMontoInput}
+            onChange={tocar(setMontoInput)}
             required
             placeholder="$ 0,00"
             simbolo={null}
@@ -238,7 +253,7 @@ export function AjustarSaldoButton({
               type="date"
               required
               value={fecha}
-              onChange={(event) => setFecha(event.target.value)}
+              onChange={(event) => tocar(setFecha)(event.target.value)}
               className="mt-1.5 min-h-12 w-full border border-[#d0cec8] bg-surface px-3.5 text-[16px] text-text tabular-nums focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded-xl"
             />
           </div>
@@ -254,12 +269,14 @@ export function AjustarSaldoButton({
               id="ajuste-nota"
               required
               value={nota}
-              onChange={(event) => setNota(event.target.value)}
+              onChange={(event) => tocar(setNota)(event.target.value)}
               rows={2}
               placeholder="Ej. conteo inicial demo"
               className="mt-1.5 min-h-24 w-full border border-[#d0cec8] bg-surface px-3 py-3 text-[16px] text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded-xl"
             />
           </div>
+
+          </CamposBloqueables>
 
           {!vendedorLoading && vendedor && (
             <p className="text-[14px] text-text-muted">
@@ -274,11 +291,15 @@ export function AjustarSaldoButton({
             </p>
           )}
 
-          {error && (
-            <p role="alert" className="text-[16px] text-accent">
-              {error}
-            </p>
-          )}
+          <ErrorDeGuardado
+            error={error ? { mensaje: error } : null}
+            guardado={c}
+            ocupado={saving}
+            onCargarOtro={() => {
+              c.cargarOtro(resetForm);
+              setError(null);
+            }}
+          />
 
           <div className="flex gap-2">
             <BotonAccion
@@ -287,7 +308,7 @@ export function AjustarSaldoButton({
               type="submit"
               className={`${BOTON_PRIMARIO} flex-[1.6] px-4`}
             >
-              Guardar ajuste
+              {c.reintentar ? "Reintentar" : "Guardar ajuste"}
             </BotonAccion>
             <button
               type="button"
