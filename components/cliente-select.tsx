@@ -15,6 +15,7 @@ import { BottomSheet } from "@/components/bottom-sheet";
 import { listarClientesActivosCompletos, obtenerCliente, type Cliente } from "@/lib/data/clientes";
 import { MENSAJE_CLIENTE_YA_CREADO } from "@/lib/dominio/corte";
 import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { borrarPendiente } from "@/lib/guardados-pendientes";
 import { createClient } from "@/lib/supabase/client";
 
 export type { Cliente };
@@ -57,7 +58,7 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
   const [creatingError, setCreatingError] = useState<string | null>(null);
   const envio = useEnvio();
   const savingNuevo = envio.ocupado;
-  const clave = useClaveGuardado<ArgsUnaVez<"crear_cliente">>();
+  const clave = useClaveGuardado<ArgsUnaVez<"crear_cliente">>({ aLaVista: open && creating });
   const buscador = useRef<HTMLInputElement>(null);
   const campoNombre = useRef<HTMLInputElement>(null);
   // La persona ya eligió (también "Sin cliente"): la lectura del cliente
@@ -137,7 +138,10 @@ export function ClienteSelect({ value, onChange }: ClienteSelectProps) {
     onChange(cliente?.id ?? null, cliente);
     setOpen(false);
     // "Sin cliente" no resuelve un corte: el alta queda como estaba.
-    if (cliente) clave.renovar();
+    if (cliente) {
+      borrarPendiente(clave.estado.clave);
+      clave.renovar();
+    }
     if (cliente || clave.cerrar()) limpiarHoja();
   }
 

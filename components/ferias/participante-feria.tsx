@@ -86,7 +86,7 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
   // Candado contra el doble toque (el estado no alcanza: es del próximo render).
   const candado = useRef(false);
   // Clave contra duplicados de la degustación: un corte se reintenta igual.
-  const clave = useClaveGuardado<ArgsUnaVez<"feria_cargar_degustacion">>();
+  const clave = useClaveGuardado<ArgsUnaVez<"feria_cargar_degustacion">>({ aLaVista: hoja?.tipo === "degustacion" });
   const recordarFoco = useDevolverFoco(trabajando !== null);
 
   function abrir(nueva: HojaAbierta) {

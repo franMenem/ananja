@@ -1,8 +1,12 @@
+"use client";
+
 import Link from "next/link";
+import { useSyncExternalStore } from "react";
 
 import { BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { MensajeError } from "@/components/ui/campo";
 import { MENSAJE_NO_SABEMOS_RECARGA, type LugarCorte } from "@/lib/dominio/corte";
+import { pendienteDe, suscribirLibreta } from "@/lib/guardados-pendientes";
 
 type ErrorConLugar = { mensaje: string; lugar?: LugarCorte };
 
@@ -13,7 +17,8 @@ type ErrorConLugar = { mensaje: string; lugar?: LugarCorte };
  * Con clave contra duplicados se le pasa `guardado` (`useClaveGuardado`): sin
  * error visible muestra el del corte pendiente, conserva el link aunque el
  * visible sea una validación, y ofrece "Cargar otro". Mientras se envía
- * (`ocupado`) no muestra nada del corte.
+ * (`ocupado`) no muestra nada del corte. Si el corte quedó en la libreta, avisa
+ * que al salir queda un aviso (`components/guardados-pendientes.tsx`).
  */
 export function ErrorDeGuardado({
   error,
@@ -22,11 +27,18 @@ export function ErrorDeGuardado({
   onCargarOtro,
 }: {
   error: ErrorConLugar | null;
-  guardado?: { error: ErrorConLugar | null; ofrecerCargarOtro: boolean };
+  guardado?: { error: ErrorConLugar | null; ofrecerCargarOtro: boolean; estado?: { clave: string | null } };
   ocupado?: boolean;
   onCargarOtro?: () => void;
 }) {
   const pendiente = ocupado ? null : (guardado?.error ?? null);
+  const clave = pendiente ? (guardado?.estado?.clave ?? null) : null;
+  // Qué quedó anotado de esta clave; `""` si nada.
+  const anotada = useSyncExternalStore(
+    suscribirLibreta,
+    () => pendienteDe(clave)?.operacion ?? "",
+    () => "",
+  );
   const mensaje = error?.mensaje ?? pendiente?.mensaje;
   const lugar = error?.lugar ?? pendiente?.lugar;
   const otro = !ocupado && guardado?.ofrecerCargarOtro ? onCargarOtro : undefined;
@@ -39,6 +51,13 @@ export function ErrorDeGuardado({
           Cargar otro
         </button>
       )}
+      {anotada && (
+        <p className="text-[14px] text-text-muted">
+          {anotada === "actualizar_costo_lote_vigente"
+            ? "Si salís, te queda un aviso."
+            : "Si salís, te queda un aviso para reintentar."}
+        </p>
+      )}
       {lugar && (
         <>
           <Link
@@ -50,7 +69,9 @@ export function ErrorDeGuardado({
           >
             Abrir {lugar.nombre}
           </Link>
-          <p className="text-[14px] text-text-muted">Si salís de esta pantalla, lo que cargaste se pierde.</p>
+          {!anotada && (
+            <p className="text-[14px] text-text-muted">Si salís de esta pantalla, lo que cargaste se pierde.</p>
+          )}
         </>
       )}
     </div>

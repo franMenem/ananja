@@ -105,7 +105,7 @@ export function VentaCoordinador({
   className,
 }: VentaCoordinadorProps) {
   const [abierto, setAbierto] = useState(false);
-  const clave = useClaveGuardado<ArgsUnaVez<"registrar_venta_coordinador">, Campos>();
+  const clave = useClaveGuardado<ArgsUnaVez<"registrar_venta_coordinador">, Campos>({ aLaVista: abierto });
   function cerrar() {
     clave.cerrar();
     setAbierto(false);

@@ -9,7 +9,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { conLimite } from "@/lib/con-limite";
-import { esCorte, OPERACION_YA_GUARDADA } from "@/lib/dominio/corte";
+import { CANCELADA_POR_TIEMPO } from "@/lib/dominio/corte";
+import { conLibreta } from "@/lib/guardados-pendientes";
 import type { Database, Json } from "@/lib/types";
 
 /** La misma lista, escrita como constante, está dentro de la función de la
@@ -56,16 +57,29 @@ export type ResultadoUnaVez<O extends OperacionUnaVez> =
   | { data: RespuestaDe<O>; error: null }
   | { data: null; error: ErrorUnaVez };
 
-/** La base canceló por tiempo: no se sabe si quedó, se trata como corte. */
-const CANCELADA_POR_TIEMPO = "57014";
+export { resuelveCorte, resultadoDeGuardar, type ResultadoGuardado } from "@/lib/dominio/corte";
 
-/** Misma forma que `supabase.rpc`. Nunca lanza; a los 20 s devuelve un corte
- * (`error.code` vacío). */
+/**
+ * Misma forma que `supabase.rpc`. Nunca lanza; a los 20 s devuelve un corte
+ * (`error.code` vacío). Cada envío queda anotado en la libreta de guardados
+ * sin confirmar (`lib/guardados-pendientes.ts`); `falta` es el texto de lo que
+ * la pantalla iba a mandar después, por si hay que avisarlo.
+ */
 export async function guardarUnaVez<O extends OperacionUnaVez>(
   supabase: SupabaseClient<Database>,
   clave: string,
   operacion: O,
   args: NoInfer<ArgsUnaVez<O>>,
+  falta?: string,
+): Promise<ResultadoUnaVez<O>> {
+  return conLibreta({ clave, operacion, args, falta }, () => mandar(supabase, clave, operacion, args));
+}
+
+async function mandar<O extends OperacionUnaVez>(
+  supabase: SupabaseClient<Database>,
+  clave: string,
+  operacion: O,
+  args: ArgsUnaVez<O>,
 ): Promise<ResultadoUnaVez<O>> {
   let pedido: PromiseLike<{ data: unknown; error: Partial<ErrorUnaVez> | null }>;
   try {
@@ -89,24 +103,4 @@ export async function guardarUnaVez<O extends OperacionUnaVez>(
       hint: error.hint ?? "",
     },
   };
-}
-
-/**
- * ¿Este error prueba que el primer intento (el que se cortó) NO quedó? Solo un
- * error de negocio devuelto por `guardar_una_vez`: `P0001` o las clases 22 y
- * 23. Un 42501 (sesión perdida), un 57014 o un `PGRST…` no prueban nada, y
- * tampoco `CLAVE_INVALIDA`: la clave existe, pero la guardó otro usuario.
- */
-export function resuelveCorte(error: { code?: string | null; message?: string }): boolean {
-  if (error.message === "CLAVE_INVALIDA") return false;
-  return /^(P0001|2[23][0-9A-Z]{3})$/.test(error.code ?? "");
-}
-
-export type ResultadoGuardado = "exito" | "corte" | "ya_guardada" | "error";
-
-export function resultadoDeGuardar(error: { code?: string | null; message?: string } | null): ResultadoGuardado {
-  if (!error) return "exito";
-  if (error.message === OPERACION_YA_GUARDADA) return "ya_guardada";
-  if (esCorte(error) || error.code === CANCELADA_POR_TIEMPO) return "corte";
-  return "error";
 }

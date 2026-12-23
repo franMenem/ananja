@@ -159,7 +159,7 @@ function BotonEntregar({
 }) {
   const [abierto, setAbierto] = useState(false);
   // La hoja se desmonta al cerrar: la clave y el corte sin resolver viven acá.
-  const clave = useClaveGuardado<ArgsUnaVez<"registrar_entrega_revendedor">, CamposEntrega>();
+  const clave = useClaveGuardado<ArgsUnaVez<"registrar_entrega_revendedor">, CamposEntrega>({ aLaVista: abierto });
   function cerrar() {
     clave.cerrar();
     setAbierto(false);

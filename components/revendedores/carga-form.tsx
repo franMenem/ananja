@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { MensajeError } from "@/components/ui/campo";
 import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
@@ -33,6 +33,7 @@ import {
   type TextosCarga,
 } from "@/lib/dominio/carga-revendedor";
 import { formatFecha } from "@/lib/fechas";
+import { marcarALaVista } from "@/lib/guardados-pendientes";
 import type { LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
 import { NEGOCIO, envase } from "@/lib/negocio";
 import type { EntregaItemFifo, VentaFifo } from "@/lib/dominio/revendedor-stock";
@@ -104,6 +105,8 @@ export function CargaForm({
   hoy,
 }: CargaFormProps) {
   const [clave] = useState(() => crypto.randomUUID());
+  // Con el formulario a la vista, su guardado no se avisa arriba.
+  useEffect(() => marcarALaVista(clave), [clave]);
 
   const entrega = useEntregaCarga({ productos, lotes, hoy, activaInicial: seccionInicial === "entrega" });
 

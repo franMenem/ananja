@@ -79,8 +79,8 @@ export function useAccionRapidaMonto<O extends OperacionMonto>({
   onOk,
 }: UseAccionRapidaMontoArgs<O>) {
   const enviando = useRef(false);
-  const clave = useClaveGuardado<ArgsUnaVez<O>>();
   const [abierto, setAbierto] = useState(false);
+  const clave = useClaveGuardado<ArgsUnaVez<O>>({ aLaVista: abierto });
   const [monto, setMonto] = useState(formatMontoDisplay(montoInicialCentavos));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -12,6 +12,7 @@ import { AvisoCarga } from "@/components/ui/aviso-carga";
 import { useCarga } from "@/components/ui/use-carga";
 import { listarCategoriasActivas, obtenerCategoria, type CategoriaGasto } from "@/lib/data/gastos";
 import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { borrarPendiente } from "@/lib/guardados-pendientes";
 import { createClient } from "@/lib/supabase/client";
 
 const NUEVA_VALUE = "__nueva__";
@@ -51,7 +52,7 @@ export function CategoriaSelect({
   const [newName, setNewName] = useState("");
   const envio = useEnvio();
   const saving = envio.ocupado;
-  const clave = useClaveGuardado<ArgsUnaVez<"crear_categoria_gasto">>();
+  const clave = useClaveGuardado<ArgsUnaVez<"crear_categoria_gasto">>({ aLaVista: adding });
 
   useEffect(() => {
     onAltaAbierta?.(adding);
@@ -85,6 +86,8 @@ export function CategoriaSelect({
       setAdding(true);
       return;
     }
+    // Elegir una de la lista da el alta cortada por resuelta.
+    borrarPendiente(clave.estado.clave);
     clave.renovar();
     setNewName("");
     setError(null);

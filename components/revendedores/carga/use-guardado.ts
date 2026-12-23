@@ -15,8 +15,20 @@ import {
 } from "@/lib/dominio/carga-revendedor";
 import type { ContextoAvisoStock } from "@/lib/dominio/aviso-stock";
 import { conLimite } from "@/lib/con-limite";
-import { registrarCargaRevendedor } from "@/lib/revendedores";
+import { conLibreta } from "@/lib/guardados-pendientes";
+import { registrarCargaRevendedor, type RegistrarCargaArgs } from "@/lib/revendedores";
 import { createClient } from "@/lib/supabase/client";
+
+/** El envío de "Cargar movimiento" (idempotente por su clave desde 0043), con
+ * su límite de tiempo y anotado en la libreta. Lo usa también "Reintentar" del
+ * aviso de guardados sin confirmar. */
+export function enviarCarga(supabase: ReturnType<typeof createClient>, args: RegistrarCargaArgs) {
+  const { vendedorId, clave, pedido } = args;
+  return conLibreta(
+    { clave, operacion: "registrar_carga_revendedor", args: { p_vendedor_id: vendedorId, ...pedido } },
+    () => conLimite(registrarCargaRevendedor(supabase, args)),
+  );
+}
 
 /**
  * Flujo de guardado de `CargaForm`, después de "Revisar todo": arma el
@@ -80,9 +92,7 @@ export function useGuardadoCarga({
     try {
       const supabase = createClient();
       const pedido = armarPedidoCarga(aGuardar);
-      const { error: rpcError } = await conLimite(
-        registrarCargaRevendedor(supabase, { vendedorId, clave, pedido }),
-      );
+      const { error: rpcError } = await enviarCarga(supabase, { vendedorId, clave, pedido });
 
       if (rpcError) {
         alFallar();

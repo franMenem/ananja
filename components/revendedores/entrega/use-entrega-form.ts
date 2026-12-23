@@ -94,6 +94,9 @@ function avisoDevolucion(details: string | undefined): AvisoStock {
  * entrega, no una devolución) → `registrar_entrega_revendedor`. Se movió tal
  * cual estaba, sin cambiar mensajes, condiciones ni el payload del RPC.
  */
+/** Lo que dice el aviso de guardados sin confirmar si la entrega sí quedó. */
+const FALTA_DEGUSTACION = "La degustación no se cargó: cargala desde la feria.";
+
 export function useEntregaForm({
   vendedorId,
   productos,
@@ -478,6 +481,7 @@ export function useEntregaForm({
         claveEntrega.clave(),
         "registrar_entrega_revendedor",
         envio.args,
+        envio.intento.degustacion.length > 0 ? FALTA_DEGUSTACION : undefined,
       );
       const que = claveEntrega.recibir(rpcError, envio, lugar);
 

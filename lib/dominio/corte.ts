@@ -26,6 +26,29 @@ export function esCorte(error: { code?: string | null }): boolean {
   return !error.code;
 }
 
+/** `statement_timeout` / cancelación: en un guardado se trata como un corte. */
+export const CANCELADA_POR_TIEMPO = "57014";
+
+/**
+ * ¿Este error prueba que el primer intento (el que se cortó) NO quedó? Solo un
+ * error de negocio devuelto por `guardar_una_vez`: `P0001` o las clases 22 y
+ * 23. Un 42501 (sesión perdida), un 57014 o un `PGRST…` no prueban nada, y
+ * tampoco `CLAVE_INVALIDA`: la clave existe, pero la guardó otro usuario.
+ */
+export function resuelveCorte(error: { code?: string | null; message?: string }): boolean {
+  if (error.message === "CLAVE_INVALIDA") return false;
+  return /^(P0001|2[23][0-9A-Z]{3})$/.test(error.code ?? "");
+}
+
+export type ResultadoGuardado = "exito" | "corte" | "ya_guardada" | "error";
+
+export function resultadoDeGuardar(error: { code?: string | null; message?: string } | null): ResultadoGuardado {
+  if (!error) return "exito";
+  if (error.message === OPERACION_YA_GUARDADA) return "ya_guardada";
+  if (esCorte(error) || error.code === CANCELADA_POR_TIEMPO) return "corte";
+  return "error";
+}
+
 export function mensajeCorte(lugar: LugarCorte): string {
   return `Se cortó la conexión y no sabemos si quedó guardado. Fijate en ${lugar.nombre} antes de repetir.`;
 }

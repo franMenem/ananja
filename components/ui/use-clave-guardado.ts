@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   MENSAJE_CORTE_EDITADO,
@@ -9,6 +9,7 @@ import {
   type LugarCorte,
 } from "@/lib/dominio/corte";
 import { resuelveCorte, resultadoDeGuardar, type ResultadoGuardado } from "@/lib/guardar-una-vez";
+import { marcarALaVista } from "@/lib/guardados-pendientes";
 
 /**
  * Clave contra duplicados de UN formulario y corte sin resolver. La clave vive
@@ -39,6 +40,11 @@ import { resuelveCorte, resultadoDeGuardar, type ResultadoGuardado } from "@/lib
  *
  * Una validación local o una foto que no subió no pasan por acá: el corte
  * sigue vigente.
+ *
+ * Mientras el hook está montado, su clave cuenta como "a la vista" y el aviso
+ * de guardados sin confirmar no la muestra. Si el hook vive en el PADRE de una
+ * hoja, se le pasa `aLaVista` con la hoja abierta: al cerrarla con un corte,
+ * aparece el aviso.
  */
 export type EstadoClave<E, B = unknown> = {
   clave: string | null;
@@ -95,13 +101,17 @@ export function siguienteClave<E, B>(estado: EstadoClave<E, B>, evento: EventoCl
   }
 }
 
-export function useClaveGuardado<E, B = never>() {
+export function useClaveGuardado<E, B = never>({ aLaVista = true }: { aLaVista?: boolean } = {}) {
   // El ref es la fuente de verdad (se lee en el mismo tick, y sirve aunque el
   // objeto viaje como prop a una hoja); el state solo vuelve a renderizar.
   const ref = useRef<EstadoClave<E, B>>(CLAVE_LIMPIA);
   const [estado, setEstado] = useState<EstadoClave<E, B>>(CLAVE_LIMPIA);
   // Valores fijados al primer envío (una fecha armada con la hora actual).
   const fijados = useRef(new Map<string, unknown>());
+
+  useEffect(() => {
+    if (aLaVista && estado.clave) return marcarALaVista(estado.clave);
+  }, [aLaVista, estado.clave]);
 
   function aplicar(evento: EventoClave<E, B>) {
     const siguiente = siguienteClave(ref.current, evento);

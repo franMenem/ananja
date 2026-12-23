@@ -73,7 +73,7 @@ export function AjustarSaldoButton({
   const [fecha, setFecha] = useState(hoyISO());
   const [nota, setNota] = useState("");
   const envio = useEnvio();
-  const c = useClaveGuardado<ArgsUnaVez<"crear_ajuste_caja">>();
+  const c = useClaveGuardado<ArgsUnaVez<"crear_ajuste_caja">>({ aLaVista: open });
   const saving = envio.ocupado;
   const recordarFoco = useDevolverFoco(saving);
   const [error, setError] = useState<string | null>(null);

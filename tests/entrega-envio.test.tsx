@@ -42,6 +42,8 @@ vi.mock("@/lib/revendedores", () => ({ buscarCargasParecidas: () => buscar() }))
 
 import { EntregaForm } from "@/components/revendedores/entrega-form";
 import type { LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
+import { leerPendientes } from "@/lib/guardados-pendientes";
+import { recordarPersona } from "@/lib/sesion-vencida";
 import type { Tables } from "@/lib/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -243,5 +245,27 @@ describe("entrega de feria con degustación: los tres cortes", () => {
     expect(el!.textContent).toContain(REINTENTAR);
     expect(el!.textContent).not.toContain(SIN_CARGAR);
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("entrega de feria cortada: lo que queda anotado", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    recordarPersona({ userId: "u1", email: null });
+  });
+
+  it.each([
+    [true, "La degustación no se cargó: cargala desde la feria."],
+    [false, undefined],
+  ])("con degustación: %s", async (conDegustacion, falta) => {
+    await montar({ feriaId: "f1", volverHref: "/ferias/f1" });
+    await sumar();
+    if (conDegustacion) await tocar("Sumar una unidad de Botella 500 ml para degustación");
+    await enviarFormulario();
+    rpc.mockResolvedValueOnce(CORTE);
+    await clic("Confirmar entrega");
+    const [entrada] = leerPendientes("u1");
+    expect(entrada).toMatchObject({ operacion: "registrar_entrega_revendedor", estado: "corte" });
+    expect(entrada.falta).toBe(falta);
   });
 });
