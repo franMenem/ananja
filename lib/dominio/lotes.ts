@@ -18,7 +18,7 @@ import {
 } from "@/lib/dominio/costos-lote";
 import { evaluarNumero } from "@/lib/dominio/calculo-monto";
 import { etiquetaConceptoPago, type ConceptoPago } from "@/lib/dominio/gastos";
-import { formatCentavos, formatMonto, parseMontoInput } from "@/lib/money";
+import { formatCentavos, formatMonto, formatMontoDisplay, parseMontoInput } from "@/lib/money";
 import type { Database } from "@/lib/types";
 
 /** Precio + envío de UN insumo de etiqueta (frente o reverso son insumos
@@ -973,6 +973,66 @@ export function montosInicialesRevision(args: {
   }
 
   return montos;
+}
+
+/** Lo que "Revisá el pedido" tenía puesto al salir, para devolverlo al
+ * reabrirlo. */
+export interface RevisionRecordada {
+  /** Textos tal cual, por clave de redondeo. */
+  montos: Record<string, string>;
+  /** Claves con el campo "Monto real" a la vista. */
+  abiertos: string[];
+  /** Claves cerradas con "Usar el calculado" y no vueltas a escribir: lo
+   * guardado no revive. */
+  cerradas: string[];
+  /** Calculado sin redondeos de cada clave con el que se puso todo eso. */
+  calculados: Record<string, number>;
+}
+
+/** Calculado sin redondeos de cada clave con "Monto real". */
+export function calculadosPorClave(entrada: CalcularPedidoInput): Record<string, number> {
+  const calculo = calcularPedido({ ...entrada, redondeos: null });
+  const resultado: Record<string, number> = {};
+  for (const envase of calculo.envases) resultado[claveEnvase(envase.productoId)] = envase.calculadoCentavos;
+  if (calculo.transporte?.modo === "porcentaje") {
+    resultado[CLAVE_TRANSPORTE] = calculo.transporte.calculadoCentavos;
+  }
+  return resultado;
+}
+
+/**
+ * Con qué arranca "Revisá el pedido": lo recordado de una clave se conserva
+ * solo si existe y su calculado sin redondeos es el mismo, y manda sobre
+ * `montosIniciales` (lo guardado, ver `montosInicialesRevision`). Lo cerrado
+ * no revive; lo que se cayó vuelve a `montosIniciales`. `cambioLaCuenta`: se
+ * cayó algún monto que estaba a la vista.
+ */
+export function revisionAlReabrir(args: {
+  entrada: CalcularPedidoInput;
+  montosIniciales: Record<string, number>;
+  recordada: RevisionRecordada | null;
+}): { montos: Record<string, string>; abiertos: string[]; cerradas: string[]; cambioLaCuenta: boolean } {
+  const { entrada, montosIniciales, recordada } = args;
+  const cerradas = recordada?.cerradas ?? [];
+  const montos: Record<string, string> = {};
+  const abiertos = new Set<string>();
+  for (const [clave, monto] of Object.entries(montosIniciales)) {
+    if (cerradas.includes(clave)) continue;
+    montos[clave] = formatMontoDisplay(monto);
+    abiertos.add(clave);
+  }
+  if (!recordada) return { montos, abiertos: [...abiertos], cerradas, cambioLaCuenta: false };
+
+  const calculados = calculadosPorClave(entrada);
+  const vigente = (clave: string) =>
+    clave in calculados && calculados[clave] === recordada.calculados[clave];
+  for (const clave of recordada.abiertos) {
+    if (!vigente(clave)) continue;
+    abiertos.add(clave);
+    if (clave in recordada.montos) montos[clave] = recordada.montos[clave];
+  }
+  const cambioLaCuenta = Object.keys(recordada.montos).some((clave) => !vigente(clave));
+  return { montos, abiertos: [...abiertos], cerradas, cambioLaCuenta };
 }
 
 /** Un concepto pagable del pedido para "Registrar pago" y el detalle del

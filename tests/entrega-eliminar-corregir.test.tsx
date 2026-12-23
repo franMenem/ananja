@@ -20,6 +20,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 const rpc = vi.fn();
+const leerLotes = vi.fn();
+vi.mock("@/lib/data/lotes", () => ({ leerLotesConStock: () => leerLotes() }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
 
 let caja: HTMLDivElement;
@@ -27,6 +29,7 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   rpc.mockReset();
+  leerLotes.mockReset();
   router.refresh.mockReset();
   router.push.mockReset();
   caja = document.createElement("div");
@@ -176,6 +179,92 @@ describe("CorregirEntregaForm", () => {
     expect(fecha().min).toBe("2020-01-01");
     pintar({ fechaOriginal: "2019-05-05" });
     expect(fecha().min).toBe("");
+  });
+
+  describe("si el depósito cambió mientras tanto", () => {
+    const DEPOSITO = "El depósito cambió. Tocá Cancelar y mirá los renglones marcados.";
+    const items = [
+      { id: "a", productoId: "p", loteId: "L1", cantidad: 2, costoCentavos: 10000, vendidas: 0 },
+      { id: "b", productoId: "p", loteId: "L2", cantidad: 2, costoCentavos: 20000, vendidas: 0 },
+    ];
+    const leido = (quedanL1: number, quedanL2: number) => [
+      { ...base.lotes[0], quedan: quedanL1 },
+      { ...base.lotes[1], quedan: quedanL2 },
+    ];
+    const rechazo = (message: string) =>
+      rpc.mockResolvedValue({ error: { message, code: "P0001", details: JSON.stringify({ disponible: 1 }) } });
+
+    async function subirLosDosYGuardar() {
+      pintar({ items });
+      for (const n of [1, 2]) {
+        const mas = caja.querySelector<HTMLButtonElement>(`button[aria-label="Sumar una unidad del renglón ${n}"]`)!;
+        act(() => mas.click());
+        act(() => mas.click());
+      }
+      await tocar("Guardar cambios");
+      await tocar("Sí, guardar");
+    }
+    const alerta = () => document.querySelector('[role="dialog"] [role="alert"]')!.textContent;
+    const cantidades = () => [...caja.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]')].map((i) => i.value);
+
+    it.each(["STOCK_LOTE_INSUFICIENTE", "STOCK_INSUFICIENTE"])(
+      "%s: relee y marca todos los renglones, sin tocar cantidades ni fecha",
+      async (codigo) => {
+        rechazo(codigo);
+        leerLotes.mockResolvedValue({ data: leido(1, 0), error: null });
+        await subirLosDosYGuardar();
+        expect(alerta()).toBe(DEPOSITO);
+        await tocar("Cancelar");
+        expect(caja.textContent).toContain("De ese pedido queda 1 en el depósito.");
+        expect(caja.textContent).toContain("De ese pedido quedan 0 en el depósito.");
+        expect(boton("Guardar cambios").disabled).toBe(true);
+        expect(cantidades()).toEqual(["4", "4"]);
+        expect(caja.querySelector<HTMLInputElement>('input[type="date"]')!.value).toBe("2026-10-01");
+      },
+    );
+
+    it("un pedido que ya no viene en la lectura se marca igual", async () => {
+      rechazo("STOCK_LOTE_INSUFICIENTE");
+      leerLotes.mockResolvedValue({ data: [leido(9, 9)[0]], error: null });
+      await subirLosDosYGuardar();
+      expect(alerta()).toBe(DEPOSITO);
+      await tocar("Cancelar");
+      expect(caja.textContent).toContain("De ese pedido quedan 0 en el depósito.");
+      expect(selects()[3].value).toBe("L2");
+    });
+
+    it("con error en la lectura no usa lo que vino", async () => {
+      rechazo("STOCK_LOTE_INSUFICIENTE");
+      leerLotes.mockResolvedValue({ data: [], error: "No se pudo cargar el stock del depósito." });
+      await subirLosDosYGuardar();
+      expect(alerta()).toBe("De ese pedido queda 1 en el depósito.");
+      await tocar("Cancelar");
+      expect(caja.textContent).not.toContain("quedan 0");
+      expect(selects()[1].textContent).toContain("quedan 5");
+    });
+
+    it("si la relectura no marca nada queda el texto de siempre", async () => {
+      rechazo("STOCK_LOTE_INSUFICIENTE");
+      leerLotes.mockResolvedValue({ data: leido(9, 9), error: null });
+      await subirLosDosYGuardar();
+      expect(alerta()).toBe("De ese pedido queda 1 en el depósito.");
+    });
+
+    it("una relectura colgada corta a los 5 s y deja el texto de siempre", async () => {
+      vi.useFakeTimers();
+      rechazo("STOCK_LOTE_INSUFICIENTE");
+      leerLotes.mockReturnValue(new Promise(() => {}));
+      await subirLosDosYGuardar();
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(alerta()).toBe("De ese pedido queda 1 en el depósito.");
+      vi.useRealTimers();
+    });
+
+    it("otro rechazo no relee", async () => {
+      rechazo("FERIA_CERRADA");
+      await subirLosDosYGuardar();
+      expect(leerLotes).not.toHaveBeenCalled();
+    });
   });
 
   it("si la entrega cambió lo dice, ofrece volver a abrirla y los datos quedan", async () => {

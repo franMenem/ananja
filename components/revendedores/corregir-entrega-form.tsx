@@ -11,10 +11,13 @@ import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { Campo, Entrada, MensajeError, Selector } from "@/components/ui/campo";
 import { Tarjeta } from "@/components/ui/tarjeta";
 import { useConfirmacion } from "@/components/ui/use-confirmacion";
+import { conLimite } from "@/lib/con-limite";
+import { leerLotesConStock } from "@/lib/data/lotes";
 import {
   armarPedidoCorreccion,
   cambiaPedido,
   FECHA_MINIMA_ENTREGA,
+  lotesReleidos,
   renglonesIniciales,
   resumenDeposito,
   revisarCorreccion,
@@ -30,6 +33,9 @@ import { createClient } from "@/lib/supabase/client";
 
 /** Un precio nunca se parte entre "$" y el número. */
 const precio = (centavos: number) => <span className="whitespace-nowrap">{formatCentavos(centavos)}</span>;
+
+const LIMITE_RELECTURA_MS = 5_000;
+const MENSAJE_DEPOSITO_CAMBIO = "El depósito cambió. Tocá Cancelar y mirá los renglones marcados.";
 
 export type CorregirEntregaFormProps = {
   entregaId: string;
@@ -48,7 +54,7 @@ export function CorregirEntregaForm({
   fechaOriginal,
   items,
   productos,
-  lotes,
+  lotes: lotesAlAbrir,
   primeraVenta,
   hoy,
   fichaHref,
@@ -58,6 +64,8 @@ export function CorregirEntregaForm({
   const [fecha, setFecha] = useState(fechaOriginal);
   const [renglones, setRenglones] = useState(() => renglonesIniciales(items));
   const [desactualizada, setDesactualizada] = useState(false);
+  // Se releen si la base dice que el depósito ya no alcanza.
+  const [lotes, setLotes] = useState(lotesAlAbrir);
 
   const revision = revisarCorreccion({ items, renglones, lotes, fecha, fechaOriginal, primeraVenta, hoy });
   const resumen = resumenDeposito(revision);
@@ -80,6 +88,19 @@ export function CorregirEntregaForm({
     cambiar(itemId, { productoId, loteId });
   }
 
+  /** La base nombra un solo faltante: se relee el depósito para marcarlos
+   * todos. `true` si con lo nuevo quedó algún renglón marcado. */
+  async function releerDeposito(): Promise<boolean> {
+    const lectura = await conLimite(leerLotesConStock(createClient()), LIMITE_RELECTURA_MS);
+    // Con error los datos pueden venir por la mitad: no se usan.
+    if (lectura.error !== null || !lectura.data) return false;
+    const nuevos = lotesReleidos(lotes, lectura.data);
+    setLotes(nuevos);
+    return (
+      revisarCorreccion({ items, renglones, lotes: nuevos, fecha, fechaOriginal, primeraVenta, hoy }).errores.size > 0
+    );
+  }
+
   function guardar() {
     setDesactualizada(false);
     return confirmacion.confirmar(
@@ -91,6 +112,9 @@ export function CorregirEntregaForm({
         if (!error) return null;
         lanzarSiEsCorte(error);
         if (error.message === "ENTREGA_CAMBIO" || error.message === "ITEM_DESCONOCIDO") setDesactualizada(true);
+        if (error.message === "STOCK_LOTE_INSUFICIENTE" || error.message === "STOCK_INSUFICIENTE") {
+          if (await releerDeposito()) return MENSAJE_DEPOSITO_CAMBIO;
+        }
         return textoErrorEntrega(error, { accion: "corregir", tipo: "entrega", hoy });
       },
       {

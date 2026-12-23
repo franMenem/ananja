@@ -72,7 +72,11 @@ export default async function ConfirmarPage({ searchParams }: PageProps<"/auth/c
           <p className="text-[16px] text-text-muted">{textos.texto}</p>
         </div>
 
-        <BotonEnviar texto={textos.boton} textoEnviando="Un momento…" />
+        <BotonEnviar
+          texto={textos.boton}
+          textoEnviando="Un momento…"
+          avisoDemora="Está tardando. Si no avanza, recargá la página. Si el link ya se usó, pedí uno nuevo desde el ingreso."
+        />
       </form>
     </AuthShell>
   );

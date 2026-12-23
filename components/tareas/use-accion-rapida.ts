@@ -13,8 +13,6 @@ type OpcionesEjecutar = {
    * acá" (otra persona ya lo resolvió) — en vez de mostrarse como error,
    * disparan `onExito` igual que un guardado exitoso, sin mensaje. */
   codigosSilenciosos?: string[];
-  /** Qué decir si venció o se cortó (no se sabe si se hizo). */
-  mensajeSinRespuesta?: string;
   /** Se llama tanto en el éxito real como en un código silencioso — el
    * caller decide qué cerrar/refrescar (`cerrar()`, `refrescarTareas()`,
    * `router.refresh()`, resets propios como `motivo`). */
@@ -67,7 +65,7 @@ export function useAccionRapida() {
       setError(
         conocido ||
           (esCorte(rpcError) || rpcError.code === "57014"
-            ? (opts.mensajeSinRespuesta ?? MENSAJE_NO_SABEMOS)
+            ? MENSAJE_NO_SABEMOS
             : opts.mensajeErrorGenerico),
       );
       return;
