@@ -83,6 +83,7 @@ import {
   MENSAJE_CORTE_REINTENTAR,
   MENSAJE_SUBIDA_FALLIDA_CON_CORTE,
 } from "@/lib/dominio/corte";
+import { estaALaVista } from "@/lib/guardados-pendientes";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -156,6 +157,16 @@ async function cortarVenta(modo: "corte-guardado" | "corte-perdido" = "corte-gua
 }
 
 describe("venta de coordinadora", () => {
+  it("con la hoja cerrada la clave deja de estar a la vista; reabierta, vuelve", async () => {
+    await cortarVenta();
+    const clave = base.pedidos[0].p_clave;
+    expect(estaALaVista(clave)).toBe(true);
+    await tocar("Cancelar");
+    expect(estaALaVista(clave)).toBe(false);
+    await tocar("Vendí yo");
+    expect(estaALaVista(clave)).toBe(true);
+  });
+
   it("corte: Reintentar manda lo mismo, y p_grupo_id es la clave", async () => {
     await cortarVenta("corte-perdido");
     expect(texto()).toContain(MENSAJE_CORTE_REINTENTAR);
@@ -249,6 +260,14 @@ async function cortarEntrega() {
 }
 
 describe("entrega de coordinadora", () => {
+  it("con la hoja cerrada la clave deja de estar a la vista", async () => {
+    await cortarEntrega();
+    const clave = base.pedidos[0].p_clave;
+    expect(estaALaVista(clave)).toBe(true);
+    await tocar("Cancelar");
+    expect(estaALaVista(clave)).toBe(false);
+  });
+
   it.each([
     ["stock bajado", 1],
     ["stock agotado", 0],

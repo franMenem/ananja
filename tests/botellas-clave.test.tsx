@@ -79,6 +79,7 @@ vi.mock("@/components/comprobante-form/seccion-foto", () => ({ SeccionFoto: () =
 
 import { ComprobanteForm } from "@/components/comprobante-form";
 import { ParticipanteFeria } from "@/components/ferias/participante-feria";
+import { estaALaVista } from "@/lib/guardados-pendientes";
 import { EntregaForm } from "@/components/revendedores/entrega-form";
 import { LoteForm } from "@/components/stock/lote-form";
 import { MovimientoForm } from "@/components/stock/movimiento-form";
@@ -322,6 +323,19 @@ describe.each(PANTALLAS)("$nombre", (p) => {
     expect(pedidos).toHaveLength(2);
     expect(pedidos[1].p_clave).toBe(pedidos[0].p_clave);
     expect(pedidos[1].p_args).toEqual({ ...pedidos[0].p_args, p_permitir_negativo: true });
+  });
+});
+
+describe("hoja de degustación de la feria", () => {
+  it("cerrada con un corte, la clave deja de estar a la vista (la toma el aviso)", async () => {
+    const p = PANTALLAS.find((x) => x.operacion === "feria_cargar_degustacion")!;
+    await p.cargar();
+    perderRespuesta = true;
+    await p.enviar();
+    const clave = pedidos[0].p_clave;
+    expect(estaALaVista(clave)).toBe(true);
+    await clic(() => boton("Cancelar"));
+    expect(estaALaVista(clave)).toBe(false);
   });
 });
 

@@ -38,6 +38,7 @@ vi.mock("@/lib/data/gastos", () => ({
 }));
 
 import { CategoriaSelect } from "@/app/(app)/gastos/categoria-select";
+import { estaALaVista } from "@/lib/guardados-pendientes";
 import { ClienteForm } from "@/components/cliente-form";
 import { ClienteSelect } from "@/components/cliente-select";
 import { FeriaForm } from "@/components/ferias/feria-form";
@@ -230,6 +231,16 @@ describe.each(CASOS)("alta de $nombre", (caso) => {
     await act(async () => vi.advanceTimersByTime(20_000));
     expect(boton("Reintentar").disabled).toBe(false);
     expect(document.body.textContent).toContain(MENSAJE_CORTE_REINTENTAR);
+  });
+});
+
+describe("alta de categoría plegada", () => {
+  it("cancelada con un corte, la clave deja de estar a la vista (la toma el aviso)", async () => {
+    await hastaElCorte(CASOS.find((c) => c.operacion === "crear_categoria_gasto")!);
+    const clave = pedidos()[0].p_clave;
+    expect(estaALaVista(clave)).toBe(true);
+    await clic("Cancelar");
+    expect(estaALaVista(clave)).toBe(false);
   });
 });
 
