@@ -19,9 +19,6 @@ export const EN_MOVIMIENTOS: LugarCorte = { nombre: "Movimientos", href: "/stock
 export const enLaFicha = (vendedorId: string): LugarCorte => ({ nombre: "la ficha", href: `/revendedores/${vendedorId}` });
 export const enLaFeria = (feriaId: string): LugarCorte => ({ nombre: "la feria", href: `/ferias/${feriaId}` });
 
-/** Código de `?errorDegustacion=` cuando no se sabe si la degustación quedó. */
-export const CODIGO_CORTE = "CORTE";
-
 /** `guardar_una_vez`: esa clave ya guardó OTRO pedido. */
 export const OPERACION_YA_GUARDADA = "OPERACION_YA_GUARDADA";
 
@@ -58,10 +55,10 @@ export const MENSAJE_SUBIDA_FALLIDA_CON_CORTE =
 export const MENSAJE_CORTE_REPETIBLE =
   "Se cortó la conexión y no sabemos si quedó guardado. Podés probar de nuevo: no se duplica.";
 
-/** Hoja de confirmación que venció o se cortó. Se pide recargar a mano: tras un
- * corte no se llama a `router.refresh()`, porque si la red sigue mal Next
+/** Hoja de confirmación que venció o se cortó. Se pide salir y volver (en la
+ * app instalada puede no haber botón de recargar): tras un corte no se llama a `router.refresh()`, porque si la red sigue mal Next
  * recarga la página entera y se pierde lo escrito. */
-export const MENSAJE_NO_SABEMOS = "No sabemos si se hizo. Recargá la página y fijate antes de repetir.";
+export const MENSAJE_NO_SABEMOS = "No sabemos si se hizo. Antes de repetir, salí de esta pantalla, volvé a entrar y fijate.";
 /** Server Action que venció: no se reintenta (quedaría en cola). */
 export const MENSAJE_NO_SABEMOS_RECARGA = "No sabemos si se hizo. Recargá la página y fijate.";
 

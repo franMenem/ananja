@@ -19,7 +19,7 @@ import {
 } from "@/lib/dominio/devolucion";
 import { avisoStock, type AvisoStock, mensajeFaltaDegustacion } from "@/lib/dominio/aviso-stock";
 import { buscarProductoConLotesDescuadrados } from "@/lib/dominio/comprobantes";
-import { CODIGO_CORTE, enLaFeria, enLaFicha, esCorte } from "@/lib/dominio/corte";
+import { enLaFeria, enLaFicha, esCorte } from "@/lib/dominio/corte";
 import { guardarUnaVez, resultadoDeGuardar, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { ERRORES_FERIA_EN_VENTA_PROPIA, mensajeErrorFeria } from "@/lib/dominio/feria";
@@ -51,6 +51,8 @@ const ERROR_AL_GUARDAR = "No se pudo guardar. Probá de nuevo.";
 const DEGUSTACION_AL_REINTENTAR = "Al reintentar también se carga la degustación.";
 const DEGUSTACION_AL_GUARDAR = "Al guardar también se carga la degustación.";
 // Ya estaba guardada: este formulario no la vuelve a mandar.
+// La entrega quedó y se cortó la degustación: lo que falta es solo eso.
+const ENTREGA_HECHA = "La entrega ya quedó guardada. Falta la degustación.";
 const DEGUSTACION_DESDE_LA_FERIA = "La degustación no se cargó: cargala desde la feria.";
 
 /** Todo lo que manda un guardado: el aviso lo guarda entero. */
@@ -141,8 +143,11 @@ export function useEntregaForm({
   // Dos claves: la entrega y la degustación son dos guardados.
   const claveEntrega = useClaveGuardado<EnvioEntrega>();
   const claveDegustacion = useClaveGuardado<EnvioDegustacion>();
-  // La entrega se cortó (o ya estaba) y la degustación ni se llegó a mandar.
-  const [degustacionSinMandar, setDegustacionSinMandar] = useState<"corte" | "ya_guardada" | null>(null);
+  // "corte" / "ya_guardada": la entrega se cortó (o ya estaba) y la degustación
+  // ni se llegó a mandar. "entrega_hecha": quedó la entrega, se cortó la otra.
+  const [degustacionSinMandar, setDegustacionSinMandar] = useState<
+    "corte" | "ya_guardada" | "entrega_hecha" | null
+  >(null);
   function editar() {
     claveEntrega.editar();
     claveDegustacion.editar();
@@ -441,7 +446,7 @@ export function useEntregaForm({
 
   async function enviar(intento: Intento, permitirNegativo: boolean) {
     if (!guardado.empezar()) return;
-    setDegustacionSinMandar(null);
+    setDegustacionSinMandar((antes) => (antes === "entrega_hecha" ? antes : null));
     const destino = volverHref ?? `/revendedores/${vendedorId}`;
     try {
       // Sin botellas para vender (solo degustación de feria): se salta la entrega.
@@ -450,6 +455,7 @@ export function useEntregaForm({
         if (degError) {
           // El corte y "ya estaba guardada" los muestra la clave.
           const que = resultadoDeGuardar(degError);
+          if (que === "ya_guardada") setDegustacionSinMandar(null);
           if (que === "error") {
             guardado.fallar(
               mensajeFaltaDegustacion(degError, { productos, lotes: lotesConStock }) ??
@@ -492,10 +498,19 @@ export function useEntregaForm({
         return;
       }
 
-      // La entrega ya está guardada. Si la degustación falla, se vuelve igual
-      // a la feria y el aviso del error se muestra ahí (`?errorDegustacion=`).
-      const degError = await cargarDegustacionDeFeria(envio.intento);
-      const codigoDeg = !degError ? null : esCorte(degError) ? CODIGO_CORTE : degError.message;
+      // La entrega ya está guardada: lo que quede por reintentar es solo la
+      // degustación, así que va sin las botellas.
+      const degError = await cargarDegustacionDeFeria({ ...envio.intento, items: [] });
+      if (degError && esCorte(degError)) {
+        // No se navega: sin red Next cargaría la página entera.
+        setCantidades(Object.fromEntries(productos.map((p) => [p.id, 0])));
+        setRevision(null);
+        setDegustacionSinMandar("entrega_hecha");
+        return;
+      }
+      // Si la base la rechazó, se vuelve igual a la feria y el aviso del error
+      // se muestra ahí (`?errorDegustacion=`).
+      const codigoDeg = degError?.message ?? null;
       guardado.completar();
       router.push(codigoDeg ? `${destino}?errorDegustacion=${encodeURIComponent(codigoDeg)}` : destino);
       router.refresh();
@@ -561,15 +576,17 @@ export function useEntregaForm({
     reintentar: claveEntrega.reintentar || claveDegustacion.reintentar,
     cargarOtro,
     notaDegustacion:
-      degustacionSinMandar === "ya_guardada"
-        ? DEGUSTACION_DESDE_LA_FERIA
-        : degustacionSinMandar === "corte"
-          ? claveEntrega.reintentar
-            ? DEGUSTACION_AL_REINTENTAR
-            : Object.values(degustacion).some((n) => n > 0)
-              ? DEGUSTACION_AL_GUARDAR
-              : null
-          : null,
+      degustacionSinMandar === "entrega_hecha"
+        ? ENTREGA_HECHA
+        : degustacionSinMandar === "ya_guardada"
+          ? DEGUSTACION_DESDE_LA_FERIA
+          : degustacionSinMandar === "corte"
+            ? claveEntrega.reintentar
+              ? DEGUSTACION_AL_REINTENTAR
+              : Object.values(degustacion).some((n) => n > 0)
+                ? DEGUSTACION_AL_GUARDAR
+                : null
+            : null,
     saving,
     bloqueado,
     error,

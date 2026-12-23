@@ -3,7 +3,7 @@
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 
 import { CategoriaSelect, MENSAJE_ALTA_ABIERTA } from "@/app/(app)/gastos/categoria-select";
 import { FormPage } from "@/components/app/form-page";
@@ -71,6 +71,9 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
     if (!abierta) setError((e) => (e === MENSAJE_ALTA_ABIERTA ? null : e));
   }, []);
 
+  /** Se cortó un guardado y todavía no se volvió a leer. */
+  const sinSaber = useRef(false);
+
   const borrado = useConfirmacion();
 
   // Fetch "puro": no toca estado de React, así se puede reutilizar tanto
@@ -81,8 +84,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
     return obtenerGasto(supabase, id);
   }
 
-  /** Los campos se llenan al abrir la edición: una lectura que llega después
-   * no pisa lo que se está escribiendo. */
+  /** Abre la edición con lo último que se leyó. */
   function editar(row: GastoRow) {
     setMonto(formatCentavos(row.monto_centavos).replace("$ ", ""));
     setCategoriaId(row.categoria_id);
@@ -100,10 +102,9 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
       setCarga({ estado: "cargando" });
       setError(null);
 
-      const resultado = await fetchGasto();
+      const resultado = await conLimite(fetchGasto());
       if (cancelled) return;
-
-      setCarga(resultado);
+      setCarga(esRespuestaCorte(resultado) ? { estado: "error" } : resultado);
     }
 
     load();
@@ -114,23 +115,23 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reintento]);
 
-  /** No se sabe si se guardó o se borró: traer lo que hay. Si tampoco se
-   * puede leer, queda lo que estaba a la vista. */
-  async function releer() {
-    const resultado = await conLimite(fetchGasto());
-    if (!esRespuestaCorte(resultado) && resultado.estado !== "error") setCarga(resultado);
+  /** Vuelve a leer desde cero. Mientras lee (o si no puede) no muestra lo
+   * viejo: editar encima de eso desharía lo recién guardado. */
+  function releer() {
+    sinSaber.current = false;
+    setReintento((n) => n + 1);
   }
 
   function cerrarBorrado() {
     const sinRespuesta = borrado.error === MENSAJE_NO_SABEMOS;
     borrado.cancelar();
-    if (sinRespuesta) void releer();
+    if (sinRespuesta) releer();
   }
 
   function cancelarEdicion() {
     setEditing(false);
     // Tras un corte se muestra lo que diga la base.
-    if (error === MENSAJE_CORTE_REPETIBLE) void releer();
+    if (sinSaber.current) releer();
     setError(null);
   }
 
@@ -175,13 +176,14 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
 
     if (updateError) {
       envio.liberar();
+      if (esCorte(updateError)) sinSaber.current = true;
       setError(esCorte(updateError) ? MENSAJE_CORTE_REPETIBLE : "No pudimos guardar los cambios. Intentá de nuevo.");
       return;
     }
 
-    await releer();
     envio.liberar();
     setEditing(false);
+    releer();
   }
 
   async function eliminar(): Promise<string | null> {
@@ -339,7 +341,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
 
           <FacturaGastoSeccion
             gastoId={gasto.id}
-            onReleer={() => void releer()}
+            onReleer={releer}
             imagenPath={gasto.imagen_path}
             isAdmin={isAdmin}
             onCambiada={(imagenPath) =>

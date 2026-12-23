@@ -308,7 +308,7 @@ describe("B7: detalle de un gasto", () => {
     expect(leerGasto).toHaveBeenCalledTimes(2);
   });
 
-  it("una lectura que llega tarde no pisa lo que se está escribiendo", async () => {
+  it("mientras relee no deja editar lo viejo, y si no puede leer lo dice", async () => {
     await montarDetalle();
     rpc.mockResolvedValue(CORTE);
     await clic("Eliminar gasto");
@@ -316,10 +316,33 @@ describe("B7: detalle de un gasto", () => {
     let llegar!: (r: unknown) => void;
     leerGasto.mockImplementation(() => new Promise((r) => (llegar = r)));
     await enLaHoja("Cancelar");
+    expect(boton("Editar gasto")).toBeUndefined();
+    await act(async () => llegar({ estado: "error" }));
+    expect(texto()).toContain("No se pudo cargar el gasto.");
+    expect(boton("Editar gasto")).toBeUndefined();
+  });
+
+  it("tras guardar, volver a editar arranca de lo guardado", async () => {
+    await montarDetalle();
     await clic("Editar gasto");
     await escribir(entrada("#monto"), "777");
-    await act(async () => llegar({ estado: "listo", gasto }));
-    expect(entrada("#monto").value).toBe("777");
+    rpc.mockResolvedValue({ data: null, error: null });
+    leerGasto.mockResolvedValue({ estado: "listo", gasto: { ...gasto, monto_centavos: 77700 } });
+    await enviarFormulario();
+    await clic("Editar gasto");
+    expect(entrada("#monto").value).toBe("777,00");
+  });
+
+  it("corte y después una validación: al cancelar igual vuelve a leer", async () => {
+    await montarDetalle();
+    await clic("Editar gasto");
+    rpc.mockResolvedValue(CORTE);
+    await enviarFormulario();
+    await escribir(entrada("#monto"), "0");
+    await enviarFormulario();
+    expect(texto()).toContain("Ingresá un monto válido.");
+    await clic("Cancelar");
+    expect(leerGasto).toHaveBeenCalledTimes(2);
   });
 
   it("guardó pero la relectura no contesta: a los 20 s deja de decir Guardando", async () => {
@@ -330,7 +353,8 @@ describe("B7: detalle de un gasto", () => {
     leerGasto.mockImplementation(() => new Promise(() => {}));
     await enviarFormulario();
     await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
-    expect(boton("Editar gasto").disabled).toBe(false);
+    expect(texto()).toContain("No se pudo cargar el gasto.");
+    expect(boton("Probar de nuevo").disabled).toBe(false);
   });
 
   it("eliminar cortado: dice que no sabemos y al cerrar vuelve a leer", async () => {
@@ -372,13 +396,12 @@ describe("B1: invitaciones con la acción sin respuesta", () => {
   });
 });
 
-it("tras un corte ninguna pantalla llama a router.refresh()", () => {
+it("«Cargar otro» no llama a router.refresh()", () => {
   const archivos = readdirSync("components", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
-  const malos = archivos.filter((f) => {
-    const codigo = readFileSync(`components/${f}`, "utf8");
-    const cargarOtro = codigo.match(/\n( *)function cargarOtro\(\)[\s\S]*?\n\1\}/)?.[0] ?? "";
-    return /router\.refresh/.test(cargarOtro) || /setError\(MENSAJE_NO_SABEMOS\w*\);\s*router\.refresh/.test(codigo);
+  const cuerpos = archivos.flatMap((f) => {
+    const cuerpo = readFileSync(`components/${f}`, "utf8").match(/\n( *)function cargarOtro\([\s\S]*?\n\1\}/)?.[0];
+    return cuerpo ? [{ f, cuerpo }] : [];
   });
-  expect(archivos.length).toBeGreaterThan(100);
-  expect(malos).toEqual([]);
+  expect(cuerpos.length).toBeGreaterThan(3);
+  expect(cuerpos.filter((c) => /router\.refresh/.test(c.cuerpo)).map((c) => c.f)).toEqual([]);
 });

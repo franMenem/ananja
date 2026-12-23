@@ -39,8 +39,9 @@ async function rpc(nombre: string, pedido: Pedido): Promise<Resp> {
   return { data: error ? null : {}, error };
 }
 
+const refresh = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push, refresh: () => {} }),
+  useRouter: () => ({ push, refresh }),
   usePathname: () => "/stock/nuevo",
 }));
 vi.mock("next/link", () => ({
@@ -262,9 +263,12 @@ describe.each(PANTALLAS)("$nombre", (p) => {
   it("corte → Reintentar reenvía la misma clave y el mismo pedido, sin releer el formulario", async () => {
     await p.cargar();
     perderRespuesta = true;
+    refresh.mockClear();
     await p.enviar();
     expect(texto()).toContain(REINTENTAR);
     expect(push).not.toHaveBeenCalled();
+    // Sin red, refrescar recargaría la página entera.
+    expect(refresh).not.toHaveBeenCalled();
     expect(boton("Reintentar")).toBeDefined();
     await p.enviar();
     expect(pedidos).toHaveLength(2);

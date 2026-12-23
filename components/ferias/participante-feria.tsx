@@ -175,7 +175,6 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
           mensajeErrorFeria(rpcError!.message, rpcError!.details),
       );
     }
-    else router.refresh();
   }
 
   async function quitarDegustacion() {

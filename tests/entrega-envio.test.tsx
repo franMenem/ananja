@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type ErrorRpc = { message: string; code?: string; details?: string };
 type Resp = { error: ErrorRpc | null };
 const rpc = vi.fn<(nombre: string, args: Record<string, unknown>) => Promise<Resp>>();
-const degustar = vi.fn<() => Promise<Resp>>();
+const degustar = vi.fn<(...a: unknown[]) => Promise<Resp>>();
 const buscar = vi.fn<() => Promise<unknown[]>>();
 const push = vi.fn();
 
@@ -30,9 +30,9 @@ vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({
 vi.mock("@/lib/ferias", async (original) => ({
   ...(await original<typeof import("@/lib/ferias")>()),
   // La función real nunca lanza: una excepción vuelve como corte.
-  feriaCargarDegustacion: async () => {
+  feriaCargarDegustacion: async (_supabase: unknown, ...a: unknown[]) => {
     try {
-      return await degustar();
+      return await degustar(...a);
     } catch {
       return { error: { message: "TypeError: Failed to fetch", code: "" } };
     }
@@ -179,14 +179,41 @@ describe("entrega de feria con degustación: los tres cortes", () => {
   it.each([
     ["error sin code", () => degustar.mockResolvedValueOnce(CORTE)],
     ["excepción", () => degustar.mockRejectedValueOnce(new Error("sin red"))],
-  ])("la entrega quedó y se corta la degustación (%s): la feria avisa que no se sabe", async (_que, cortar) => {
+  ])("la entrega quedó y se corta la degustación (%s): no navega y reintenta solo la degustación", async (_que, cortar) => {
     await montar(feria);
     await sumar();
     await degustacion();
     await enviarFormulario();
     cortar();
     await clic("Confirmar entrega");
-    expect(push).toHaveBeenCalledWith("/ferias/f1?errorDegustacion=CORTE");
+    expect(push).not.toHaveBeenCalled();
+    expect(el!.textContent).toContain("La entrega ya quedó guardada. Falta la degustación.");
+    expect(el!.textContent).toContain(REINTENTAR);
+
+    // Otro corte: el aviso sigue.
+    cortar();
+    await clic("Reintentar");
+    expect(el!.textContent).toContain("La entrega ya quedó guardada. Falta la degustación.");
+
+    await clic("Reintentar");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(degustar).toHaveBeenCalledTimes(3);
+    expect(degustar.mock.calls[0]).toHaveLength(2);
+    expect(degustar.mock.calls[2]).toEqual(degustar.mock.calls[0]);
+    expect(push).toHaveBeenCalledWith("/ferias/f1");
+  });
+
+  it("la entrega quedó, se corta la degustación y la persona la edita: no sale otra entrega", async () => {
+    await montar(feria);
+    await sumar();
+    await degustacion();
+    await enviarFormulario();
+    degustar.mockResolvedValueOnce(CORTE);
+    await clic("Confirmar entrega");
+    await degustacion();
+    await enviarFormulario();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(degustar).toHaveBeenCalledTimes(2);
   });
 
   it("la entrega quedó y la base rechaza la degustación: viaja el código", async () => {
