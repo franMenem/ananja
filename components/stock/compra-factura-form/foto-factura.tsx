@@ -22,6 +22,8 @@ export function FotoFacturaCampos({ foto, error, onChange }: FotoFacturaCamposPr
 
   function handleFotoChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
+    // Volver a elegir el mismo archivo tiene que avisar de nuevo.
+    event.target.value = "";
     if (!file) {
       onChange(null, null);
       return;
@@ -29,7 +31,6 @@ export function FotoFacturaCampos({ foto, error, onChange }: FotoFacturaCamposPr
     const validationError = validarFotoCompra(file);
     if (validationError) {
       onChange(null, validationError);
-      event.target.value = "";
       return;
     }
     onChange(file, null);

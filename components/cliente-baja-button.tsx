@@ -8,6 +8,7 @@ import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { useEnvio } from "@/components/ui/use-envio";
 import { conLimite } from "@/lib/con-limite";
+import { esCorte, MENSAJE_CORTE_REPETIBLE } from "@/lib/dominio/corte";
 import { createClient } from "@/lib/supabase/client";
 
 type ClienteBajaButtonProps = {
@@ -41,7 +42,7 @@ export function ClienteBajaButton({ clienteId, nombre, activo }: ClienteBajaButt
     envio.liberar();
 
     if (updateError) {
-      setError("No se pudo actualizar. Probá de nuevo.");
+      setError(esCorte(updateError) ? MENSAJE_CORTE_REPETIBLE : "No se pudo actualizar. Probá de nuevo.");
       return;
     }
 

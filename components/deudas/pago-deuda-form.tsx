@@ -16,7 +16,7 @@ import { convertirUsdAPesos } from "@/lib/dominio/calculos";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { argsRegistrarPagoDeuda, registrarPagoDeuda } from "@/lib/deudas";
 import { hoyISO } from "@/lib/fechas";
-import { formatMonto, formatMontoDisplay, parseMontoInput } from "@/lib/money";
+import { formatMonto, formatMontoDisplay, parseMontoInput, mismoMonto } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Enums } from "@/lib/types";
@@ -180,7 +180,12 @@ export function PagoDeudaForm({
         tituloSeccion="¿Cuánto pagás?"
         montoLabel={moneda === "USD" ? "USD que pagás" : "Monto"}
         montoValue={montoInput}
-        onMontoChange={tocar(handleMontoChange)}
+        onMontoChange={(valor) => {
+          // Sin cambio de valor es solo el formato al salir: no pisa la caja ni cuenta como edición.
+          if (mismoMonto(montoInput, valor)) return setMontoInput(valor);
+          handleMontoChange(valor);
+          c.editar();
+        }}
         montoSimbolo={moneda === "USD" ? "USD" : "$"}
         captionMonto={`Resta ${formatMonto(moneda, restanteCentavos)}.`}
         medioLabel="¿De qué cuenta sale la plata?"
@@ -200,7 +205,7 @@ export function PagoDeudaForm({
                 onChange={(valor) => {
                   setMontoCajaTocado(true);
                   setMontoCajaInput(valor);
-                  c.editar();
+                  if (!mismoMonto(montoCajaInput, valor)) c.editar();
                 }}
                 required
                 placeholder="0,00"

@@ -40,9 +40,14 @@ function FilaInvitacion({ invitacion }: { invitacion: InvitacionPendiente }) {
   const [resultado, setResultado] = useState<ResultadoAccion | null>(null);
   const [confirmar, setConfirmar] = useState(false);
   const [errorCancelar, setErrorCancelar] = useState<string | null>(null);
-  const [reenviando, startReenvio] = useTransition();
-  const [cancelando, startCancelar] = useTransition();
+  const [, startReenvio] = useTransition();
+  const [, startCancelar] = useTransition();
   const candado = useEnvio();
+  // El ocupado sale del candado, no de la transición: Next la deja abierta
+  // mientras la acción siga sin responder, aunque ya haya vencido.
+  const [enCurso, setEnCurso] = useState<"reenviar" | "cancelar" | null>(null);
+  const reenviando = candado.ocupado && enCurso === "reenviar";
+  const cancelando = candado.ocupado && enCurso === "cancelar";
   // Server Action sin respuesta: un segundo intento quedaría en cola.
   const [vencio, setVencio] = useState(false);
 
@@ -55,6 +60,7 @@ function FilaInvitacion({ invitacion }: { invitacion: InvitacionPendiente }) {
   function reenviar() {
     if (vencio || !candado.empezar()) return;
     setResultado(null);
+    setEnCurso("reenviar");
     startReenvio(async () => {
       const r = await conLimite(reenviarInvitacion(invitacion.userId));
       candado.liberar();
@@ -66,6 +72,7 @@ function FilaInvitacion({ invitacion }: { invitacion: InvitacionPendiente }) {
   function cancelar() {
     if (vencio || !candado.empezar()) return;
     setErrorCancelar(null);
+    setEnCurso("cancelar");
     startCancelar(async () => {
       const r = await conLimite(
         temporal ? cancelarCuentaTemporal(invitacion.userId) : cancelarInvitacion(invitacion.userId),

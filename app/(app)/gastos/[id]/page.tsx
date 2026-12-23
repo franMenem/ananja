@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
 
-import { CategoriaSelect } from "@/app/(app)/gastos/categoria-select";
+import { CategoriaSelect, MENSAJE_ALTA_ABIERTA } from "@/app/(app)/gastos/categoria-select";
 import { FormPage } from "@/components/app/form-page";
 import { BotonAccion } from "@/components/boton-accion";
 import { FacturaGastoSeccion } from "@/components/gastos/factura-gasto-seccion";
@@ -17,6 +17,10 @@ import { etiquetaMedioPago, type MedioPago } from "@/lib/etiquetas/medio-pago";
 import { formatFecha } from "@/lib/fechas";
 import { insumoDeMovimientos, tituloGasto } from "@/lib/dominio/gastos";
 import { createClient } from "@/lib/supabase/client";
+import { useConfirmacion } from "@/components/ui/use-confirmacion";
+import { useEnvio } from "@/components/ui/use-envio";
+import { conLimite } from "@/lib/con-limite";
+import { esCorte, lanzarSiEsCorte, MENSAJE_CORTE_REPETIBLE, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import { formatCentavos, parseMontoInput } from "@/lib/money";
 import { useVendedorActual } from "@/lib/vendedor-actual";
 import { AccionesForm } from "@/components/ui/acciones-form";
@@ -58,11 +62,12 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
   const [fecha, setFecha] = useState("");
   const [nota, setNota] = useState("");
 
-  const [saving, setSaving] = useState(false);
+  const envio = useEnvio();
+  const saving = envio.ocupado;
+  const [altaCategoria, setAltaCategoria] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const borrado = useConfirmacion();
 
   // Fetch "puro": no toca estado de React, así se puede reutilizar tanto
   // desde el efecto de carga inicial como desde handleGuardar (tras editar)
@@ -103,6 +108,27 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reintento]);
 
+  /** No se sabe si se guardó o se borró: traer lo que hay. Si tampoco se
+   * puede leer, queda lo que estaba a la vista. */
+  async function releer() {
+    const resultado = await fetchGasto();
+    if (resultado.estado === "listo") aplicarGasto(resultado.gasto);
+    else if (resultado.estado === "no_encontrado") setCarga(resultado);
+  }
+
+  function cerrarBorrado() {
+    const sinRespuesta = borrado.error === MENSAJE_NO_SABEMOS;
+    borrado.cancelar();
+    if (sinRespuesta) void releer();
+  }
+
+  function cancelarEdicion() {
+    setEditing(false);
+    // Tras un corte, los campos vuelven a ser lo que diga la base.
+    if (error === MENSAJE_CORTE_REPETIBLE) void releer();
+    setError(null);
+  }
+
   async function handleGuardar(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
@@ -125,59 +151,38 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
       return;
     }
 
-    setSaving(true);
+    if (altaCategoria) {
+      setError(MENSAJE_ALTA_ABIERTA);
+      return;
+    }
+    if (!envio.empezar()) return;
 
-    try {
-      const supabase = createClient();
-      const { error: updateError } = await supabase.rpc("editar_gasto", {
+    const { error: updateError } = await conLimite(
+      createClient().rpc("editar_gasto", {
         p_gasto_id: id,
         p_monto_centavos: montoCentavos,
         p_categoria_id: categoriaId,
         p_medio_pago: medioPago,
         p_fecha: fecha,
         p_nota: nota.trim() || undefined,
-      });
+      }),
+    );
 
-      if (updateError) {
-        setSaving(false);
-        setError("No pudimos guardar los cambios. Intentá de nuevo.");
-        return;
-      }
-
-      const resultado = await fetchGasto();
-      if (resultado.estado === "listo") {
-        aplicarGasto(resultado.gasto);
-      }
-
-      setSaving(false);
-      setEditing(false);
-    } catch {
-      setSaving(false);
-      setError(
-        "No se pudo conectar. Verificá tu conexión e intentá de nuevo — no perdiste los cambios.",
-      );
+    if (updateError) {
+      envio.liberar();
+      setError(esCorte(updateError) ? MENSAJE_CORTE_REPETIBLE : "No pudimos guardar los cambios. Intentá de nuevo.");
+      return;
     }
+
+    await releer();
+    envio.liberar();
+    setEditing(false);
   }
 
-  async function handleEliminar() {
-    setDeleting(true);
-    setError(null);
-
-    try {
-      const supabase = createClient();
-      const { error: deleteError } = await supabase.rpc("eliminar_gasto", { p_gasto_id: id });
-
-      if (deleteError) {
-        setDeleting(false);
-        setError("No pudimos eliminar el gasto. Intentá de nuevo.");
-        return;
-      }
-
-      router.push(volver.href);
-    } catch {
-      setDeleting(false);
-      setError("No se pudo conectar. Verificá tu conexión e intentá de nuevo.");
-    }
+  async function eliminar(): Promise<string | null> {
+    const { error: deleteError } = await createClient().rpc("eliminar_gasto", { p_gasto_id: id });
+    lanzarSiEsCorte(deleteError);
+    return deleteError ? "No pudimos eliminar el gasto. Intentá de nuevo." : null;
   }
 
   if (carga.estado === "cargando") {
@@ -245,7 +250,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
       maxWidth={760}
       pb
     >
-      {error && !confirmingDelete && <MensajeError>{error}</MensajeError>}
+      {error && <MensajeError>{error}</MensajeError>}
 
       {editing ? (
         <form onSubmit={handleGuardar} className="flex flex-col gap-5">
@@ -261,7 +266,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
               inputClassName={CLASE_INPUT_MONTO_GRANDE}
             />
 
-            <CategoriaSelect value={categoriaId} onChange={setCategoriaId} />
+            <CategoriaSelect value={categoriaId} onChange={setCategoriaId} onAltaAbierta={setAltaCategoria} />
           </SeccionForm>
 
           <SeccionForm titulo="¿De qué cuenta salió la plata?">
@@ -289,10 +294,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
             cargando={saving}
             type="submit"
             fija
-            onCancelar={() => {
-              setEditing(false);
-              setError(null);
-            }}
+            onCancelar={cancelarEdicion}
           />
         </form>
       ) : (
@@ -332,6 +334,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
 
           <FacturaGastoSeccion
             gastoId={gasto.id}
+            onReleer={() => void releer()}
             imagenPath={gasto.imagen_path}
             isAdmin={isAdmin}
             onCambiada={(imagenPath) =>
@@ -351,7 +354,7 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
             </button>
             <button
               type="button"
-              onClick={() => setConfirmingDelete(true)}
+              onClick={borrado.abrir}
               className="min-h-12 flex-1 rounded-xl border border-accent px-4 text-[16px] font-semibold text-accent"
             >
               Eliminar gasto
@@ -361,9 +364,9 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
       )}
 
       <BottomSheet
-        open={confirmingDelete}
-        onClose={() => setConfirmingDelete(false)}
-        bloqueada={deleting}
+        open={borrado.abierta}
+        onClose={cerrarBorrado}
+        bloqueada={borrado.ocupada}
         ariaLabel="Eliminar gasto"
         variant="accent"
       >
@@ -379,22 +382,24 @@ export default function GastoDetallePage({ params }: GastoDetallePageProps) {
           No se puede deshacer.
         </p>
 
-        {error && <div className="mt-3"><MensajeError>{error}</MensajeError></div>}
+        {borrado.error && <div className="mt-3"><MensajeError>{borrado.error}</MensajeError></div>}
 
         <div className="mt-5 flex gap-2">
           <button
             type="button"
-            onClick={() => setConfirmingDelete(false)}
-            disabled={deleting}
+            onClick={cerrarBorrado}
+            disabled={borrado.ocupada}
             className={`${BOTON_SECUNDARIO} flex-1 px-4`}
           >
             Cancelar
           </button>
           <BotonAccion
-            cargando={deleting}
+            cargando={borrado.ocupada}
             textoCargando="Eliminando…"
             type="button"
-            onClick={handleEliminar}
+            onClick={() =>
+              void borrado.confirmar(eliminar, { seguirOcupada: true, alExito: () => router.push(volver.href) })
+            }
             className="min-h-12 flex-1 rounded-xl bg-accent px-4 text-[16px] font-semibold text-primary-foreground disabled:opacity-45"
           >
             Eliminar

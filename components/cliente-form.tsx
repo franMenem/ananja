@@ -12,7 +12,7 @@ import { AccionesForm } from "@/components/ui/acciones-form";
 import { AreaTexto, Campo, Entrada } from "@/components/ui/campo";
 import { MasDatos, SeccionForm } from "@/components/ui/seccion-form";
 import { conLimite } from "@/lib/con-limite";
-import type { LugarCorte } from "@/lib/dominio/corte";
+import { esCorte, MENSAJE_CORTE_REPETIBLE, type LugarCorte } from "@/lib/dominio/corte";
 import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { createClient } from "@/lib/supabase/client";
 
@@ -114,7 +114,7 @@ export function ClienteForm({ mode, clienteId, initial }: ClienteFormProps) {
     );
     if (error || !data) {
       envio.liberar();
-      setFormError(ERROR_GUARDAR);
+      setFormError(error && esCorte(error) ? MENSAJE_CORTE_REPETIBLE : ERROR_GUARDAR);
       return;
     }
     envio.completar();

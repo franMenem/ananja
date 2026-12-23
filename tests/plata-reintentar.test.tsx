@@ -239,7 +239,7 @@ const PANTALLAS: Pantalla[] = [
     ),
     completar: async () => {},
     guardar: delFormulario,
-    campo: () => [...document.querySelectorAll("input")].find((i) => /^(1\.234,00|1000|1\*)$/.test(i.value))!,
+    campo: () => [...document.querySelectorAll("input")].find((i) => /^(1\.234,00|1000|1\.000,00|1\*)$/.test(i.value))!,
     otroValor: "1000",
     invalido: "1*",
   },
@@ -350,6 +350,22 @@ describe.each(PANTALLAS)("$nombre", (p) => {
     // Lo escrito queda: es distinto de lo guardado.
     await enviar(p);
     expect(envios[2].p_clave).not.toBe(envios[0].p_clave);
+  });
+
+  it("el formato al salir del campo no cuenta como edición", async () => {
+    await montar(p);
+    // Sin salir del campo: queda "1000" y el formato llega después del corte.
+    await escribir(p.campo(), "1000");
+    cortarProxima = true;
+    await enviar(p);
+    await act(async () => {
+      p.campo().focus();
+      p.campo().blur();
+    });
+    expect(p.campo().value).toBe("1.000,00");
+    expect(p.guardar().textContent).toContain("Reintentar");
+    await enviar(p);
+    expect(envios[1]).toEqual(envios[0]);
   });
 
   it("una validación que falla deja el corte pendiente", async () => {

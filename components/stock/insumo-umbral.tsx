@@ -13,6 +13,7 @@ import { textoInicialCampoNumerico } from "@/lib/dominio/campo-numerico";
 import { formatNumeroInsumo } from "@/lib/dominio/insumos";
 import { actualizarUmbralInsumo } from "@/lib/insumos";
 import { parseCantidadInput } from "@/lib/money";
+import { esCorte, MENSAJE_CORTE_REPETIBLE } from "@/lib/dominio/corte";
 import { createClient } from "@/lib/supabase/client";
 
 type InsumoUmbralProps = {
@@ -52,7 +53,7 @@ export function InsumoUmbral({ insumoId, umbralMinimo }: InsumoUmbralProps) {
     envio.liberar();
 
     if (updateError) {
-      setError("No se pudo guardar el umbral.");
+      setError(esCorte(updateError) ? MENSAJE_CORTE_REPETIBLE : "No se pudo guardar el umbral.");
       return;
     }
     setEditing(false);

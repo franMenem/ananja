@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { conLimite } from "@/lib/con-limite";
 import { ordenarMateriales, type Material } from "@/lib/data/material";
+import { esCorte, MENSAJE_CORTE_REPETIBLE } from "@/lib/dominio/corte";
 import { intercambiarOrden, type Direccion } from "@/lib/dominio/material";
 import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { Database } from "@/lib/types";
@@ -90,7 +91,7 @@ export async function moverMaterial(
 
   if (error) {
     console.error("moverMaterial", error);
-    return { error: "No se pudo reordenar el material." };
+    return { error: esCorte(error) ? MENSAJE_CORTE_REPETIBLE : "No se pudo reordenar el material." };
   }
 
   return { error: null };

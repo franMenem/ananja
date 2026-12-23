@@ -9,8 +9,7 @@ import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { useEnvio } from "@/components/ui/use-envio";
 import { conLimite } from "@/lib/con-limite";
-import { esCorte } from "@/lib/dominio/corte";
-import { MENSAJE_SIN_CONEXION } from "@/components/ui/use-confirmacion";
+import { esCorte, MENSAJE_CORTE_REPETIBLE } from "@/lib/dominio/corte";
 import { SeccionForm } from "@/components/ui/seccion-form";
 import {
   formasProveedor,
@@ -59,7 +58,7 @@ export function ProveedorForm({ nombreInicial }: ProveedorFormProps) {
     const respuesta = await conLimite(guardarProveedor(createClient(), limpio ?? ""));
     envio.liberar();
     if (respuesta.error) {
-      setError(esCorte(respuesta.error) ? MENSAJE_SIN_CONEXION : mensajeErrorProveedor(respuesta.error));
+      setError(esCorte(respuesta.error) ? MENSAJE_CORTE_REPETIBLE : mensajeErrorProveedor(respuesta.error));
       return;
     }
     setGuardado(limpio);

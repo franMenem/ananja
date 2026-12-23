@@ -15,7 +15,7 @@ import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { MontoInput } from "@/components/monto-input";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { hoyISO } from "@/lib/fechas";
-import { parseMontoInput } from "@/lib/money";
+import { parseMontoInput, mismoMonto } from "@/lib/money";
 import { argsCrearDeuda, crearDeuda } from "@/lib/precios";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -150,7 +150,7 @@ export function DeudaForm() {
           value={montoInput}
           onChange={(valor) => {
             setMontoInput(valor);
-            c.editar();
+            if (!mismoMonto(montoInput, valor)) c.editar();
           }}
           required
           placeholder="0,00"

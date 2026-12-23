@@ -4,7 +4,7 @@ import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
 import type { LugarCorte } from "@/lib/dominio/corte";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
-import { formatMontoDisplay } from "@/lib/money";
+import { formatMontoDisplay, mismoMonto } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
 
 /** Resultado de validar el texto del monto contra un tope (disponible en
@@ -108,7 +108,7 @@ export function useAccionRapidaMonto<O extends OperacionMonto>({
   /** Cambio a mano del monto. */
   function escribirMonto(texto: string) {
     setMonto(texto);
-    clave.editar();
+    if (!mismoMonto(monto, texto)) clave.editar();
   }
 
   async function enviar(opts?: { permitirExceso?: boolean; montoFijoCentavos?: number }) {

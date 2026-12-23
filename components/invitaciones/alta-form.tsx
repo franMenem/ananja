@@ -59,17 +59,28 @@ export function AltaForm({ coordinadores }: { coordinadores: Admin[] }) {
   // Server Action sin respuesta: un segundo intento quedaría en cola, así que
   // no se ofrece reintentar, solo recargar.
   const [vencio, setVencio] = useState(false);
+  /** Lo que se había escrito cuando se cortó: el form se vacía al terminar la acción. */
+  const [escrito, setEscrito] = useState<ValoresFormInvitacion>();
   const [estado, accion, enviando] = useActionState(async (anterior: Parameters<typeof darDeAlta>[0], datos: FormData) => {
     const resultado = await conLimite(darDeAlta(anterior, datos));
     if (!esRespuestaCorte(resultado)) return resultado;
     setVencio(true);
+    const campo = (nombre: string) => String(datos.get(nombre) ?? "");
+    setEscrito({
+      nombre: campo("nombre"),
+      email: campo("email"),
+      rol: campo("rol") as RolInvitacion,
+      encargadoId: campo("encargadoId"),
+    });
     return anterior;
   }, null);
   const [modo, setModo] = useState<ModoAlta>("temporal");
   const [cerrado, setCerrado] = useState<string | null>(null);
   const [reintento, setReintento] = useState<{ envio: number; resultado: ResultadoAccion } | null>(null);
-  const [reintentando, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
   const candado = useEnvio();
+  // Igual que en las invitaciones pendientes: la transición puede no cerrarse.
+  const reintentando = candado.ocupado;
 
   const reintentoActual = reintento && estado && reintento.envio === estado.envio ? reintento.resultado : null;
 
@@ -134,7 +145,11 @@ export function AltaForm({ coordinadores }: { coordinadores: Admin[] }) {
         </fieldset>
       </SeccionForm>
 
-      <CamposPersona key={estado?.envio ?? 0} coordinadores={coordinadores} valores={valoresIniciales} />
+      <CamposPersona
+        key={escrito ? "cortado" : (estado?.envio ?? 0)}
+        coordinadores={coordinadores}
+        valores={escrito ?? valoresIniciales}
+      />
 
       {mostrarMensaje && estado.estado !== "ok" && (
         <div role="alert" className="flex flex-col gap-3">
@@ -179,7 +194,7 @@ export function AltaForm({ coordinadores }: { coordinadores: Admin[] }) {
       <AccionesForm
         disabled={vencio}
         etiqueta={modo === "invitar" ? "Mandar invitación" : "Crear cuenta"}
-        cargando={enviando}
+        cargando={enviando && !vencio}
         textoCargando="Guardando…"
         cancelarHref="/revendedores"
         fija

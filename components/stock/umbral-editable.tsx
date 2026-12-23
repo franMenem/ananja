@@ -10,6 +10,7 @@ import { conLimite } from "@/lib/con-limite";
 import { BOTON_PRIMARIO } from "@/components/ui/boton";
 import { parseEnteroInput } from "@/lib/dominio/calculo-monto";
 import { textoInicialCampoNumerico } from "@/lib/dominio/campo-numerico";
+import { esCorte, MENSAJE_CORTE_REPETIBLE } from "@/lib/dominio/corte";
 import { createClient } from "@/lib/supabase/client";
 
 /**
@@ -43,7 +44,7 @@ export function UmbralEditable({ productoId, umbralMinimo }: { productoId: strin
     envio.liberar();
 
     if (updateError) {
-      setError("No se pudo guardar el umbral.");
+      setError(esCorte(updateError) ? MENSAJE_CORTE_REPETIBLE : "No se pudo guardar el umbral.");
       return;
     }
     setEditando(false);

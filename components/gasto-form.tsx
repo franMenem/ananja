@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { CategoriaSelect } from "@/app/(app)/gastos/categoria-select";
+import { CategoriaSelect, MENSAJE_ALTA_ABIERTA } from "@/app/(app)/gastos/categoria-select";
 import { IconExpense } from "@/components/icons";
 import { MedioPagoChips } from "@/components/medio-pago-chips";
 import { MontoInput } from "@/components/monto-input";
@@ -31,7 +31,7 @@ import { formatFecha, hoyISO } from "@/lib/fechas";
 import { subirFotoCompra, validarFotoCompra } from "@/lib/foto-compra";
 import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { createClient } from "@/lib/supabase/client";
-import { parseMontoInput } from "@/lib/money";
+import { parseMontoInput, mismoMonto } from "@/lib/money";
 import { notificarPush } from "@/lib/push-client";
 import { useVendedorActual } from "@/lib/vendedor-actual";
 import type { Enums } from "@/lib/types";
@@ -77,11 +77,14 @@ export function GastoForm({ volverA }: GastoFormProps) {
   const subirFoto = useFotoSubida();
   const saving = envio.ocupado;
   const recordarFoco = useDevolverFoco(saving);
+  const [altaCategoria, setAltaCategoria] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lugar = { nombre: "Gastos", href: "/gastos" };
 
   function handleFotoChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
+    // Volver a elegir el mismo archivo tiene que avisar de nuevo.
+    event.target.value = "";
     setFotoError(null);
     if (!file) {
       setFoto(null);
@@ -92,7 +95,6 @@ export function GastoForm({ volverA }: GastoFormProps) {
     if (validationError) {
       setFotoError(validationError);
       setFoto(null);
-      event.target.value = "";
       c.editar();
       return;
     }
@@ -144,6 +146,12 @@ export function GastoForm({ volverA }: GastoFormProps) {
     if (!envio.empezar()) return;
     recordarFoco();
     setError(null);
+
+    if (altaCategoria) {
+      setError(MENSAJE_ALTA_ABIERTA);
+      envio.liberar();
+      return;
+    }
 
     // Reintentar no vuelve a validar ni a subir: manda lo mismo que se cortó.
     const args = c.envioAReintentar() ?? (await armar());
@@ -198,7 +206,10 @@ export function GastoForm({ volverA }: GastoFormProps) {
           id="monto"
           label="Monto"
           value={monto}
-          onChange={tocar(setMonto)}
+          onChange={(texto) => {
+            setMonto(texto);
+            if (!mismoMonto(monto, texto)) c.editar();
+          }}
           required
           placeholder="0,00"
           cajaClassName={CLASE_CAJA_MONTO}
@@ -206,7 +217,7 @@ export function GastoForm({ volverA }: GastoFormProps) {
           inputClassName={CLASE_INPUT_MONTO_GRANDE}
         />
 
-        <CategoriaSelect value={categoriaId} onChange={tocar(setCategoriaId)} />
+        <CategoriaSelect value={categoriaId} onChange={tocar(setCategoriaId)} onAltaAbierta={setAltaCategoria} />
       </SeccionForm>
 
       <SeccionForm titulo="¿De qué cuenta sale la plata?">

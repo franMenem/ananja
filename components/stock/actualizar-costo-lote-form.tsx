@@ -30,7 +30,12 @@ import {
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { actualizarCostoLoteVigente, argsActualizarCostoLote } from "@/lib/lotes";
 import { NEGOCIO } from "@/lib/negocio";
+import { parseMontoInput } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
+
+/** Los campos por su valor: el formato al salir de uno no es una edición. */
+const valores = (estado: unknown) =>
+  JSON.stringify(estado, (_, v) => (typeof v === "string" ? (parseMontoInput(v) ?? v) : v));
 
 type ActualizarCostoLoteFormProps = {
   loteId: string;
@@ -167,7 +172,7 @@ export function ActualizarCostoLoteForm({
             value={costos}
             onChange={(nuevos) => {
               setCostos(nuevos);
-              c.editar();
+              if (valores(nuevos) !== valores(costos)) c.editar();
             }}
             avisoEtiquetaLegado={avisoEtiquetaLegado}
             soloCosto

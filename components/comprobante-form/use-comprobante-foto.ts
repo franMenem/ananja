@@ -103,6 +103,8 @@ export function useComprobanteFoto(
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
+    // Volver a elegir el mismo archivo tiene que avisar de nuevo.
+    event.target.value = "";
     if (!file) return;
 
     currentFileRef.current = file;
