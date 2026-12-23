@@ -8,6 +8,7 @@ import { BotonAccion } from "@/components/boton-accion";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { enviarCarga } from "@/components/revendedores/carga/use-guardado";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from "@/components/ui/boton";
+import { conLimite } from "@/lib/con-limite";
 import { resuelveCorte, resultadoDeGuardar } from "@/lib/dominio/corte";
 import type { PedidoCarga } from "@/lib/dominio/carga-revendedor";
 import { fechaArgentinaDeTimestamp, formatFechaSinAnio, formatHora, hoyISO } from "@/lib/fechas";
@@ -35,7 +36,9 @@ import { createClient } from "@/lib/supabase/client";
  *
  * ESTADOS de una línea (propios del aviso, no de la libreta):
  *   pendiente → Reintentar → ocupada → resultado (hasta "Cerrar")
- *                                    → sigue pendiente (corte o sin comprobar)
+ *                                    → sigue pendiente (corte, sin comprobar
+ *                                      o sesión de otra persona: no se manda)
+ *   resultado → se vuelve a anotar esa clave → pendiente
  *   pendiente → Descartar → confirma → se borra
  * `actualizar_costo_lote_vigente` no se reintenta desde acá: vale el último
  * que se carga, y uno viejo lo pisaría.
@@ -75,10 +78,18 @@ function nombreDe(operacion: OperacionLibreta): string {
   return NOMBRES[operacion] ?? "un guardado";
 }
 
-function textoHuboOtro(operacion: OperacionLibreta): string {
-  const nombre = nombreDe(operacion);
+function nombreDeEntrada({ operacion, args }: GuardadoPendiente): string {
+  return args.p_tipo === "devolucion" && operacion === "registrar_entrega_revendedor"
+    ? "una devolución"
+    : nombreDe(operacion);
+}
+
+const esMasculino = (entrada: GuardadoPendiente) => nombreDeEntrada(entrada).startsWith("un ");
+
+function textoHuboOtro(entrada: GuardadoPendiente): string {
+  const nombre = nombreDeEntrada(entrada);
   const sustantivo = nombre.slice(nombre.indexOf(" ") + 1);
-  return nombre.startsWith("un ")
+  return esMasculino(entrada)
     ? `Después guardaste otro ${sustantivo}. Si era el mismo, descartá este.`
     : `Después guardaste otra ${sustantivo}. Si era la misma, descartá esta.`;
 }
@@ -139,6 +150,14 @@ export function GuardadosPendientes() {
     return () => document.removeEventListener("visibilitychange", mirar);
   }, []);
 
+  // El resultado de una línea vale hasta que su clave se vuelve a anotar.
+  const reanotadas = entradas.filter((e) => lineas[e.clave]?.terminada).map((e) => e.clave);
+  if (reanotadas.length > 0) {
+    setLineas((antes) => Object.fromEntries(Object.entries(antes).filter(([clave]) => !reanotadas.includes(clave))));
+  }
+  // Sin su entrada no queda nada que descartar (ni se reabre con otra).
+  if (descartando && !entradas.some((e) => e.clave === descartando.clave)) setDescartando(null);
+
   const visible = (e: GuardadoPendiente) => !estaALaVista(e.clave) && (e.estado === "corte" || maduraEn(e) <= ahora);
   const porClave = new Map<string, Linea>();
   for (const e of entradas) {
@@ -165,6 +184,29 @@ export function GuardadosPendientes() {
     if (!entrada || entrada.operacion === "actualizar_costo_lote_vigente") return;
     enVuelo.current.add(clave);
     poner(clave, { entrada, ocupada: true, terminada: false });
+    try {
+      await mandarDeNuevo(entrada);
+    } finally {
+      enVuelo.current.delete(clave);
+    }
+  }
+
+  async function mandarDeNuevo(entrada: GuardadoPendiente) {
+    const { clave } = entrada;
+    const masculino = esMasculino(entrada);
+    const lo = masculino ? "lo" : "la";
+    const guardado = masculino ? "guardado" : "guardada";
+    const sinComprobar = `No se pudo comprobar. Probá de nuevo o fijate antes de cargar${lo} otra vez.`;
+    const queda = (mensaje: string) => poner(clave, { entrada, ocupada: false, terminada: false, mensaje });
+
+    // Las cookies son de todas las pestañas: puede haber entrado otra persona.
+    // Si no se puede saber quién es, no se manda.
+    const sesion = await conLimite(createClient().auth.getSession());
+    if (sesion.error) return queda(sinComprobar);
+    const quien = sesion.data?.session?.user.id;
+    if (quien && quien !== entrada.userId) {
+      return queda(`Entraste con otra cuenta. Para reintentar, entrá con la que ${lo} cargó.`);
+    }
 
     let error: { code?: string | null; message?: string } | null;
     try {
@@ -172,23 +214,20 @@ export function GuardadosPendientes() {
     } catch {
       error = { code: "" };
     }
-    enVuelo.current.delete(clave);
 
     const falta = entrada.falta ? ` ${entrada.falta}` : "";
     const resultado = error?.message === "CARGA_YA_GUARDADA" ? "ya_guardada" : resultadoDeGuardar(error);
     let mensaje: string | undefined;
     let terminada = true;
     if (resultado === "exito") {
-      mensaje = `Listo, quedó guardada.${falta}`;
+      mensaje = `Listo, quedó ${guardado}.${falta}`;
     } else if (resultado === "ya_guardada") {
-      mensaje = `Ya estaba guardada, con lo que habías puesto antes.${falta}`;
+      mensaje = `Ya estaba ${guardado}, con lo que habías puesto antes.${falta}`;
     } else if (resultado === "error" && resuelveCorte(error!)) {
-      mensaje = "No se había guardado. Cargala de nuevo.";
+      mensaje = `No se había guardado. Carga${lo} de nuevo.`;
     } else {
       terminada = false;
-      if (resultado === "error") {
-        mensaje = "No se pudo comprobar. Probá de nuevo o fijate antes de cargarla otra vez.";
-      }
+      if (resultado === "error") mensaje = sinComprobar;
     }
     poner(clave, { entrada, ocupada: false, terminada, mensaje });
     // Hubo respuesta: hay red.
@@ -207,9 +246,9 @@ export function GuardadosPendientes() {
   return (
     <section aria-label="Guardados sin confirmar" className="mb-4 flex shrink-0 flex-col gap-2">
       {lista.map(({ entrada, ocupada, mensaje, terminada }) => {
+        const lo = esMasculino(entrada) ? "lo" : "la";
         const costo = entrada.operacion === "actualizar_costo_lote_vigente";
         const lote = costo ? String(entrada.args.p_lote_id) : null;
-        const devolucion = entrada.args.p_tipo === "devolucion";
         return (
           <div
             key={entrada.clave}
@@ -218,15 +257,15 @@ export function GuardadosPendientes() {
           >
             <p>
               <strong>
-                Quedó sin confirmar: {devolucion ? "una devolución" : nombreDe(entrada.operacion)},{" "}
+                Quedó sin confirmar: {nombreDeEntrada(entrada)},{" "}
                 {cuando(entrada.desde)}.
               </strong>{" "}
               {!terminada &&
                 (costo
                   ? "Abrí el pedido y fijate qué costo quedó."
-                  : "No sabemos si se guardó. Reintentar no la carga dos veces.")}
+                  : `No sabemos si se guardó. Reintentar no ${lo} carga dos veces.`)}
             </p>
-            {!terminada && entrada.huboOtro && <p>{textoHuboOtro(entrada.operacion)}</p>}
+            {!terminada && entrada.huboOtro && <p>{textoHuboOtro(entrada)}</p>}
             {mensaje && <p className="font-semibold">{mensaje}</p>}
             <div className="flex flex-wrap gap-2">
               {terminada ? (

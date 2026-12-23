@@ -46,6 +46,7 @@ describe("libreta", () => {
         desde: Date.now(),
         ultimoEnvio: Date.now(),
         estado: "enviado",
+        envio: expect.any(String),
         dudoso: false,
         huboOtro: false,
         falta: "Falta algo.",
@@ -123,6 +124,83 @@ describe("libreta", () => {
       return { error: CORTE };
     });
     expect(entradas()).toEqual([]);
+  });
+
+  describe("dos envíos de la misma clave a la vez", () => {
+    /** Un envío que contesta recién cuando se le dice. */
+    function pendiente(clave = "k1") {
+      let responder!: (error: Error) => void;
+      const fin = conLibreta(gasto(clave), () => new Promise<{ error: Error }>((r) => (responder = (error) => r({ error }))));
+      return async (error: Error) => {
+        responder(error);
+        await fin;
+      };
+    }
+
+    it.each([
+      ["rechazo", NEGOCIO_ERR],
+      ["sesión vencida", SESION],
+      ["corte", CORTE],
+    ])("del viejo, %s: no toca la entrada del último", async (_, error) => {
+      const viejo = pendiente();
+      const nuevo = pendiente();
+      const antes = structuredClone(de("k1"));
+      await viejo(error);
+      expect(de("k1")).toEqual(antes);
+      await nuevo(CORTE);
+      expect(de("k1")?.estado).toBe("corte");
+    });
+
+    it.each([
+      ["éxito", OK],
+      ["ya guardada", YA],
+    ])("del viejo, %s: la borra, y la respuesta del último no la revive", async (_, error) => {
+      const viejo = pendiente();
+      const nuevo = pendiente();
+      await viejo(error);
+      expect(entradas()).toEqual([]);
+      await nuevo(CORTE);
+      expect(entradas()).toEqual([]);
+    });
+
+    it("al revés: cortado el último, el rechazo del viejo que llega después no la borra", async () => {
+      const viejo = pendiente();
+      const nuevo = pendiente();
+      await nuevo(CORTE);
+      await viejo(NEGOCIO_ERR);
+      expect(de("k1")?.estado).toBe("corte");
+    });
+
+    it("el rechazo del último sí decide", async () => {
+      const viejo = pendiente();
+      const nuevo = pendiente();
+      await nuevo(NEGOCIO_ERR);
+      expect(entradas()).toEqual([]);
+      await viejo(CORTE);
+      expect(entradas()).toEqual([]);
+    });
+
+    it("desde otra pestaña: la respuesta vieja no pisa lo que aquella anotó", async () => {
+      const viejo = pendiente();
+      const deLaOtra = { ...de("k1")!, envio: "de-otra-pestania" };
+      window.localStorage.setItem("ananja.guardados-pendientes.u1", JSON.stringify([deLaOtra]));
+      await viejo(NEGOCIO_ERR);
+      expect(de("k1")).toEqual(deLaOtra);
+    });
+  });
+
+  it("una devolución y una entrega no son la misma clase", async () => {
+    const entrega = (clave: string, p_tipo: string): Envio => ({
+      clave,
+      operacion: "registrar_entrega_revendedor",
+      args: { p_vendedor_id: "r1", p_tipo },
+    });
+    await mandar(entrega("e1", "entrega"), CORTE);
+    await mandar(entrega("d1", "devolucion"), CORTE);
+    vi.advanceTimersByTime(1000);
+    await mandar(entrega("d2", "devolucion"), OK);
+    expect(de("e1")?.huboOtro).toBe(false);
+    expect(de("d1")?.huboOtro).toBe(true);
   });
 
   it("huboOtro: solo en las más viejas de la misma clase", async () => {

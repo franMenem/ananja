@@ -15,6 +15,8 @@
  *   `resuelveCorte` acepta -----------> se borra
  *   corte ----------------------------> corte
  *   otro error (401, 42501, PGRST) ---> `dudoso` ? corte : se borra
+ *   Con dos envíos de la misma clave a la vez solo decide el último: de uno
+ *   anterior cuenta el éxito (o ya guardada); un rechazo o un corte no tocan.
  *   éxito de otra clave de la misma
  *   clase ----------------------------> `huboOtro` en las más viejas
  *
@@ -38,6 +40,8 @@ export type GuardadoPendiente = {
   /** Primer envío (la hora que se muestra) y último. En milisegundos. */
   desde: number;
   ultimoEnvio: number;
+  /** Identifica al último envío: solo su respuesta decide. */
+  envio?: string;
   estado: "enviado" | "corte";
   /** Hubo un intento anterior cuyo final no se sabe. */
   dudoso: boolean;
@@ -157,7 +161,8 @@ function clases({ operacion, args }: Pick<GuardadoPendiente, "operacion" | "args
     case "registrar_venta_revendedor":
       return ["venta" + de];
     case "registrar_entrega_revendedor":
-      return ["entrega" + de];
+      // Una devolución no es "otra entrega".
+      return [(args.p_tipo === "devolucion" ? "devolucion" : "entrega") + de];
     case "informar_pago_revendedor":
       return ["pago" + de];
     case "registrar_carga_revendedor":
@@ -171,14 +176,17 @@ function clases({ operacion, args }: Pick<GuardadoPendiente, "operacion" | "args
   }
 }
 
-/** Antes de mandar. Devuelve de quién quedó anotada, o `null`. */
-function anotar(envio: Envio): string | null {
+type Anotado = { userId: string; envio: string };
+
+/** Antes de mandar. Devuelve cómo quedó anotada, o `null`. */
+function anotar(envio: Envio): Anotado | null {
   try {
     const userId = personaActual()?.userId;
     if (!userId) return null;
     const lista = leerPendientes(userId);
     const previa = lista.find((e) => e.clave === envio.clave);
     const ahora = Date.now();
+    const id = crypto.randomUUID();
     const entrada: GuardadoPendiente = {
       clave: envio.clave,
       operacion: envio.operacion,
@@ -186,21 +194,23 @@ function anotar(envio: Envio): string | null {
       userId,
       desde: previa?.desde ?? ahora,
       ultimoEnvio: ahora,
+      envio: id,
       estado: "enviado",
       dudoso: previa !== undefined,
       huboOtro: previa?.huboOtro ?? false,
       ...(envio.falta && { falta: envio.falta }),
     };
     escribir(userId, [...lista.filter((e) => e.clave !== envio.clave), entrada]);
-    return userId;
+    return { userId, envio: id };
   } catch {
     return null;
   }
 }
 
 /** Con la respuesta en la mano (o sin ella: un corte). */
-function cerrarEnvio(userId: string | null, clave: string, error: ErrorDeEnvio | null) {
-  if (!userId) return;
+function cerrarEnvio(anotado: Anotado | null, clave: string, error: ErrorDeEnvio | null) {
+  if (!anotado) return;
+  const { userId } = anotado;
   try {
     const lista = leerPendientes(userId);
     const entrada = lista.find((e) => e.clave === clave);
@@ -218,6 +228,9 @@ function cerrarEnvio(userId: string | null, clave: string, error: ErrorDeEnvio |
           e.desde < entrada.desde && clases(e).some((c) => propias.includes(c)) ? { ...e, huboOtro: true } : e,
         ),
       );
+    } else if (entrada.envio !== anotado.envio) {
+      // Hay un envío más nuevo en camino: este no dice cómo terminó aquel.
+      return;
     } else if (resultado === "error" && resuelveCorte(error!)) {
       escribir(userId, resto);
     } else if (resultado === "corte" || entrada.dudoso) {
@@ -236,15 +249,15 @@ export async function conLibreta<R extends { error: ErrorDeEnvio | null }>(
   envio: Envio,
   enviar: () => PromiseLike<R>,
 ): Promise<R> {
-  const userId = anotar(envio);
+  const anotado = anotar(envio);
   let respuesta: R;
   try {
     respuesta = await enviar();
   } catch (e) {
-    cerrarEnvio(userId, envio.clave, { code: "" });
+    cerrarEnvio(anotado, envio.clave, { code: "" });
     throw e;
   }
-  cerrarEnvio(userId, envio.clave, respuesta.error);
+  cerrarEnvio(anotado, envio.clave, respuesta.error);
   return respuesta;
 }
 

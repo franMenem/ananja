@@ -11,6 +11,12 @@ const rpc = vi.fn<(funcion: string, pedido: Pedido) => Promise<{ data: unknown; 
 type Carga = { vendedorId: string; clave: string; pedido: { p_entrega: unknown } };
 const registrarCarga = vi.fn<(s: unknown, a: Carga) => Promise<{ error: ErrorRpc }>>();
 const refresh = vi.fn();
+type Sesion = { data: { session: { user: { id: string } } | null }; error: unknown };
+const getSession = vi.fn<() => Promise<Sesion>>();
+const sesionDe = (id: string | null, error: unknown = null): Sesion => ({
+  data: { session: id ? { user: { id } } : null },
+  error,
+});
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh }), usePathname: () => "/" }));
 vi.mock("next/link", () => ({
@@ -24,7 +30,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }));
 vi.mock("@/components/app/form-header-desktop", () => ({ FormHeaderDesktop: () => null }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc, auth: { getSession } }) }));
 vi.mock("@/lib/vendedor-actual", () => ({
   useVendedorActual: () => ({ vendedor: { id: "v1", nombre: "Persona Inventada" }, loading: false }),
 }));
@@ -44,6 +50,7 @@ import { AjustarSaldoButton } from "@/components/caja/ajustar-saldo-button";
 import { ClienteForm } from "@/components/cliente-form";
 import { ClienteSelect } from "@/components/cliente-select";
 import { GuardadosPendientes } from "@/components/guardados-pendientes";
+import { DepositarRapido } from "@/components/tareas/depositar-rapido";
 import { CargaForm } from "@/components/revendedores/carga-form";
 import { conLibreta, leerPendientes, type Envio } from "@/lib/guardados-pendientes";
 import { recordarPersona } from "@/lib/sesion-vencida";
@@ -61,6 +68,7 @@ beforeEach(() => {
   rpc.mockReset().mockResolvedValue(CORTE);
   registrarCarga.mockReset();
   refresh.mockReset();
+  getSession.mockReset().mockResolvedValue(sesionDe("u1"));
 });
 afterEach(() => {
   act(() => root?.unmount());
@@ -113,13 +121,13 @@ describe("aviso de guardados sin confirmar", () => {
 
     await clic("Salir de la pantalla");
     expect(texto()).toContain("Quedó sin confirmar: un cliente, hoy");
-    expect(texto()).toContain("Reintentar no la carga dos veces.");
+    expect(texto()).toContain("Reintentar no lo carga dos veces.");
 
     rpc.mockResolvedValue(OK);
     await clic("Reintentar");
     const [[, primero], [, segundo]] = rpc.mock.calls;
     expect(segundo).toEqual(primero);
-    expect(texto()).toContain("Listo, quedó guardada.");
+    expect(texto()).toContain("Listo, quedó guardado.");
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(leerPendientes("u1")).toEqual([]);
     await clic("Cerrar", aviso()!);
@@ -127,11 +135,11 @@ describe("aviso de guardados sin confirmar", () => {
   });
 
   it.each([
-    ["ya guardada", YA, "Ya estaba guardada, con lo que habías puesto antes."],
+    ["ya guardada", YA, "Ya estaba guardado, con lo que habías puesto antes."],
     [
       "rechazo",
       { data: null, error: { message: "algo", code: "P0001" } },
-      "No se había guardado. Cargala de nuevo.",
+      "No se había guardado. Cargalo de nuevo.",
     ],
   ])("Reintentar: %s", async (_, respuesta, mensaje) => {
     await montar();
@@ -150,7 +158,7 @@ describe("aviso de guardados sin confirmar", () => {
     expect(texto()).toContain("No sabemos si se guardó.");
     rpc.mockResolvedValue({ data: null, error: { message: "JWT expired", code: "PGRST301" } });
     await clic("Reintentar");
-    expect(texto()).toContain("No se pudo comprobar. Probá de nuevo o fijate antes de cargarla otra vez.");
+    expect(texto()).toContain("No se pudo comprobar. Probá de nuevo o fijate antes de cargarlo otra vez.");
     expect(boton("Reintentar", aviso()!)).toBeDefined();
     expect(leerPendientes("u1")).toHaveLength(1);
   });
@@ -180,7 +188,7 @@ describe("aviso de guardados sin confirmar", () => {
     await cortado({ ...gasto("k1"), falta: "La degustación no se cargó: cargala desde la feria." });
     rpc.mockResolvedValue(OK);
     await clic("Reintentar");
-    expect(texto()).toContain("Listo, quedó guardada. La degustación no se cargó: cargala desde la feria.");
+    expect(texto()).toContain("Listo, quedó guardado. La degustación no se cargó: cargala desde la feria.");
   });
 
   it("descartar pide confirmar", async () => {
@@ -271,6 +279,21 @@ describe("aviso de guardados sin confirmar", () => {
     expect(aviso()).toBeNull();
   });
 
+  it("hoja rápida de monto cerrada con corte: aparece; reabierta, se oculta", async () => {
+    await montar(<DepositarRapido tenedorId="v1" montoCentavos={1000} medioInicial="mercado_pago" />);
+    const hoja = () => document.querySelector('[role="dialog"]')!;
+    await clic("Pasar a la cuenta");
+    await clic("Guardar", hoja());
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(aviso()).toBeNull();
+
+    await clic("Cancelar", hoja());
+    expect(texto()).toContain("un depósito");
+
+    await clic("Pasar a la cuenta");
+    expect(aviso()).toBeNull();
+  });
+
   it("elegir el cliente de la lista tras un corte da el alta por resuelta", async () => {
     await montar(<ClienteSelect value={null} onChange={() => {}} />);
     await clic("Sin cliente");
@@ -281,6 +304,115 @@ describe("aviso de guardados sin confirmar", () => {
     await clic("Persona Inventada");
     expect(leerPendientes("u1")).toEqual([]);
     expect(aviso()).toBeNull();
+  });
+
+  const venta = (clave: string): Envio => ({ clave, operacion: "crear_comprobante", args: {} });
+
+  it("los textos concuerdan con lo femenino", async () => {
+    await montar();
+    await cortado(venta("k1"));
+    expect(texto()).toContain("Reintentar no la carga dos veces.");
+    rpc.mockResolvedValue({ data: null, error: { message: "JWT expired", code: "PGRST301" } });
+    await clic("Reintentar");
+    expect(texto()).toContain("fijate antes de cargarla otra vez.");
+    rpc.mockResolvedValue({ data: null, error: { message: "algo", code: "P0001" } });
+    await clic("Reintentar");
+    expect(texto()).toContain("No se había guardado. Cargala de nuevo.");
+  });
+
+  it.each([
+    ["éxito", OK, "Listo, quedó guardada."],
+    ["ya guardada", YA, "Ya estaba guardada, con lo que habías puesto antes."],
+  ])("femenino, %s", async (_, respuesta, mensaje) => {
+    await montar();
+    await cortado(venta("k1"));
+    rpc.mockResolvedValue(respuesta);
+    await clic("Reintentar");
+    expect(texto()).toContain(mensaje);
+  });
+
+  it("una línea con resultado no tapa lo que se anota después con la misma clave, ni vuelve", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    rpc.mockResolvedValue({ data: null, error: { message: "algo", code: "P0001" } });
+    await clic("Reintentar");
+    expect(texto()).toContain("No se había guardado.");
+
+    // El formulario vuelve a mandar esa clave y se corta.
+    await cortado(gasto("k1"));
+    expect(texto()).not.toContain("No se había guardado.");
+    expect(texto()).toContain("No sabemos si se guardó.");
+    expect(boton("Reintentar", aviso()!)).toBeDefined();
+
+    // Y cuando se resuelve, el resultado viejo no reaparece.
+    await act(async () => void (await conLibreta(gasto("k1"), async () => ({ error: null }))));
+    expect(aviso()).toBeNull();
+  });
+
+  it("con otra cuenta en las cookies Reintentar no manda nada; con la suya, sí", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    getSession.mockResolvedValue(sesionDe("u2"));
+    await clic("Reintentar");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(texto()).toContain("Entraste con otra cuenta. Para reintentar, entrá con la que lo cargó.");
+    expect(leerPendientes("u1")).toHaveLength(1);
+    getSession.mockResolvedValue(sesionDe("u1"));
+    rpc.mockResolvedValue(OK);
+    await clic("Reintentar");
+    expect(texto()).toContain("Listo, quedó guardado.");
+  });
+
+  it("si no se puede saber quién es, no manda", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    getSession.mockResolvedValue(sesionDe(null, { message: "sin red" }));
+    await clic("Reintentar");
+    getSession.mockRejectedValue(new TypeError("Failed to fetch"));
+    await clic("Reintentar");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(texto()).toContain("No se pudo comprobar.");
+    expect(leerPendientes("u1")).toHaveLength(1);
+  });
+
+  it("sin sesión el pedido sale igual, para que actúe la detección", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    getSession.mockResolvedValue(sesionDe(null));
+    await clic("Reintentar");
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("la hoja de descartar no se reabre con otra entrada cuando la suya desaparece", async () => {
+    await montar();
+    await cortado(gasto("k1"));
+    await clic("Descartar");
+    const hoja = () => document.querySelector('[role="dialog"][aria-label="Descartar el aviso"]');
+    expect(hoja()).not.toBeNull();
+    // Se resuelve sola (por ejemplo, desde su formulario).
+    await act(async () => void (await conLibreta(gasto("k1"), async () => ({ error: null }))));
+    expect(aviso()).toBeNull();
+    await cortado(gasto("k2"));
+    expect(hoja()).toBeNull();
+  });
+
+  it("una devolución no cuenta como otra entrega, y se nombra como en el título", async () => {
+    await montar();
+    const entrega = (clave: string, tipo: string): Envio => ({
+      clave,
+      operacion: "registrar_entrega_revendedor",
+      args: { p_vendedor_id: "r1", p_tipo: tipo },
+    });
+    const bien = (envio: Envio) => act(async () => void (await conLibreta(envio, async () => ({ error: null }))));
+    await cortado(entrega("k1", "entrega"));
+    await new Promise((r) => setTimeout(r, 5));
+    await bien(entrega("k2", "devolucion"));
+    expect(texto()).not.toContain("Después guardaste");
+    await bien(gasto("x"));
+    await cortado(entrega("k3", "devolucion"));
+    await new Promise((r) => setTimeout(r, 5));
+    await bien(entrega("k4", "devolucion"));
+    expect(texto()).toContain("Después guardaste otra devolución. Si era la misma, descartá esta.");
   });
 
   it("«Cargar movimiento»: oculto con el formulario; al salir, Reintentar manda la misma clave y pedido", async () => {
@@ -327,6 +459,6 @@ describe("aviso de guardados sin confirmar", () => {
     expect(segundo.clave).toBe(primero.clave);
     expect(segundo.vendedorId).toBe("v1");
     expect(segundo.pedido).toEqual(primero.pedido);
-    expect(texto()).toContain("Ya estaba guardada");
+    expect(texto()).toContain("Ya estaba guardado");
   });
 });
