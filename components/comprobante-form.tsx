@@ -18,6 +18,7 @@ import { useGuardarComprobante } from "@/components/comprobante-form/use-guardar
 import { useItemsComprobante } from "@/components/comprobante-form/use-items-comprobante";
 import { useOcrMonto } from "@/components/comprobante-form/use-ocr-monto";
 import { hoyISO } from "@/lib/fechas";
+import { parseMontoInput } from "@/lib/money";
 import type { Enums } from "@/lib/types";
 import { useVendedorActual } from "@/lib/vendedor-actual";
 import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
@@ -44,12 +45,20 @@ type ComprobanteFormProps = {
  * la pantalla (`SeccionFoto`, `SeccionMonto`, ...) — cada una recibe solo
  * las props que necesita, no el estado completo.
  */
-export function ComprobanteForm({
+export function ComprobanteForm(props: ComprobanteFormProps) {
+  // "Cargar otro" tras un corte: el formulario arranca de cero (y vuelve a
+  // leer el stock).
+  const [vez, setVez] = useState(0);
+  return <Formulario key={vez} {...props} onVaciar={() => setVez((v) => v + 1)} />;
+}
+
+function Formulario({
   mode,
   comprobanteId,
   initial,
   volverA,
-}: ComprobanteFormProps) {
+  onVaciar,
+}: ComprobanteFormProps & { onVaciar: () => void }) {
   const { vendedor, loading: vendedorLoading } = useVendedorActual();
 
   // --- Foto / OCR del monto ------------------------------------------
@@ -113,6 +122,15 @@ export function ComprobanteForm({
     ocrMontoCentavos: ocr.ocrMontoCentavos,
   });
 
+  /** Lo que toca la persona: tras un corte ya no se reenvía lo de antes. */
+  const tocado =
+    <A extends unknown[]>(fn: (...a: A) => void) =>
+    (...a: A) => {
+      fn(...a);
+      guardar.editar();
+    };
+  const mismoMonto = (a: string, b: string) => parseMontoInput(a) === parseMontoInput(b) && a.trim() !== "" && b.trim() !== "";
+
   return (
     <form onSubmit={guardar.handleFormSubmit} className="flex flex-col gap-5 pb-8">
       <CamposBloqueables bloqueado={guardar.submitting}>
@@ -124,27 +142,36 @@ export function ComprobanteForm({
           fileName={foto.fileName}
           uploading={foto.uploading}
           uploadError={foto.uploadError}
-          onFileChange={foto.handleFileChange}
+          onFileChange={tocado(foto.handleFileChange)}
           onRetryUpload={foto.handleRetryUpload}
         />
 
         <SeccionMonto
           montoInput={ocr.montoInput}
-          onMontoInputChange={ocr.handleMontoInputChange}
+          onMontoInputChange={(valor) => {
+            ocr.handleMontoInputChange(valor);
+            if (!mismoMonto(valor, ocr.montoInput)) guardar.editar();
+          }}
           ocrEstado={ocr.ocrEstado}
           montoAutocompletado={ocr.montoAutocompletado}
           cobradoInput={cobradoInput}
-          onCobradoInputChange={handleCobradoInputChange}
+          onCobradoInputChange={(valor) => {
+            handleCobradoInputChange(valor);
+            if (!mismoMonto(valor, cobradoInput)) guardar.editar();
+          }}
           esVentaACredito={esVentaACredito}
           quedaACobrarCentavos={quedaACobrarCentavos}
           cobrosCentavos={cobrosCentavos}
         />
 
-        <SeccionMedio medioPago={medioPago} onMedioPagoChange={setMedioPago} />
+        <SeccionMedio medioPago={medioPago} onMedioPagoChange={tocado(setMedioPago)} />
 
         <SeccionCliente
           clienteId={clienteId}
-          onClienteChange={setClienteId}
+          onClienteChange={(id) => {
+            setClienteId(id);
+            if (id !== clienteId) guardar.editar();
+          }}
           esVentaACredito={esVentaACredito}
         />
 
@@ -152,13 +179,17 @@ export function ComprobanteForm({
           productos={catalogos.productos}
           productosLoading={catalogos.productosLoading}
           cantidades={items.cantidades}
-          onCantidadChange={items.setCantidad}
+          onCantidadChange={tocado(items.setCantidad)}
           lotesConStock={catalogos.lotesConStock}
           lotesIniciales={items.lotesIniciales}
           incluirSinLote={mode === "editar"}
           onLotesChange={items.handleLotesChange}
+          onLoteManual={guardar.editar}
           precios={items.precios}
-          onPrecioChange={items.handlePrecioInputChange}
+          onPrecioChange={(productoId, valor) => {
+            items.handlePrecioInputChange(productoId, valor);
+            if (!mismoMonto(valor, items.precios[productoId] ?? "")) guardar.editar();
+          }}
           totalPreciosCentavos={items.totalPreciosCentavos}
           montoInput={ocr.montoInput}
         />
@@ -168,9 +199,9 @@ export function ComprobanteForm({
           vendedorExiste={vendedor != null}
           vendedorNombre={vendedor?.nombre}
           fecha={fecha}
-          onFechaChange={setFecha}
+          onFechaChange={tocado(setFecha)}
           nota={nota}
-          onNotaChange={setNota}
+          onNotaChange={tocado(setNota)}
         />
       </CamposBloqueables>
 
@@ -181,6 +212,11 @@ export function ComprobanteForm({
         resumenDescuento={items.resumenDescuento}
         etiqueta={mode === "crear" ? "Guardar venta" : "Guardar cambios"}
         cancelarHref={volverA ?? "/comprobantes"}
+        guardado={guardar.clave}
+        onCargarOtro={() => {
+          guardar.clave.cargarOtro(onVaciar);
+          guardar.limpiarError();
+        }}
       />
 
       <AlertaStock

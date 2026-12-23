@@ -19,7 +19,10 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({
+    rpc: (n: string, a: Record<string, unknown>) =>
+      n === "guardar_una_vez" ? rpc(a.p_operacion as string, a.p_args as never) : rpc(n, a as never),
+  }) }));
 vi.mock("@/lib/push-client", () => ({ notificarPush: async () => {} }));
 vi.mock("@/lib/vendedor-actual", () => ({ useVendedorActual: () => ({ vendedor: null, loading: false }) }));
 vi.mock("@/components/comprobante-form/use-catalogos-comprobante", () => {

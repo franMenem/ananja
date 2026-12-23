@@ -16,7 +16,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }), usePathname: () => "/" }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({
+    rpc: (n: string, a: Record<string, unknown>) =>
+      n === "guardar_una_vez" ? rpc(a.p_operacion as string, a.p_args as never) : rpc(n, a as never),
+  }) }));
 vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }));
 
 import { VentaCoordinador } from "@/components/coordinador/venta-coordinador";

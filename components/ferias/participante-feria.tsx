@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { BottomSheet } from "@/components/bottom-sheet";
 import { BotonAccion } from "@/components/boton-accion";
@@ -20,12 +20,20 @@ import {
 } from "@/components/ui/tabla";
 import { CLASE_ETIQUETA, Campo, MensajeError, Selector } from "@/components/ui/campo";
 import { Aviso } from "@/components/ui/aviso";
+import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
+import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
+import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { conLimite } from "@/lib/con-limite";
+import { enLaFeria, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
+import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { ParticipanteFeriaRow, ProductoParticipanteRow } from "@/lib/data/ferias";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
 import { participacionCerrada, sePuedeQuitar, textoDegustacion } from "@/lib/dominio/feria-admin";
 import { declaradoCentavos } from "@/lib/dominio/feria-tabla";
 import { hoyISO } from "@/lib/fechas";
 import {
+  argsDegustacion,
   feriaCargarDegustacion,
   feriaQuitarDegustacion,
   feriaQuitarParticipante,
@@ -74,6 +82,11 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
   const [trabajando, setTrabajando] = useState<HojaAbierta["tipo"] | null>(null);
   // El error vive dentro de la hoja abierta: se limpia al abrir otra y al cerrar.
   const [error, setError] = useState<string | null>(null);
+  // Candado contra el doble toque (el estado no alcanza: es del próximo render).
+  const candado = useRef(false);
+  // Clave contra duplicados de la degustación: un corte se reintenta igual.
+  const clave = useClaveGuardado<ArgsUnaVez<"feria_cargar_degustacion">>();
+  const recordarFoco = useDevolverFoco(trabajando !== null);
 
   function abrir(nueva: HojaAbierta) {
     setError(null);
@@ -81,8 +94,14 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
   }
   function cerrar() {
     if (trabajando !== null) return;
+    // Sin un corte pendiente, cerrar la hoja de degustación limpia lo escrito.
+    if (hoja?.tipo === "degustacion" && clave.cerrar()) limpiarDegustacion();
     setError(null);
     setHoja(null);
+  }
+  function limpiarDegustacion() {
+    setProductoDeg("");
+    setCantidadDeg(1);
   }
 
   const vendedorId = p.vendedor_id ?? "";
@@ -96,40 +115,61 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
   /** Corre la acción de la hoja abierta: con error la hoja queda abierta con el mensaje; sin error se cierra. */
   async function ejecutar(
     tipo: HojaAbierta["tipo"],
-    accion: () => PromiseLike<{ error: { message: string; details?: string | null } | null }>,
-  ): Promise<boolean> {
-    if (trabajando !== null) return false;
+    accion: () => PromiseLike<{ error: { message: string; code?: string; details?: string | null } | null }>,
+  ) {
+    if (candado.current) return;
+    candado.current = true;
     setTrabajando(tipo);
     setError(null);
-    const { error: rpcError } = await accion();
+    // Nunca lanza ni queda esperando: a los 20 s es un corte.
+    const { error: rpcError } = await conLimite(Promise.resolve().then(accion));
+    candado.current = false;
     setTrabajando(null);
     if (rpcError) {
-      setError(mensajeErrorFeria(rpcError.message, rpcError.details));
-      return false;
+      if (rpcError.code === "" || rpcError.code === "57014") {
+        setError(MENSAJE_NO_SABEMOS);
+        router.refresh();
+      } else setError(mensajeErrorFeria(rpcError.message, rpcError.details));
+      return;
     }
     setHoja(null);
     router.refresh();
-    return true;
   }
 
   async function cargarDegustacion() {
-    if (!productoDeg || cantidadDeg <= 0) {
-      setError("Elegí el producto y la cantidad.");
-      return;
-    }
-    const ok = await ejecutar("degustacion", () =>
-      feriaCargarDegustacion(createClient(), {
+    if (candado.current) return;
+    setError(null);
+    // Reintentar manda exactamente lo mismo, sin validar de nuevo.
+    let args = clave.envioAReintentar();
+    if (!args) {
+      if (!productoDeg || cantidadDeg <= 0) {
+        setError("Elegí el producto y la cantidad.");
+        return;
+      }
+      args = argsDegustacion({
         feriaId,
         vendedorId,
         items: [{ productoId: productoDeg, cantidad: cantidadDeg }],
         fecha: hoyISO(),
         nota: null,
-      }),
-    );
-    if (ok) {
-      setProductoDeg("");
-      setCantidadDeg(1);
+      });
     }
+    recordarFoco();
+    candado.current = true;
+    setTrabajando("degustacion");
+    const { error: rpcError } = await feriaCargarDegustacion(createClient(), clave.clave(), args);
+    const que = clave.recibir(rpcError, args, enLaFeria(feriaId));
+    candado.current = false;
+    setTrabajando(null);
+    if (que === "exito") {
+      limpiarDegustacion();
+      setHoja(null);
+      router.refresh();
+      return;
+    }
+    // El mensaje del corte y de "ya estaba" lo pone la clave.
+    if (que === "error") setError(mensajeErrorFeria(rpcError!.message, rpcError!.details));
+    else router.refresh();
   }
 
   async function quitarDegustacion() {
@@ -302,40 +342,59 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
                   {productosActivos === null ? (
                     <Aviso role="alert">No se pudieron cargar los productos. Recargá la página para cargar la degustación.</Aviso>
                   ) : (
-                    <Campo id={`deg-producto-${vendedorId}`} etiqueta="Producto">
-                      <Selector
-                        value={productoDeg}
-                        onChange={(event) => setProductoDeg(event.target.value)}
-                      >
-                        <option value="">Elegí un producto</option>
-                        {productosActivos.map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {x.nombre}
-                          </option>
-                        ))}
-                      </Selector>
-                    </Campo>
+                    <CamposBloqueables bloqueado={trabajando !== null}>
+                      <Campo id={`deg-producto-${vendedorId}`} etiqueta="Producto">
+                        <Selector
+                          value={productoDeg}
+                          onChange={(event) => {
+                            setProductoDeg(event.target.value);
+                            clave.editar();
+                          }}
+                        >
+                          <option value="">Elegí un producto</option>
+                          {productosActivos.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.nombre}
+                            </option>
+                          ))}
+                        </Selector>
+                      </Campo>
+                    </CamposBloqueables>
                   )}
-                  <div className="flex items-center justify-between gap-3">
-                    <span className={CLASE_ETIQUETA}>Cantidad</span>
-                    <CantidadStepper
-                      size="sm"
-                      value={cantidadDeg}
-                      onChange={setCantidadDeg}
-                      min={1}
-                      ariaLabelSufijo=" de degustación"
-                    />
-                  </div>
-                  {error && <MensajeError>{error}</MensajeError>}
+                  <CamposBloqueables bloqueado={trabajando !== null}>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className={CLASE_ETIQUETA}>Cantidad</span>
+                      <CantidadStepper
+                        size="sm"
+                        value={cantidadDeg}
+                        onChange={(valor) => {
+                          if (valor !== cantidadDeg) clave.editar();
+                          setCantidadDeg(valor);
+                        }}
+                        min={1}
+                        ariaLabelSufijo=" de degustación"
+                      />
+                    </div>
+                  </CamposBloqueables>
+                  <ErrorDeGuardado
+                    error={error ? { mensaje: error } : null}
+                    guardado={clave}
+                    ocupado={trabajando !== null}
+                    onCargarOtro={() => {
+                      clave.cargarOtro(limpiarDegustacion);
+                      setError(null);
+                    }}
+                  />
                   <div className="flex flex-col gap-2">
                     <BotonAccion
                       cargando={trabajando === "degustacion"}
                       textoCargando="Cargando…"
-                      disabled={trabajando !== null || productosActivos === null}
+                      disabled={trabajando !== null || (!clave.reintentar && productosActivos === null)}
                       onClick={cargarDegustacion}
+                      data-guardar
                       className={`${BOTON_PRIMARIO} flex w-full px-4`}
                     >
-                      Cargar degustación
+                      {clave.reintentar ? "Reintentar" : "Cargar degustación"}
                     </BotonAccion>
                     <button
                       type="button"

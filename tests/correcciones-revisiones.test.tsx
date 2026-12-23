@@ -33,7 +33,8 @@ vi.mock("@/lib/data/insumos", () => ({
   listarRecetas: async () => ({ data: [{ producto_id: "p1", insumo_id: "i1", cantidad: 1 }] }),
   listarInsumosActivos: async () => ({ data: [{ id: "i1", nombre: "Etiqueta", tipo: "envase", unidad: "unidad" }] }),
 }));
-vi.mock("@/lib/lotes", () => ({ crearLote: () => crearLote() }));
+vi.mock("@/lib/lotes", async (original) => ({
+  ...(await original<typeof import("@/lib/lotes")>()), crearLote: () => crearLote() }));
 vi.mock("@/lib/revendedores", () => ({ buscarCargasParecidas: () => parecidas() }));
 
 import { EntregaForm } from "@/components/revendedores/entrega-form";
@@ -112,7 +113,7 @@ describe("foco después de 'Guardar igual' en una revisión", () => {
     await sumar();
     await clic(() => document.querySelector<HTMLButtonElement>("form button[type=submit]")!);
     await clic(() => boton("Confirmar"));
-    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Hay 0 de Etiqueta");
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Hay -2 de Etiqueta");
     await fallarGuardarIgual();
     expect(crearLote).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(boton("Confirmar"));

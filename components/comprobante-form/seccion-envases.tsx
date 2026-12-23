@@ -22,6 +22,8 @@ type SeccionEnvasesProps = {
   lotesIniciales: Record<string, FilaLote[]>;
   incluirSinLote: boolean;
   onLotesChange: (productoId: string, filas: FilaLote[]) => void;
+  /** Reparto entre pedidos cambiado a mano. */
+  onLoteManual?: () => void;
   precios: Record<string, string>;
   onPrecioChange: (productoId: string, value: string) => void;
   totalPreciosCentavos: number | null;
@@ -39,6 +41,7 @@ export function SeccionEnvases({
   lotesIniciales,
   incluirSinLote,
   onLotesChange,
+  onLoteManual,
   precios,
   onPrecioChange,
   totalPreciosCentavos,
@@ -79,6 +82,7 @@ export function SeccionEnvases({
                     initial={lotesIniciales[producto.id]}
                     incluirSinLote={incluirSinLote}
                     onChange={(filas) => onLotesChange(producto.id, filas)}
+                    onManual={onLoteManual}
                     ariaLabelSufijo={` de ${producto.nombre}`}
                   />
                 )}

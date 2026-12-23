@@ -9,6 +9,9 @@ import {
 } from "@/lib/dominio/comprobantes";
 import { avisoStock, type AvisoStock } from "@/lib/dominio/aviso-stock";
 import { EN_VENTAS, type LugarCorte } from "@/lib/dominio/corte";
+import { conLimite } from "@/lib/con-limite";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
+import { useClaveGuardado, type ClaveGuardado } from "@/components/ui/use-clave-guardado";
 import type { LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
@@ -57,9 +60,14 @@ export type UseGuardarComprobanteResult = {
   /** Manda exactamente lo que se avisó, con permiso: no relee el formulario. */
   guardarIgual: () => Promise<void>;
   handleFormSubmit: (event: React.FormEvent) => void;
+  /** Clave contra duplicados (solo al crear; al editar queda sin usar). */
+  clave: ClaveGuardado<Intento>;
+  /** La persona cambió algo: tras un corte ya no se reenvía lo anterior. */
+  editar: () => void;
+  limpiarError: () => void;
 };
 
-/** Todo lo que manda un guardado: el aviso lo guarda entero. */
+/** Todo lo que manda un guardado: el aviso y el reintento lo guardan entero. */
 type Intento = ReturnType<typeof armarIntento>;
 
 function armarIntento(
@@ -96,7 +104,8 @@ function armarIntento(
       // `cobradoCentavos` ya se validó no-null: llega siempre como número,
       // a diferencia de `clienteId`, que sí puede faltar.
       p_cobrado_centavos: validado.cobradoCentavos,
-    },
+      p_permitir_negativo: false as boolean,
+    } satisfies ArgsUnaVez<"crear_comprobante">,
   };
 }
 
@@ -114,17 +123,23 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
   const guardado = useGuardadoConAviso<AvisoStock & { intento: Intento }>();
   const recordarFoco = useDevolverFoco(guardado.ocupado);
 
-  async function enviar(intento: Intento, permitirNegativo: boolean) {
+  const clave = useClaveGuardado<Intento>();
+
+  async function enviar(intento: Intento) {
     try {
       const supabase = createClient();
-      const datos = { ...intento.datos, p_permitir_negativo: permitirNegativo };
+      const editando = intento.comprobanteId !== null;
 
-      const { data, error } =
-        intento.comprobanteId === null
-          ? await supabase.rpc("crear_comprobante", datos)
-          : await supabase.rpc("actualizar_comprobante", { ...datos, p_comprobante_id: intento.comprobanteId });
+      const { data, error } = editando
+        ? await conLimite(
+            supabase.rpc("actualizar_comprobante", { ...intento.datos, p_comprobante_id: intento.comprobanteId! }),
+          )
+        : await guardarUnaVez(supabase, clave.clave(), "crear_comprobante", intento.datos);
+      const resultadoClave = editando ? null : clave.recibir(error, intento, EN_VENTAS);
 
       if (error) {
+        // El mensaje, "Reintentar" y "Cargar otro" los pone la clave.
+        if (resultadoClave === "corte" || resultadoClave === "ya_guardada") return;
         const aviso = avisoStock(error, {
           forma: "venta",
           items: intento.items,
@@ -136,6 +151,7 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
           return;
         }
         const resultado = interpretarErrorComprobante(error);
+        // Acá solo llega sin clave (edición): al crear, el corte ya salió arriba.
         if (resultado.tipo === "corte") {
           guardado.cortar(EN_VENTAS);
           return;
@@ -175,6 +191,13 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
     recordarFoco();
     if (!guardado.empezar()) return;
 
+    // Reintentar manda exactamente lo mismo: ni valida ni relee el formulario.
+    const pendiente = clave.envioAReintentar();
+    if (pendiente) {
+      await enviar(pendiente);
+      return;
+    }
+
     const validacion = validarComprobanteForm({
       uploading: args.uploading,
       montoInput: args.montoInput,
@@ -195,7 +218,7 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
       return;
     }
 
-    await enviar(armarIntento(args, validacion), false);
+    await enviar(armarIntento(args, validacion));
   }
 
   async function guardarIgual() {
@@ -203,7 +226,7 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
     if (!intento) return;
     recordarFoco();
     if (!guardado.empezar()) return;
-    await enviar(intento, true);
+    await enviar({ ...intento, datos: { ...intento.datos, p_permitir_negativo: true } });
   }
 
   function handleFormSubmit(event: React.FormEvent) {
@@ -219,5 +242,8 @@ export function useGuardarComprobante(args: UseGuardarComprobanteArgs): UseGuard
     handleSubmit,
     guardarIgual,
     handleFormSubmit,
+    clave,
+    editar: clave.editar,
+    limpiarError: guardado.limpiarError,
   };
 }

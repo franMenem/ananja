@@ -11,8 +11,12 @@ type Resp = { error: { message: string; details?: string; code?: string } | null
 const rpc = vi.fn<(nombre: string, args: Record<string, unknown>) => Promise<Resp>>(async () => ({ error: null }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => {} }) }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
-vi.mock("@/lib/ferias", () => ({ feriaCargarDegustacion: async () => ({ error: null }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({
+    rpc: (n: string, a: Record<string, unknown>) =>
+      n === "guardar_una_vez" ? rpc(a.p_operacion as string, a.p_args as never) : rpc(n, a as never),
+  }) }));
+vi.mock("@/lib/ferias", async (original) => ({
+  ...(await original<typeof import("@/lib/ferias")>()), feriaCargarDegustacion: async () => ({ error: null }) }));
 vi.mock("@/components/revendedores/aviso-carga-repetida", () => ({
   useCargasParecidas: () => ({
     parecidas: null,
@@ -101,11 +105,10 @@ describe("useEntregaForm: aviso de stock y Guardar igual", () => {
     await act(async () => actual!.setCantidad("p1", 2));
     await act(async () => actual!.handleContinuar());
     expect(actual!.saving).toBe(false);
-    expect(actual!.error).toEqual(
-      expect.objectContaining({
-        mensaje: "Se cortó la conexión y no sabemos si quedó guardado. Fijate en la ficha antes de repetir.",
-      }),
+    expect(actual!.clave.error?.mensaje).toBe(
+      "Se cortó la conexión y no sabemos si quedó guardado. Tocá Reintentar: si ya estaba, no se carga dos veces.",
     );
+    expect(actual!.reintentar).toBe(true);
     expect(push).not.toHaveBeenCalled();
   });
 

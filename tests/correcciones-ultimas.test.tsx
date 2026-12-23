@@ -29,7 +29,8 @@ vi.mock("@/lib/revendedores", () => ({
   registrarVentaRevendedor: () => llamar(),
 }));
 vi.mock("@/lib/storage", () => ({ ArchivoInvalidoError: class extends Error {}, subirComprobantePagoRevendedor: vi.fn() }));
-vi.mock("@/lib/ferias", () => ({ feriaCerrarParticipacion: () => llamar(), feriaCrear: () => llamar() }));
+vi.mock("@/lib/ferias", async (original) => ({
+  ...(await original<typeof import("@/lib/ferias")>()), feriaCerrarParticipacion: () => llamar(), feriaCrear: () => llamar() }));
 
 import { ClienteForm } from "@/components/cliente-form";
 import { CierreFeriaForm, textosCierreFeriaAdmin } from "@/components/ferias/cierre-feria-form";

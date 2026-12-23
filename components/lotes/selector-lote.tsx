@@ -25,6 +25,9 @@ type SelectorLoteProps = {
    * ignorado en modo devolución salvo para listar fechas. */
   lotes: LoteConStock[];
   onChange: (filas: FilaLote[]) => void;
+  /** La persona cambió el reparto a mano (no los repartos automáticos, que
+   * solo pasan por `onChange`). */
+  onManual?: () => void;
   /** Split ya guardado (editar un comprobante/entrega existente): se usa
    * una sola vez al montar, si su total coincide con `cantidad` — si no
    * coincide (la cantidad cambió desde que se guardó), se descarta a favor
@@ -69,6 +72,7 @@ export function SelectorLote({
   cantidad,
   lotes,
   onChange,
+  onManual,
   initial,
   incluirSinLote = false,
   loteIdPreferido,
@@ -146,6 +150,7 @@ export function SelectorLote({
   }
 
   function actualizarFila(loteId: string | null, nuevaCantidad: number) {
+    if (nuevaCantidad !== cantidadDe(loteId)) onManual?.();
     setFilas((prev) => {
       if (prev.some((fila) => fila.loteId === loteId)) {
         return prev.map((fila) =>

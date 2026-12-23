@@ -25,7 +25,10 @@ vi.mock("next/link", () => ({
 vi.mock("@/components/cargar/cargar-provider", () => ({ useCargar: () => ({ abrir: () => {} }) }));
 vi.mock("@/components/page-header-context", () => ({ SetFormHeader: () => null }));
 vi.mock("@/components/app/form-header-desktop", () => ({ FormHeaderDesktop: () => null }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({
+    rpc: (n: string, a: Record<string, unknown>) =>
+      n === "guardar_una_vez" ? rpc(a.p_operacion as string, a.p_args as never) : rpc(n, a as never),
+  }) }));
 vi.mock("@/lib/vendedor-actual", () => ({ useVendedorActual: () => ({ vendedor: { nombre: "Persona Inventada" }, loading: false }) }));
 
 import { MovimientoForm } from "@/components/stock/movimiento-form";
@@ -480,7 +483,7 @@ describe("Sacar botellas: el reparto hecho a mano al corregir", () => {
 });
 
 describe("Sacar botellas: cortes y respuestas tardías", () => {
-  const CORTE = "Se cortó la conexión y no sabemos si quedó guardado. Fijate en Movimientos antes de repetir.";
+  const CORTE = "Se cortó la conexión y no sabemos si quedó guardado. Tocá Reintentar: si ya estaba, no se carga dos veces.";
   const rpcColgada = () => {
     let soltar: (r: Resp) => void = () => {};
     rpc.mockImplementationOnce(() => new Promise((r) => (soltar = r)));
@@ -500,7 +503,7 @@ describe("Sacar botellas: cortes y respuestas tardías", () => {
   it.each([
     ["code vacío", { data: null, error: { message: "TypeError: Failed to fetch", code: "" } }],
     ["sin code", { data: null, error: { message: "<html>502</html>" } }],
-  ])("corte (%s): manda a mirar Movimientos en otra pestaña", async (_que, respuesta) => {
+  ])("corte (%s): ofrece Reintentar y el link a Movimientos", async (_que, respuesta) => {
     rpc.mockResolvedValueOnce(respuesta);
     montar();
     await guardar();
@@ -508,17 +511,17 @@ describe("Sacar botellas: cortes y respuestas tardías", () => {
     expect(el!.querySelector('a[target="_blank"]')!.getAttribute("href")).toBe("/stock/movimientos");
   });
 
-  it("una excepción también es un corte, y guardar de nuevo va sin permiso", async () => {
+  it("una excepción también es un corte, y Reintentar manda lo mismo", async () => {
     rpc.mockResolvedValueOnce(SIN_STOCK).mockRejectedValueOnce(new Error("sin red"));
     montar();
     await guardar();
     await clic("Guardar igual");
     expect(aviso()).toBe(CORTE);
     await guardar();
-    expect(mandado(2).p_permitir_negativo).toBe(false);
+    expect(mandado(2)).toEqual(mandado(1));
   });
 
-  it("a los 20 s libera los campos, sin reintentar; si después salió bien, lo dice sin navegar", async () => {
+  it("a los 20 s libera los campos y ofrece Reintentar; la respuesta tardía se ignora", async () => {
     const soltar = rpcColgada();
     montar();
     await guardar();
@@ -527,9 +530,7 @@ describe("Sacar botellas: cortes y respuestas tardías", () => {
     expect(campoNota().matches(":disabled")).toBe(false);
     expect(rpc).toHaveBeenCalledTimes(1);
     await soltar(OK);
-    expect(el!.textContent).toContain("Quedó guardado.");
-    expect(el!.textContent).not.toContain(CORTE);
-    expect(el!.querySelector('a[href="/stock/movimientos"]')).not.toBeNull();
+    expect(aviso()).toBe(CORTE);
     expect(push).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });
@@ -555,7 +556,7 @@ describe("Sacar botellas: cortes y respuestas tardías", () => {
     rpcColgada();
     await guardar();
     await vieja(OK);
-    expect(el!.textContent).not.toContain("Quedó guardado.");
+    expect(push).not.toHaveBeenCalled();
     expect(campoNota().matches(":disabled")).toBe(true);
   });
 

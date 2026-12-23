@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -14,6 +13,7 @@ import { Aviso } from "@/components/ui/aviso";
 import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
 import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
 import { BOTON_SECUNDARIO } from "@/components/ui/boton";
 import { CLASE_ETIQUETA, Campo, Entrada, MensajeError, Selector } from "@/components/ui/campo";
 import { SeccionForm } from "@/components/ui/seccion-form";
@@ -21,7 +21,8 @@ import { Segmentos } from "@/components/ui/segmentos";
 import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
 import { SetFormHeader } from "@/components/page-header-context";
 import { leerLotesConStock } from "@/lib/data/lotes";
-import { EN_MOVIMIENTOS, esCorte } from "@/lib/dominio/corte";
+import { EN_MOVIMIENTOS } from "@/lib/dominio/corte";
+import { guardarUnaVez, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { avisoStockEgreso } from "@/lib/dominio/egreso-manual";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { MOTIVOS_EGRESO_MANUAL } from "@/lib/dominio/movimientos-stock";
@@ -62,8 +63,8 @@ const firmaReparto = (filas: FilaLote[]) =>
       .sort(),
   );
 
-/** Todo lo que manda un guardado: el aviso lo guarda entero. */
-type Intento = { productoId: string; motivo: MotivoEgreso; filas: FilaEgreso[]; nota: string | undefined };
+/** Todo lo que manda un guardado: el aviso y el reintento lo guardan entero. */
+type Intento = ArgsUnaVez<"registrar_egreso_manual">;
 
 type MovimientoFormProps = {
   productos: Producto[];
@@ -100,20 +101,19 @@ const ERROR_AL_ACTUALIZAR = "No se pudo actualizar cuántas quedan. Probá de nu
 const ESPERA_LECTURA_MS = 15_000;
 
 const ERROR_AL_GUARDAR = "No se pudo guardar el movimiento. Probá de nuevo.";
-/** Sin respuesta en este tiempo se trata como un corte (sin abortar el envío). */
-const ESPERA_GUARDADO_MS = 20_000;
 const REPARTIDO_DE_NUEVO = "Volvimos a repartir entre los pedidos.";
 
 const ERRORES: Record<string, string> = {
   VENDEDOR_NO_REGISTRADO: "Tu usuario no está vinculado a un vendedor. Pedile al dueño que te dé de alta.",
 };
 
-export function MovimientoForm({
-  productos,
-  lotesConStock,
-  errorLotes = false,
-  motivoInicial,
-}: MovimientoFormProps) {
+export function MovimientoForm(props: MovimientoFormProps) {
+  const {
+    productos,
+    lotesConStock,
+    errorLotes = false,
+    motivoInicial,
+  } = props;
   const router = useRouter();
   const { vendedor, loading: vendedorLoading } = useVendedorActual();
   const { abrir: abrirQuePaso } = useCargar();
@@ -124,6 +124,8 @@ export function MovimientoForm({
   const [nota, setNota] = useState("");
   // El aviso guarda el intento completo: "Guardar igual" manda exactamente ese.
   const guardado = useGuardadoConAviso<{ mensaje: string; intento: Intento }>();
+  // Clave contra duplicados: un corte se reintenta mandando lo mismo.
+  const clave = useClaveGuardado<Intento>();
 
   // Split por lote del producto elegido (ver `SelectorLote`) — un solo
   // producto a la vez en este formulario, a diferencia de
@@ -140,9 +142,6 @@ export function MovimientoForm({
   // El reparto hecho a mano que se conserva al volver a montar el selector.
   const [repartoAMano, setRepartoAMano] = useState<FilaLote[] | undefined>(undefined);
   const [repartidoDeNuevo, setRepartidoDeNuevo] = useState(false);
-  // Llegó tarde la respuesta de un envío que ya se había dado por cortado.
-  const [quedoGuardado, setQuedoGuardado] = useState(false);
-  const numeroDeEnvio = useRef(0);
   const montado = useRef(true);
   useEffect(() => {
     montado.current = true;
@@ -154,6 +153,7 @@ export function MovimientoForm({
   function elegirProducto(id: string) {
     if (id === productoId) return;
     setProductoId(id);
+    clave.editar();
     setFilasLote([]);
     olvidarReparto();
   }
@@ -161,12 +161,26 @@ export function MovimientoForm({
   function cambiarCantidad(valor: number) {
     if (valor === cantidad) return;
     setCantidad(valor);
+    clave.editar();
     olvidarReparto();
   }
 
   function olvidarReparto() {
     setRepartoAMano(undefined);
     setRepartidoDeNuevo(false);
+  }
+
+  /** "Cargar otro" tras un corte: el formulario vuelve a arrancar. */
+  async function vaciar() {
+    setProductoId(productos[0]?.id ?? "");
+    setCantidad(1);
+    setMotivo(motivoInicial ?? "");
+    setNota("");
+    setFilasLote([]);
+    olvidarReparto();
+    setVersion((v) => v + 1);
+    // Lo que quizá ya salió tiene que verse en los "quedan".
+    await releerLotes(() => {});
   }
 
   /** Qué hacer con el reparto ante la lista recién leída: conservarlo si se
@@ -185,8 +199,7 @@ export function MovimientoForm({
     setRepartidoDeNuevo(aMano && !sirve);
   }
 
-  async function corregirCantidad() {
-    guardado.descartarAviso();
+  async function releerLotes(alLlegar: (nuevos: LoteConStockDeProducto[]) => void) {
     setActualizando(true);
     let reloj: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -201,7 +214,7 @@ export function MovimientoForm({
         guardado.fallar(ERROR_AL_ACTUALIZAR);
         return;
       }
-      conservarReparto(data);
+      alLlegar(data);
       setLotes(data);
       setSinPedidos(false);
       setFilasLote([]);
@@ -212,6 +225,11 @@ export function MovimientoForm({
       clearTimeout(reloj);
       setActualizando(false);
     }
+  }
+
+  async function corregirCantidad() {
+    guardado.descartarAviso();
+    await releerLotes(conservarReparto);
   }
 
   /** Filas para la RPC `registrar_egreso_manual` — una por lote elegido
@@ -226,7 +244,13 @@ export function MovimientoForm({
 
   /** Lo que se guardaría con lo que se ve ahora. */
   function intentoActual(motivo: MotivoEgreso): Intento {
-    return { productoId, motivo, filas: filasParaInsertar(), nota: nota.trim() || undefined };
+    return {
+      p_producto_id: productoId,
+      p_motivo: motivo,
+      p_filas: filasParaInsertar(),
+      p_nota: nota.trim() || undefined,
+      p_permitir_negativo: false,
+    };
   }
 
   // Un aviso de un intento que ya no es lo que se ve (cambió el motivo, la
@@ -251,70 +275,51 @@ export function MovimientoForm({
     cajaAviso.current?.scrollIntoView?.({ block: "nearest", behavior: sinAnimacion ? "auto" : "smooth" });
   }, [avisoNuevo]);
 
-  /** Se guardó y ya no se está en el formulario (o se lo dio por cortado): no
-   * se navega; solo se actualiza lo que se esté mirando. */
+  /** Se guardó y ya no se está en el formulario: no se navega; solo se
+   * actualiza lo que se esté mirando. */
   function actualizarSiSeVe() {
     if (["/stock", "/stock/movimientos"].includes(window.location.pathname)) router.refresh();
   }
 
-  async function guardarMovimiento(intento: Intento, permitirNegativo: boolean) {
+  async function guardarMovimiento(intento: Intento) {
     recordarFoco();
     if (!guardado.empezar()) return;
-    const numero = ++numeroDeEnvio.current;
-    setQuedoGuardado(false);
-    let vencida = false;
-    const reloj = setTimeout(() => {
-      vencida = true;
-      guardado.cortar(EN_MOVIMIENTOS);
-    }, ESPERA_GUARDADO_MS);
-    // Tarde: después de los 20 s o con la pantalla ya cerrada.
-    const tarde = () => vencida || !montado.current;
     try {
-      const supabase = createClient();
-      const { error: insertError } = await supabase.rpc("registrar_egreso_manual", {
-        p_producto_id: intento.productoId,
-        p_motivo: intento.motivo,
-        p_filas: intento.filas,
-        p_nota: intento.nota,
-        p_permitir_negativo: permitirNegativo,
-      });
+      const { error: insertError } = await guardarUnaVez(
+        createClient(),
+        clave.clave(),
+        "registrar_egreso_manual",
+        intento,
+      );
+      const que = clave.recibir(insertError, intento, EN_MOVIMIENTOS);
 
-      if (tarde()) {
-        if (insertError) return;
-        actualizarSiSeVe();
-        if (montado.current && numero === numeroDeEnvio.current) {
-          guardado.limpiarError();
-          setQuedoGuardado(true);
-        }
+      if (!montado.current) {
+        if (!insertError) actualizarSiSeVe();
         return;
       }
 
       if (insertError) {
+        // El mensaje, "Reintentar" y "Cargar otro" los pone la clave.
+        if (que === "corte" || que === "ya_guardada") return;
+        const filas = intento.p_filas as FilaEgreso[];
         const aviso = avisoStockEgreso(insertError, {
-          producto: productos.find((p) => p.id === intento.productoId)?.nombre ?? "el producto",
-          cantidad: intento.filas.reduce((total, fila) => total + fila.cantidad, 0),
+          producto: productos.find((p) => p.id === intento.p_producto_id)?.nombre ?? "el producto",
+          cantidad: filas.reduce((total, fila) => total + fila.cantidad, 0),
           lotes,
         });
         if (aviso !== null) {
           guardado.avisar({ mensaje: aviso, intento });
           return;
         }
-        const conocido = traducirErrorRpc(insertError.message, ERRORES, "");
-        if (conocido) guardado.fallar(conocido);
-        else if (esCorte(insertError)) guardado.cortar(EN_MOVIMIENTOS);
-        else guardado.fallar(ERROR_AL_GUARDAR);
+        guardado.fallar(traducirErrorRpc(insertError.message, ERRORES, "") || ERROR_AL_GUARDAR);
         return;
       }
 
       guardado.completar();
       router.push("/stock");
       router.refresh();
-    } catch {
-      if (!tarde()) guardado.cortar(EN_MOVIMIENTOS);
     } finally {
-      clearTimeout(reloj);
-      // Ya liberado al vencer: liberar de nuevo soltaría un envío posterior.
-      if (!vencida) guardado.liberar();
+      guardado.liberar();
     }
   }
 
@@ -322,8 +327,14 @@ export function MovimientoForm({
     event.preventDefault();
     if (actualizando) return;
     guardado.limpiarError();
-    setQuedoGuardado(false);
     setRepartidoDeNuevo(false);
+
+    // Reintentar manda exactamente lo mismo: ni valida ni relee stock.
+    const pendiente = clave.envioAReintentar();
+    if (pendiente) {
+      await guardarMovimiento(pendiente);
+      return;
+    }
 
     if (!productoId) {
       guardado.fallar("Elegí un producto.");
@@ -344,7 +355,7 @@ export function MovimientoForm({
       return;
     }
 
-    await guardarMovimiento(intentoActual(motivo), false);
+    await guardarMovimiento(intentoActual(motivo));
   }
 
   return (
@@ -380,6 +391,7 @@ export function MovimientoForm({
                 lotes={lotesDeProducto(lotes, productoId)}
                 initial={repartoAMano}
                 onChange={setFilasLote}
+                onManual={clave.editar}
               />
             )}
             {repartidoDeNuevo && <Aviso role="status">{REPARTIDO_DE_NUEVO}</Aviso>}
@@ -390,7 +402,13 @@ export function MovimientoForm({
 
           <SeccionForm titulo="¿Por qué salieron?">
             <Campo id="motivo" etiqueta="Motivo">
-              <Selector value={motivo} onChange={(event) => setMotivo(event.target.value as MotivoEgreso | "")}>
+              <Selector
+                value={motivo}
+                onChange={(event) => {
+                  setMotivo(event.target.value as MotivoEgreso | "");
+                  clave.editar();
+                }}
+              >
                 <option value="" disabled>
                   Elegí un motivo
                 </option>
@@ -420,7 +438,10 @@ export function MovimientoForm({
               <Entrada
                 type="text"
                 value={nota}
-                onChange={(event) => setNota(event.target.value)}
+                onChange={(event) => {
+                  setNota(event.target.value);
+                  clave.editar();
+                }}
                 placeholder="Ej. rotura"
               />
             </Campo>
@@ -454,7 +475,7 @@ export function MovimientoForm({
                 </button>
                 <BotonAccion
                   onClick={() => {
-                    void guardarMovimiento(avisoVisible.intento, true);
+                    void guardarMovimiento({ ...avisoVisible.intento, p_permitir_negativo: true });
                   }}
                   cargando={guardado.ocupado}
                   textoCargando="Guardando…"
@@ -467,18 +488,18 @@ export function MovimientoForm({
           </div>
         )}
 
-        <ErrorDeGuardado error={guardado.error} />
-        {quedoGuardado && (
-          <Aviso role="status">
-            <p className="text-[15px]">Quedó guardado.</p>
-            <Link href="/stock/movimientos" className="inline-flex min-h-11 items-center self-start font-semibold underline">
-              Ver movimientos
-            </Link>
-          </Aviso>
-        )}
+        <ErrorDeGuardado
+          error={guardado.error}
+          guardado={clave}
+          ocupado={guardado.ocupado}
+          onCargarOtro={() => {
+            guardado.limpiarError();
+            clave.cargarOtro(() => void vaciar());
+          }}
+        />
 
         <AccionesForm
-          etiqueta="Guardar egreso"
+          etiqueta={clave.reintentar ? "Reintentar" : "Guardar egreso"}
           cargando={guardado.ocupado || actualizando}
           bloquearCancelar={guardado.ocupado}
           textoCargando={actualizando ? "Actualizando…" : undefined}

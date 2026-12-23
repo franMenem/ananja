@@ -19,13 +19,13 @@ describe("carga: error desconocido", () => {
   });
 });
 
-describe("egreso: el disponible de un pedido no baja de cero", () => {
+describe("egreso: el pedido en negativo se dice tal cual", () => {
   it("un solo pedido", () => {
     const mensaje = avisoStockEgreso(
       { message: "STOCK_LOTE_INSUFICIENTE", details: JSON.stringify({ disponible: -4, lote_id: "l1" }) },
       { producto: "Botella", cantidad: 1, lotes: [lote] as never },
     );
-    expect(mensaje).toContain("quedan 0.");
+    expect(mensaje).toContain("hay -4.");
   });
 
   it("varios pedidos", () => {
@@ -37,8 +37,7 @@ describe("egreso: el disponible de un pedido no baja de cero", () => {
       { message: "STOCK_LOTE_INSUFICIENTE", details: JSON.stringify({ disponible: -4, faltantes }) },
       { producto: "Botella", cantidad: 1, lotes: [lote, { loteId: "l2", fecha: "2020-02-05" }] as never },
     );
-    expect(mensaje).toContain("quedan 0");
-    expect(mensaje).not.toContain("-4");
+    expect(mensaje).toContain("hay -4");
   });
 });
 

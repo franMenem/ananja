@@ -10,7 +10,10 @@ type RpcResp = { data?: unknown; error: { message: string; details?: string; cod
 const rpc = vi.fn<(nombre: string, args: unknown) => Promise<RpcResp>>(async () => ({ data: {}, error: null }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => {} }) }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({
+    rpc: (n: string, a: Record<string, unknown>) =>
+      n === "guardar_una_vez" ? rpc(a.p_operacion as string, a.p_args as never) : rpc(n, a as never),
+  }) }));
 vi.mock("@/lib/push-client", () => ({ notificarPush: async () => {} }));
 
 import {
@@ -63,7 +66,7 @@ const STOCK: RpcResp = {
   error: { message: "STOCK_INSUFICIENTE", code: "P0001", details: JSON.stringify({ producto: "Aceite 500", disponible: 2 }) },
 };
 const ERROR_RARO: RpcResp = { error: { message: "ALGO_RARO", code: "P0001" } };
-const CORTE = "Se cortó la conexión y no sabemos si quedó guardado. Fijate en Ventas antes de repetir.";
+const REINTENTAR = "Se cortó la conexión y no sabemos si quedó guardado. Tocá Reintentar: si ya estaba, no se carga dos veces.";
 const llamadas = () => rpc.mock.calls.map((c) => c[1] as Record<string, unknown>);
 
 beforeEach(() => {
@@ -177,14 +180,15 @@ describe("useGuardarComprobante: aviso, Guardar igual y errores", () => {
         throw new Error("offline");
       },
     ],
-  ] as [string, () => Promise<RpcResp>][])("corte (%s) con permiso: mensaje de corte y después va sin permiso", async (_que, corte) => {
+  ] as [string, () => Promise<RpcResp>][])("corte (%s) con permiso: Reintentar manda lo mismo", async (_que, corte) => {
     rpc.mockImplementationOnce(async () => STOCK).mockImplementationOnce(corte);
     await montar();
     await enviar();
     await guardarIgual();
-    expect(actual!.formError).toMatchObject({ mensaje: CORTE, lugar: { nombre: "Ventas", href: "/comprobantes" } });
+    expect(actual!.clave.error).toMatchObject({ mensaje: REINTENTAR, lugar: { nombre: "Ventas", href: "/comprobantes" } });
     await enviar();
-    expect(permisos()).toEqual([false, true, false]);
+    expect(permisos()).toEqual([false, true, true]);
+    expect(rpc.mock.calls[2]).toEqual(rpc.mock.calls[1]);
   });
 
   it("un error conocido se muestra y se limpia al volver a guardar", async () => {

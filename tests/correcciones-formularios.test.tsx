@@ -35,8 +35,10 @@ vi.mock("@/lib/data/insumos", () => ({
   listarRecetas: async () => ({ data: [] }),
   listarInsumosActivos: async () => ({ data: [] }),
 }));
-vi.mock("@/lib/lotes", () => ({ crearLote: () => llamar(), registrarPagoLote: () => llamar() }));
-vi.mock("@/lib/ferias", () => ({
+vi.mock("@/lib/lotes", async (original) => ({
+  ...(await original<typeof import("@/lib/lotes")>()), crearLote: () => llamar(), registrarPagoLote: () => llamar() }));
+vi.mock("@/lib/ferias", async (original) => ({
+  ...(await original<typeof import("@/lib/ferias")>()),
   feriaCrear: () => llamar(),
   feriaEditar: () => llamar(),
   feriaCerrarParticipacion: () => llamar(),

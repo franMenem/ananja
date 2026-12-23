@@ -23,6 +23,7 @@ import {
   type LoteCorreccion,
   type RenglonCorreccion,
 } from "@/lib/dominio/corregir-entrega";
+import { lanzarSiEsCorte } from "@/lib/dominio/corte";
 import { fechaDeTabla } from "@/lib/fechas";
 import { formatCentavos } from "@/lib/money";
 import { createClient } from "@/lib/supabase/client";
@@ -88,6 +89,7 @@ export function CorregirEntregaForm({
           armarPedidoCorreccion({ entregaId, fecha, fechaOriginal, items, renglones }),
         );
         if (!error) return null;
+        lanzarSiEsCorte(error);
         if (error.message === "ENTREGA_CAMBIO" || error.message === "ITEM_DESCONOCIDO") setDesactualizada(true);
         return textoErrorEntrega(error, { accion: "corregir", tipo: "entrega", hoy });
       },

@@ -19,7 +19,8 @@ const quitar = vi.fn();
 const reabrir = vi.fn();
 const cargarDeg = vi.fn();
 const quitarDeg = vi.fn();
-vi.mock("@/lib/ferias", () => ({
+vi.mock("@/lib/ferias", async (original) => ({
+  ...(await original<typeof import("@/lib/ferias")>()),
   feriaQuitarParticipante: (...a: unknown[]) => quitar(...a),
   feriaReabrirParticipacion: (...a: unknown[]) => reabrir(...a),
   feriaCargarDegustacion: (...a: unknown[]) => cargarDeg(...a),
@@ -157,7 +158,7 @@ describe("ParticipanteFeria: errores dentro de la hoja", () => {
   });
 
   it("cargar degustación sin producto: aviso dentro de la hoja; con error del servidor queda abierta y conserva lo elegido", async () => {
-    cargarDeg.mockResolvedValueOnce({ error: { message: "ALGO_RARO" } });
+    cargarDeg.mockResolvedValueOnce({ error: { message: "ALGO_RARO", code: "P0001" } });
     montar({ estado: "pendiente" });
     await clic("Cargar degustación");
     await clic("Cargar degustación", "ultimo");

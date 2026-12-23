@@ -9,6 +9,7 @@
  * pantalla exactamente lo que va a guardar.
  */
 
+import { listaDeFaltantes, type ContextoAvisoStock } from "@/lib/dominio/aviso-stock";
 import {
   atribuirVenta,
   costoTotalVenta,
@@ -619,6 +620,8 @@ export interface ErrorCarga {
   permiteGuardarIgual: boolean;
   /** Botellas disponibles según el detalle del error, si vino. */
   disponible: number | null;
+  /** Falta más de una cosa en la entrega: una línea por cada una. */
+  lineas?: string[];
 }
 
 const MENSAJES_GENERALES: Record<string, string> = {
@@ -708,6 +711,8 @@ export function traducirErrorCarga(
   textos: Pick<TextosCarga, "nombres" | "formatFecha">,
   /** `error.code`: si viene, la base contestó y no es un problema de conexión. */
   code?: string,
+  /** Lo que se mandó de la entrega, para nombrar todo lo que falta. */
+  entrega?: Omit<ContextoAvisoStock, "forma">,
 ): ErrorCarga {
   const texto = message ?? "";
   const separador = texto.indexOf(":");
@@ -754,13 +759,20 @@ export function traducirErrorCarga(
   const nombre = productoId ? textos.nombres[productoId] : undefined;
   const prefijo = seccion === "general" ? "" : `${TITULO_SECCION[seccion]}${nombre ? ` · ${nombre}` : ""}: `;
 
+  const permiteGuardarIgual =
+    seccion === "entrega" && (codigo === "STOCK_INSUFICIENTE" || codigo === "STOCK_LOTE_INSUFICIENTE");
+  const lista =
+    permiteGuardarIgual && entrega && typeof detalle.detalle === "string"
+      ? listaDeFaltantes(detalle.detalle, { ...entrega, forma: "entrega" })
+      : null;
+
   return {
     seccion,
     codigo,
     productoId,
-    mensaje: `${prefijo}${mensaje}`,
-    permiteGuardarIgual:
-      seccion === "entrega" && (codigo === "STOCK_INSUFICIENTE" || codigo === "STOCK_LOTE_INSUFICIENTE"),
+    mensaje: lista ? `${TITULO_SECCION[seccion]}: ${lista.mensaje}` : `${prefijo}${mensaje}`,
+    permiteGuardarIgual,
     disponible,
+    ...(lista?.lineas && { lineas: lista.lineas }),
   };
 }

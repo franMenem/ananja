@@ -41,11 +41,10 @@ export function avisoStockEgreso(
   return `Del pedido del ${fechaDeTabla(lote.fecha, hoyISO())} ${cuantas(disponible)}. ¿Querés guardarlo igual?`;
 }
 
-/** "queda 1" / "quedan 3": lo que hay en un pedido nunca se muestra en negativo. */
-const cuantas = (disponible: number) => {
-  const hay = Math.max(disponible, 0);
-  return `${hay === 1 ? "queda" : "quedan"} ${hay}`;
-};
+/** "queda 1" / "quedan 3"; un pedido en negativo se dice tal cual ("hay -3"),
+ * nunca "quedan 0". */
+const cuantas = (disponible: number) =>
+  disponible < 0 ? `hay ${disponible}` : `${disponible === 1 ? "queda" : "quedan"} ${disponible}`;
 
 /** El texto cuando no alcanza en 2 o más pedidos (`details.faltantes`), o
  * `null` si no vienen o alguno no se puede nombrar. */

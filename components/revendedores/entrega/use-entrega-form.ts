@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useCargasParecidas } from "@/components/revendedores/aviso-carga-repetida";
 import { useGuardadoConAviso } from "@/components/ui/use-guardado-con-aviso";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
+import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
 import type { FilaLote } from "@/components/lotes/selector-lote";
 import type { FilaRevision, ItemEntrega } from "@/components/revendedores/entrega/tipos";
 import { busquedaDeEntrega } from "@/lib/dominio/cargas-parecidas";
@@ -19,10 +20,11 @@ import {
 import { avisoStock, type AvisoStock } from "@/lib/dominio/aviso-stock";
 import { buscarProductoConLotesDescuadrados } from "@/lib/dominio/comprobantes";
 import { CODIGO_CORTE, enLaFeria, enLaFicha, esCorte } from "@/lib/dominio/corte";
+import { guardarUnaVez, resultadoDeGuardar, type ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { traducirErrorRpc } from "@/lib/dominio/errores-rpc";
 import { ERRORES_FERIA_EN_VENTA_PROPIA, mensajeErrorFeria } from "@/lib/dominio/feria";
 import { itemsDegustacionFeria, totalDegustacion } from "@/lib/dominio/feria-admin";
-import { feriaCargarDegustacion } from "@/lib/ferias";
+import { argsDegustacion, feriaCargarDegustacion } from "@/lib/ferias";
 import { formatFechaSinAnio, hoyISO } from "@/lib/fechas";
 import type { LoteConStockDeProducto } from "@/lib/dominio/lotes-disponibles";
 import { fusionarFilasDuplicadas } from "@/lib/dominio/lotes-split";
@@ -45,7 +47,8 @@ const ERRORES_RPC: Record<string, string> = {
 };
 
 const ERROR_AL_GUARDAR = "No se pudo guardar. Probá de nuevo.";
-const DEGUSTACION_NO_CARGADA = "La degustación no se cargó: si la entrega está, cargala desde la feria.";
+const DEGUSTACION_PENDIENTE =
+  "La degustación todavía no se cargó. Si ves que la entrega ya está, cargá la degustación desde la feria.";
 
 /** Todo lo que manda un guardado: el aviso lo guarda entero. */
 type Intento = {
@@ -55,6 +58,9 @@ type Intento = {
   nota: string;
   degustacion: ReturnType<typeof itemsDegustacionFeria>;
 };
+
+type EnvioEntrega = { intento: Intento; args: ArgsUnaVez<"registrar_entrega_revendedor"> };
+type EnvioDegustacion = { intento: Intento; args: ArgsUnaVez<"feria_cargar_degustacion"> };
 
 /** Aviso de una devolución: la revendedora no tiene esas botellas. */
 function avisoDevolucion(details: string | undefined): AvisoStock {
@@ -91,6 +97,7 @@ export function useEntregaForm({
   pedidosEnPoder,
   feriaId,
   volverHref,
+  onVaciar,
 }: {
   vendedorId: string;
   productos: Tables<"productos">[];
@@ -106,6 +113,8 @@ export function useEntregaForm({
   feriaId?: string;
   /** A dónde se vuelve al guardar; por defecto, la ficha de la revendedora. */
   volverHref?: string;
+  /** "Cargar otro" tras un corte: el formulario arranca de cero. */
+  onVaciar?: () => void;
 }) {
   const router = useRouter();
   const [tipo, setTipo] = useState<TipoEntrega>(soloDevolucion ? "devolucion" : tipoInicial);
@@ -126,6 +135,15 @@ export function useEntregaForm({
   const error = guardado.error;
   const alerta = guardado.aviso;
   const [revision, setRevision] = useState<FilaRevision[] | null>(null);
+  // Dos claves: la entrega y la degustación son dos guardados.
+  const claveEntrega = useClaveGuardado<EnvioEntrega>();
+  const claveDegustacion = useClaveGuardado<EnvioDegustacion>();
+  // La entrega se cortó (o ya estaba) y la degustación ni se llegó a mandar.
+  const [degustacionSinMandar, setDegustacionSinMandar] = useState(false);
+  function editar() {
+    claveEntrega.editar();
+    claveDegustacion.editar();
+  }
   // Lo que se intentó guardar mientras está a la vista "ya hay una entrega
   // igual": "Guardar igual" lo manda tal cual.
   const [pendiente, setPendiente] = useState<Intento | null>(null);
@@ -148,23 +166,29 @@ export function useEntregaForm({
   }
 
   function setCantidad(productoId: string, value: number) {
+    if (value !== (cantidades[productoId] ?? 0)) editar();
     setCantidades((prev) => ({ ...prev, [productoId]: value }));
   }
 
   function setCantidadDegustacion(productoId: string, value: number) {
+    if (value !== (degustacion[productoId] ?? 0)) editar();
     setDegustacion((prev) => ({ ...prev, [productoId]: value }));
   }
 
   function setCantidadDevolucion(clave: string, value: number) {
+    if (value !== (devolucion[clave] ?? 0)) editar();
     setDevolucion((prev) => ({ ...prev, [clave]: value }));
   }
 
   function handleDevolverTodo() {
-    if (pedidosEnPoder) setDevolucion(devolverTodo(pedidosEnPoder));
+    if (!pedidosEnPoder) return;
+    editar();
+    setDevolucion(devolverTodo(pedidosEnPoder));
   }
 
   function handleDevolverTodoDeProducto(productoId: string) {
     if (!pedidosEnPoder) return;
+    editar();
     setDevolucion((prev) => devolverTodoDeProducto(prev, productoId, pedidosEnPoder[productoId] ?? []));
   }
 
@@ -237,8 +261,22 @@ export function useEntregaForm({
     return items;
   }
 
+  /** Lo que hay que reenviar tal cual tras un corte (la entrega primero; si
+   * solo se cortó una carga de degustación, esa). */
+  function pendienteDeReintentar(): Intento | null {
+    return (claveEntrega.envioAReintentar() ?? claveDegustacion.envioAReintentar())?.intento ?? null;
+  }
+
   function handleContinuar() {
     guardado.limpiarError();
+
+    // Reintentar manda exactamente lo mismo: ni valida ni vuelve a revisar.
+    const pendiente = pendienteDeReintentar();
+    if (pendiente) {
+      recordarFoco();
+      void enviar(pendiente, false);
+      return;
+    }
 
     // Feria con SOLO degustación (ningún producto para vender): no hay
     // entrega que revisar ni registrar, se carga directo la degustación.
@@ -285,6 +323,9 @@ export function useEntregaForm({
   }
 
   function actualizarFila(clave: string, campo: "costo" | "sugerido", valor: string) {
+    const actual = revision?.find((f) => f.clave === clave)?.[campo] ?? "";
+    // El campo reformatea al salir: con el mismo monto no es un cambio.
+    if (actual.trim() === "" || valor.trim() === "" || parseMontoInput(actual) !== parseMontoInput(valor)) editar();
     setRevision((prev) =>
       prev ? prev.map((f) => (f.clave === clave ? { ...f, [campo]: valor } : f)) : prev,
     );
@@ -293,6 +334,15 @@ export function useEntregaForm({
   function handleConfirmarRevision() {
     if (!revision) return;
     guardado.limpiarError();
+
+    // Reintentar tras un corte: va directo, sin buscar "una entrega igual"
+    // (encontraría la propia).
+    const pendiente = pendienteDeReintentar();
+    if (pendiente) {
+      recordarFoco();
+      void enviar(pendiente, false);
+      return;
+    }
 
     const items: ItemEntrega[] = [];
     for (const fila of revision) {
@@ -357,37 +407,45 @@ export function useEntregaForm({
    * Devuelve el error entero, o `null` si salió bien o no había nada. */
   async function cargarDegustacionDeFeria(intento: Intento): Promise<{ message: string; code?: string } | null> {
     if (!feriaId || intento.degustacion.length === 0) return null;
-    try {
-      const { error: degError } = await feriaCargarDegustacion(createClient(), {
+    const envio = claveDegustacion.envioAReintentar() ?? {
+      intento,
+      args: argsDegustacion({
         feriaId,
         vendedorId,
         items: intento.degustacion,
         fecha: intento.fecha,
         nota: intento.nota || null,
-      });
-      return degError;
-    } catch (e) {
-      return { message: e instanceof Error ? e.message : String(e) };
-    }
+      }),
+    };
+    const { error: degError } = await feriaCargarDegustacion(createClient(), claveDegustacion.clave(), envio.args);
+    claveDegustacion.recibir(degError, envio, enLaFeria(feriaId));
+    return degError;
   }
 
-  /** Lo que salió mal no es un código conocido: corte, o error sin explicación. */
-  function fallarSinCodigoConocido(error: { code?: string }, despues = "") {
-    if (esCorte(error)) guardado.cortar(feriaId ? enLaFeria(feriaId) : enLaFicha(vendedorId), despues);
-    else guardado.fallar(ERROR_AL_GUARDAR);
+  function argsEntrega(intento: Intento, permitirNegativo: boolean): ArgsUnaVez<"registrar_entrega_revendedor"> {
+    return {
+      p_vendedor_id: vendedorId,
+      p_tipo: intento.tipo,
+      p_fecha: intento.fecha,
+      p_nota: intento.nota || undefined,
+      p_items: intento.items,
+      p_permitir_negativo: permitirNegativo,
+      ...(feriaId ? { p_feria_id: feriaId } : {}),
+    };
   }
 
   async function enviar(intento: Intento, permitirNegativo: boolean) {
     if (!guardado.empezar()) return;
+    setDegustacionSinMandar(false);
     const destino = volverHref ?? `/revendedores/${vendedorId}`;
     try {
       // Sin botellas para vender (solo degustación de feria): se salta la entrega.
       if (intento.items.length === 0) {
         const degError = await cargarDegustacionDeFeria(intento);
         if (degError) {
-          const texto = mensajeErrorFeria(degError.message);
-          if (texto !== mensajeErrorFeria(null)) guardado.fallar(`No se pudo cargar la degustación: ${texto}`);
-          else fallarSinCodigoConocido(degError);
+          // El corte y "ya estaba guardada" los muestra la clave.
+          const que = resultadoDeGuardar(degError);
+          if (que === "error") guardado.fallar(`No se pudo cargar la degustación: ${mensajeErrorFeria(degError.message)}`);
           return;
         }
         guardado.completar();
@@ -396,19 +454,22 @@ export function useEntregaForm({
         return;
       }
 
-      const supabase = createClient();
-      const { error: rpcError } = await supabase.rpc("registrar_entrega_revendedor", {
-        p_vendedor_id: vendedorId,
-        p_tipo: intento.tipo,
-        p_fecha: intento.fecha,
-        p_nota: intento.nota || undefined,
-        p_items: intento.items,
-        p_permitir_negativo: permitirNegativo,
-        ...(feriaId ? { p_feria_id: feriaId } : {}),
-      });
+      const envio = claveEntrega.envioAReintentar() ?? { intento, args: argsEntrega(intento, permitirNegativo) };
+      const lugar = feriaId ? enLaFeria(feriaId) : enLaFicha(vendedorId);
+      const { error: rpcError } = await guardarUnaVez(
+        createClient(),
+        claveEntrega.clave(),
+        "registrar_entrega_revendedor",
+        envio.args,
+      );
+      const que = claveEntrega.recibir(rpcError, envio, lugar);
 
       if (rpcError) {
         aviso.olvidar();
+        if (que === "corte" || que === "ya_guardada") {
+          setDegustacionSinMandar(intento.degustacion.length > 0);
+          return;
+        }
         const deStock =
           rpcError.message === "STOCK_REVENDEDOR_INSUFICIENTE"
             ? avisoDevolucion(rpcError.details)
@@ -417,27 +478,34 @@ export function useEntregaForm({
           guardado.avisar({ ...deStock, intento });
           return;
         }
-        const conocido = traducirErrorRpc(rpcError.message, ERRORES_RPC, "");
-        if (conocido) guardado.fallar(conocido);
-        else fallarSinCodigoConocido(rpcError, intento.degustacion.length > 0 ? DEGUSTACION_NO_CARGADA : "");
+        guardado.fallar(traducirErrorRpc(rpcError.message, ERRORES_RPC, "") || ERROR_AL_GUARDAR);
         return;
       }
 
       // La entrega ya está guardada. Si la degustación falla, se vuelve igual
       // a la feria y el aviso del error se muestra ahí (`?errorDegustacion=`).
-      const degError = await cargarDegustacionDeFeria(intento);
+      const degError = await cargarDegustacionDeFeria(envio.intento);
       const codigoDeg = !degError ? null : esCorte(degError) ? CODIGO_CORTE : degError.message;
       guardado.completar();
       router.push(codigoDeg ? `${destino}?errorDegustacion=${encodeURIComponent(codigoDeg)}` : destino);
       router.refresh();
-    } catch {
-      // Se cortó la llamada de la entrega: no puede dejar el botón ocupado.
-      aviso.olvidar();
-      fallarSinCodigoConocido({}, intento.degustacion.length > 0 ? DEGUSTACION_NO_CARGADA : "");
     } finally {
       // No-op si la máquina ya salió de `enviando` (aviso, error o `completar()`).
       guardado.liberar();
     }
+  }
+
+  /** "Cargar otro" de las dos claves. */
+  function cargarOtro() {
+    const yaEstaba = claveEntrega.estado.yaGuardada !== null || claveDegustacion.estado.yaGuardada !== null;
+    claveEntrega.renovar();
+    claveDegustacion.renovar();
+    setDegustacionSinMandar(false);
+    guardado.limpiarError();
+    // Tras "ya estaba" queda lo escrito, que es distinto de lo guardado.
+    if (yaEstaba) return;
+    onVaciar?.();
+    router.refresh();
   }
 
   /** "Guardar igual" del aviso de stock: manda lo que se avisó, sin releer. */
@@ -448,12 +516,17 @@ export function useEntregaForm({
     await enviar(intento, true);
   }
 
+  const clave = claveEntrega.error ? claveEntrega : claveDegustacion;
+
   const totalRevision =
     revision?.reduce((acc, f) => acc + (parseMontoInput(f.costo) ?? 0) * f.cantidad, 0) ?? 0;
 
   return {
     tipo,
-    setTipo,
+    setTipo: (nuevo: TipoEntrega) => {
+      if (nuevo !== tipo) editar();
+      setTipo(nuevo);
+    },
     cantidades,
     setCantidad,
     degustacion,
@@ -463,9 +536,20 @@ export function useEntregaForm({
     handleDevolverTodo,
     handleDevolverTodoDeProducto,
     fecha,
-    setFecha,
+    setFecha: (nueva: string) => {
+      editar();
+      setFecha(nueva);
+    },
     nota,
-    setNota,
+    setNota: (nueva: string) => {
+      editar();
+      setNota(nueva);
+    },
+    editar,
+    clave,
+    reintentar: claveEntrega.reintentar || claveDegustacion.reintentar,
+    cargarOtro,
+    notaDegustacion: degustacionSinMandar ? DEGUSTACION_PENDIENTE : null,
     saving,
     bloqueado,
     error,

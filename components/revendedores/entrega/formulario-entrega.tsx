@@ -42,6 +42,11 @@ export function FormularioEntrega({
   lotesConStock,
   ultimoLotePorProducto,
   onLotesChange,
+  onLoteManual,
+  guardado,
+  reintentar = false,
+  onCargarOtro,
+  notaDegustacion = null,
   fecha,
   onCambiarFecha,
   nota,
@@ -75,6 +80,12 @@ export function FormularioEntrega({
   lotesConStock: LoteConStockDeProducto[];
   ultimoLotePorProducto: Record<string, string>;
   onLotesChange: (productoId: string, filas: FilaLote[]) => void;
+  onLoteManual?: () => void;
+  /** Clave contra duplicados (corte sin resolver). */
+  guardado?: { error: { mensaje: string; lugar?: LugarCorte } | null; ofrecerCargarOtro: boolean };
+  reintentar?: boolean;
+  onCargarOtro?: () => void;
+  notaDegustacion?: string | null;
   fecha: string;
   onCambiarFecha: (fecha: string) => void;
   nota: string;
@@ -172,6 +183,7 @@ export function FormularioEntrega({
                         cantidad={cantidad}
                         lotes={lotesDeProducto(lotesConStock, producto.id)}
                         onChange={(filas) => onLotesChange(producto.id, filas)}
+                        onManual={onLoteManual}
                         loteIdPreferido={
                           tipo === "devolucion"
                             ? (ultimoLotePorProducto[producto.id] ?? null)
@@ -227,10 +239,15 @@ export function FormularioEntrega({
         </SeccionForm>
       </CamposBloqueables>
 
-      {!revisando && <ErrorDeGuardado error={error} />}
+      {!revisando && (
+        <>
+          {notaDegustacion && <Aviso role="status">{notaDegustacion}</Aviso>}
+          <ErrorDeGuardado error={error} guardado={guardado} ocupado={saving} onCargarOtro={onCargarOtro} />
+        </>
+      )}
 
       <AccionesForm
-        etiqueta={tipo === "entrega" ? "Revisar entrega" : "Guardar devolución"}
+        etiqueta={reintentar ? "Reintentar" : tipo === "entrega" ? "Revisar entrega" : "Guardar devolución"}
         cargando={saving}
         cancelarHref={cancelarHref}
         fija
