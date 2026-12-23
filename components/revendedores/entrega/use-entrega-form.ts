@@ -17,7 +17,7 @@ import {
   primerExceso,
   type PedidoEnPoder,
 } from "@/lib/dominio/devolucion";
-import { avisoStock, type AvisoStock } from "@/lib/dominio/aviso-stock";
+import { avisoStock, type AvisoStock, mensajeFaltaDegustacion } from "@/lib/dominio/aviso-stock";
 import { buscarProductoConLotesDescuadrados } from "@/lib/dominio/comprobantes";
 import { CODIGO_CORTE, enLaFeria, enLaFicha, esCorte } from "@/lib/dominio/corte";
 import { guardarUnaVez, resultadoDeGuardar, type ArgsUnaVez } from "@/lib/guardar-una-vez";
@@ -47,8 +47,11 @@ const ERRORES_RPC: Record<string, string> = {
 };
 
 const ERROR_AL_GUARDAR = "No se pudo guardar. Probá de nuevo.";
-const DEGUSTACION_PENDIENTE =
-  "La degustación todavía no se cargó. Si ves que la entrega ya está, cargá la degustación desde la feria.";
+// Con un corte, el mismo guardado manda las dos cosas.
+const DEGUSTACION_AL_REINTENTAR = "Al reintentar también se carga la degustación.";
+const DEGUSTACION_AL_GUARDAR = "Al guardar también se carga la degustación.";
+// Ya estaba guardada: este formulario no la vuelve a mandar.
+const DEGUSTACION_DESDE_LA_FERIA = "La degustación no se cargó: cargala desde la feria.";
 
 /** Todo lo que manda un guardado: el aviso lo guarda entero. */
 type Intento = {
@@ -139,7 +142,7 @@ export function useEntregaForm({
   const claveEntrega = useClaveGuardado<EnvioEntrega>();
   const claveDegustacion = useClaveGuardado<EnvioDegustacion>();
   // La entrega se cortó (o ya estaba) y la degustación ni se llegó a mandar.
-  const [degustacionSinMandar, setDegustacionSinMandar] = useState(false);
+  const [degustacionSinMandar, setDegustacionSinMandar] = useState<"corte" | "ya_guardada" | null>(null);
   function editar() {
     claveEntrega.editar();
     claveDegustacion.editar();
@@ -405,7 +408,9 @@ export function useEntregaForm({
 
   /** Carga la degustación de feria (si hay) con el pedido de la entrega.
    * Devuelve el error entero, o `null` si salió bien o no había nada. */
-  async function cargarDegustacionDeFeria(intento: Intento): Promise<{ message: string; code?: string } | null> {
+  async function cargarDegustacionDeFeria(
+    intento: Intento,
+  ): Promise<{ message: string; code?: string; details?: string } | null> {
     if (!feriaId || intento.degustacion.length === 0) return null;
     const envio = claveDegustacion.envioAReintentar() ?? {
       intento,
@@ -436,7 +441,7 @@ export function useEntregaForm({
 
   async function enviar(intento: Intento, permitirNegativo: boolean) {
     if (!guardado.empezar()) return;
-    setDegustacionSinMandar(false);
+    setDegustacionSinMandar(null);
     const destino = volverHref ?? `/revendedores/${vendedorId}`;
     try {
       // Sin botellas para vender (solo degustación de feria): se salta la entrega.
@@ -445,7 +450,12 @@ export function useEntregaForm({
         if (degError) {
           // El corte y "ya estaba guardada" los muestra la clave.
           const que = resultadoDeGuardar(degError);
-          if (que === "error") guardado.fallar(`No se pudo cargar la degustación: ${mensajeErrorFeria(degError.message)}`);
+          if (que === "error") {
+            guardado.fallar(
+              mensajeFaltaDegustacion(degError, { productos, lotes: lotesConStock }) ??
+                `No se pudo cargar la degustación: ${mensajeErrorFeria(degError.message)}`,
+            );
+          }
           return;
         }
         guardado.completar();
@@ -467,7 +477,7 @@ export function useEntregaForm({
       if (rpcError) {
         aviso.olvidar();
         if (que === "corte" || que === "ya_guardada") {
-          setDegustacionSinMandar(intento.degustacion.length > 0);
+          setDegustacionSinMandar(intento.degustacion.length > 0 ? que : null);
           return;
         }
         const deStock =
@@ -500,7 +510,7 @@ export function useEntregaForm({
     const yaEstaba = claveEntrega.estado.yaGuardada !== null || claveDegustacion.estado.yaGuardada !== null;
     claveEntrega.renovar();
     claveDegustacion.renovar();
-    setDegustacionSinMandar(false);
+    setDegustacionSinMandar(null);
     guardado.limpiarError();
     // Tras "ya estaba" queda lo escrito, que es distinto de lo guardado.
     if (yaEstaba) return;
@@ -549,7 +559,16 @@ export function useEntregaForm({
     clave,
     reintentar: claveEntrega.reintentar || claveDegustacion.reintentar,
     cargarOtro,
-    notaDegustacion: degustacionSinMandar ? DEGUSTACION_PENDIENTE : null,
+    notaDegustacion:
+      degustacionSinMandar === "ya_guardada"
+        ? DEGUSTACION_DESDE_LA_FERIA
+        : degustacionSinMandar === "corte"
+          ? claveEntrega.reintentar
+            ? DEGUSTACION_AL_REINTENTAR
+            : Object.values(degustacion).some((n) => n > 0)
+              ? DEGUSTACION_AL_GUARDAR
+              : null
+          : null,
     saving,
     bloqueado,
     error,

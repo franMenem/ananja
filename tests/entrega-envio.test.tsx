@@ -59,7 +59,7 @@ const lote = (loteId: string, fecha: string): LoteConStockDeProducto => ({
 const LOTES = [lote("l1", "2020-01-05"), lote("l2", "2020-02-05")];
 const PARECIDA = { seccion: "entrega", id: "x", productoNombre: "Botella 500 ml", cantidad: 1, montoCentavos: null, fecha: "2020-03-01", createdAt: "2020-03-01T12:00:00Z" };
 const CORTE: Resp = { error: { message: "TypeError: Failed to fetch", code: "" } };
-const SIN_CARGAR = "La degustación todavía no se cargó. Si ves que la entrega ya está, cargá la degustación desde la feria.";
+const SIN_CARGAR = "Al reintentar también se carga la degustación.";
 const REINTENTAR = "Se cortó la conexión y no sabemos si quedó guardado. Tocá Reintentar: si ya estaba, no se carga dos veces.";
 
 let root: Root | null = null;

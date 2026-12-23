@@ -25,6 +25,7 @@ import { CamposBloqueables } from "@/components/ui/campos-bloqueables";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { conLimite } from "@/lib/con-limite";
 import { campoNumericoInvalido } from "@/lib/dominio/campo-numerico";
+import { esCorte } from "@/lib/dominio/corte";
 import {
   calcularCierreFeria,
   diferenciaPlata,
@@ -142,6 +143,15 @@ export function textosCierreFeriaAdmin(vendedorNombre: string): TextosCierreFeri
   };
 }
 
+/** El cierre que hace el admin. Los textos tienen funciones: se arman acá, en
+ * el cliente, porque la página es del servidor y solo puede pasar el nombre. */
+export function CierreFeriaAdminForm({
+  nombre,
+  ...props
+}: Omit<Parameters<typeof CierreFeriaForm>[0], "textos"> & { nombre: string }) {
+  return <CierreFeriaForm {...props} textos={textosCierreFeriaAdmin(nombre)} />;
+}
+
 /**
  * Cierre de la participación en una feria, para la revendedora (`/mi/feria/cerrar`,
  * `vendedorId: null`) y para el admin (`/ferias/[id]/cerrar/[vendedorId]`). Por producto,
@@ -248,7 +258,7 @@ export function CierreFeriaForm({
 
       if (rpcError) {
         setConfirmando(false);
-        const corte = rpcError.code === "" || rpcError.code === "57014";
+        const corte = esCorte(rpcError) || rpcError.code === "57014";
         setError(corte ? CORTE_DEL_CIERRE : mensajeErrorFeria(rpcError.message));
         envio.liberar();
         return;

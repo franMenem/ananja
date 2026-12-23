@@ -129,7 +129,9 @@ export function VentaForm({
   const seleccionado = disponibles.find((p) => p.producto.id === productoId) ?? null;
 
   function handleElegirProducto(id: string) {
-    if (id !== productoId) c.editar();
+    // Tocar el ya elegido no cambia nada (ni vuelve la cantidad a 1).
+    if (id === productoId) return;
+    c.editar();
     setProductoId(id);
     setCantidad(1);
     setPrecioVenta(precioInputInicial(sugeridoDe(disponibles.find((d) => d.producto.id === id))));
@@ -439,6 +441,9 @@ export function VentaForm({
           onCargarOtro={() => {
             c.cargarOtro(vaciar);
             setError(null);
+            // Lo que se intentó quizá ya salió: que se vea el stock de ahora. Sin
+            // red no: Next recarga la página entera si la lectura falla.
+            if (navigator.onLine) router.refresh();
           }}
         />
 

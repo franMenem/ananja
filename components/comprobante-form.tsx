@@ -143,7 +143,8 @@ function Formulario({
           uploading={foto.uploading}
           uploadError={foto.uploadError}
           onFileChange={tocado(foto.handleFileChange)}
-          onRetryUpload={foto.handleRetryUpload}
+          // Si ahora sube, cambia lo que se manda: cuenta como edición.
+          onRetryUpload={tocado(foto.handleRetryUpload)}
         />
 
         <SeccionMonto

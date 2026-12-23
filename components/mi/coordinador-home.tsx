@@ -227,6 +227,8 @@ function EntregarSheet({
   // no dejar tocar "+" con un tope viejo o inexistente.
   const [disponiblePorProducto, setDisponiblePorProducto] = useState<Record<string, number> | null>(null);
   const [stockError, setStockError] = useState<string | null>(null);
+  /** "Cargar otro" vuelve a leer el disponible. */
+  const [lectura, setLectura] = useState(0);
 
   useEffect(() => {
     let cancelado = false;
@@ -247,6 +249,7 @@ function EntregarSheet({
         setStockError(falla[1].error);
         return;
       }
+      setStockError(null);
       setDisponiblePorProducto(Object.fromEntries(entradas.map(([id, r]) => [id, totalDisponible(r.data)])));
     }
     void cargarDisponible();
@@ -254,7 +257,7 @@ function EntregarSheet({
       cancelado = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `productos` es estable (prop del padre, no cambia mientras la hoja está abierta).
-  }, []);
+  }, [lectura]);
 
   const totalUnidades = Object.values(cantidades).reduce((acc, c) => acc + c, 0);
   const nombrePorProducto = new Map(productos.map((p) => [p.id, p.nombre]));
@@ -350,6 +353,9 @@ function EntregarSheet({
   function cargarOtro() {
     clave.cargarOtro(() => setCampos(inicial()));
     setError(null);
+    setLectura((n) => n + 1);
+    // Sin red Next recargaría la página entera.
+    if (navigator.onLine) router.refresh();
   }
 
   return (

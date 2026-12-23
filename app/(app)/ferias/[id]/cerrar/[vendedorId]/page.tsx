@@ -1,5 +1,5 @@
 import { FormHeaderDesktop } from "@/components/app/form-header-desktop";
-import { CierreFeriaForm, textosCierreFeriaAdmin } from "@/components/ferias/cierre-feria-form";
+import { CierreFeriaAdminForm } from "@/components/ferias/cierre-feria-form";
 import { VolverLink } from "@/components/volver-link";
 import { listarProductosDeParticipante, obtenerFeria } from "@/lib/data/ferias";
 import { createClient } from "@/lib/supabase/server";
@@ -53,12 +53,12 @@ export default async function CerrarPorRevendedoraPage({
     <div className="mx-auto w-full max-w-[720px]">
       <div className="flex flex-col gap-5">
         <FormHeaderDesktop />
-        <CierreFeriaForm
+        <CierreFeriaAdminForm
           feriaId={id}
           vendedorId={vendedorId}
           productos={filas}
           volverHref={`/ferias/${id}`}
-          textos={textosCierreFeriaAdmin(participante.vendedor_nombre ?? "la revendedora")}
+          nombre={participante.vendedor_nombre ?? "la revendedora"}
         />
       </div>
     </div>

@@ -108,14 +108,14 @@ export function SeccionFoto({
         <p className="text-[14px] text-text-muted">Subiendo comprobante…</p>
       )}
       {uploadError && (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <MensajeError>{uploadError}</MensajeError>
           <BotonAccion
             onClick={onRetryUpload}
             cargando={uploading}
             className="min-h-11 shrink-0 rounded-xl border border-[#d0cec8] px-3 text-[15px] font-semibold text-text"
           >
-            Reintentar
+            Reintentar foto
           </BotonAccion>
         </div>
       )}

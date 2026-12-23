@@ -16,7 +16,7 @@ import { mensajeErrorFeria } from "@/lib/dominio/feria";
 import { campoNumericoInvalido } from "@/lib/dominio/campo-numerico";
 import { argsFeriaCrear, feriaCrear, feriaEditar, type DatosFeria } from "@/lib/ferias";
 import { conLimite } from "@/lib/con-limite";
-import type { LugarCorte } from "@/lib/dominio/corte";
+import { esCorte, type LugarCorte } from "@/lib/dominio/corte";
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import { hoyISO } from "@/lib/fechas";
 import { formatMontoDisplay, parseMontoInput } from "@/lib/money";
@@ -44,6 +44,10 @@ type Props = {
  * Alta y edición de una feria: nombre, fecha, lugar, nota y el precio de feria
  * de cada producto (vacío = sin precio de feria para ese producto).
  */
+/** Editar es repetible: guardar de nuevo deja la misma feria. */
+const CORTE_AL_EDITAR =
+  "Se cortó la conexión y no sabemos si quedó guardado. Guardá de nuevo: es la misma feria, no se duplica.";
+
 export function FeriaForm({ productos, feriaId, inicial }: Props) {
   const router = useRouter();
   const [nombre, setNombre] = useState(inicial?.nombre ?? "");
@@ -129,7 +133,8 @@ export function FeriaForm({ productos, feriaId, inicial }: Props) {
     const { data, error: rpcError } = await conLimite(feriaEditar(createClient(), id, datos));
     if (rpcError) {
       envio.liberar();
-      setError(mensajeErrorFeria(rpcError.message));
+      const corte = esCorte(rpcError) || rpcError.code === "57014";
+      setError(corte ? CORTE_AL_EDITAR : mensajeErrorFeria(rpcError.message));
       return;
     }
     irA(data);

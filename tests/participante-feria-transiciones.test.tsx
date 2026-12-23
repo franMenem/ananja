@@ -93,7 +93,7 @@ const alertas = () => document.querySelectorAll('[role="alert"]');
 
 describe("ParticipanteFeria: errores dentro de la hoja", () => {
   it("quitar con error: la hoja sigue abierta con el mensaje; se puede reintentar", async () => {
-    quitar.mockResolvedValueOnce({ error: { message: "ALGO_RARO" } });
+    quitar.mockResolvedValueOnce({ error: { message: "ALGO_RARO", code: "P0001" } });
     montar({ estado: "pendiente", entregadas: 0 });
     await clic("Quitar");
     await clic("Sí, quitar");
@@ -110,7 +110,7 @@ describe("ParticipanteFeria: errores dentro de la hoja", () => {
   });
 
   it("cancelar tras un error y abrir otra hoja no arrastra el error", async () => {
-    quitar.mockResolvedValueOnce({ error: { message: "ALGO_RARO" } });
+    quitar.mockResolvedValueOnce({ error: { message: "ALGO_RARO", code: "P0001" } });
     montar({ estado: "pendiente", entregadas: 0 });
     await clic("Quitar");
     await clic("Sí, quitar");
@@ -124,7 +124,7 @@ describe("ParticipanteFeria: errores dentro de la hoja", () => {
   });
 
   it("reabrir con error y luego cancelar: sin error a la vista", async () => {
-    reabrir.mockResolvedValueOnce({ error: { message: "ALGO_RARO" } });
+    reabrir.mockResolvedValueOnce({ error: { message: "ALGO_RARO", code: "P0001" } });
     montar({ estado: "cerrada" });
     await clic("Reabrir");
     await clic("Sí, reabrir");
@@ -183,7 +183,7 @@ describe("ParticipanteFeria: errores dentro de la hoja", () => {
   });
 
   it("quitar degustación cargada con error: la hoja sigue abierta con el nombre del producto", async () => {
-    quitarDeg.mockResolvedValueOnce({ error: { message: "ALGO_RARO" } });
+    quitarDeg.mockResolvedValueOnce({ error: { message: "ALGO_RARO", code: "P0001" } });
     montar({ estado: "pendiente", degustadas_carga: 2 }, [
       { producto_id: "a", producto_nombre: "Aceite 250", degustadas_carga: 2 },
     ]);

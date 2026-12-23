@@ -25,7 +25,8 @@ import { ErrorDeGuardado } from "@/components/ui/error-de-guardado";
 import { useClaveGuardado } from "@/components/ui/use-clave-guardado";
 import { useDevolverFoco } from "@/components/ui/use-devolver-foco";
 import { conLimite } from "@/lib/con-limite";
-import { enLaFeria, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
+import { mensajeFaltaDegustacion } from "@/lib/dominio/aviso-stock";
+import { enLaFeria, esCorte, MENSAJE_NO_SABEMOS } from "@/lib/dominio/corte";
 import type { ArgsUnaVez } from "@/lib/guardar-una-vez";
 import type { ParticipanteFeriaRow, ProductoParticipanteRow } from "@/lib/data/ferias";
 import { mensajeErrorFeria } from "@/lib/dominio/feria";
@@ -126,7 +127,7 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
     candado.current = false;
     setTrabajando(null);
     if (rpcError) {
-      if (rpcError.code === "" || rpcError.code === "57014") {
+      if (esCorte(rpcError) || rpcError.code === "57014") {
         setError(MENSAJE_NO_SABEMOS);
         router.refresh();
       } else setError(mensajeErrorFeria(rpcError.message, rpcError.details));
@@ -168,7 +169,13 @@ export function ParticipanteFeria({ feriaId, feriaAbierta, participante: p, prod
       return;
     }
     // El mensaje del corte y de "ya estaba" lo pone la clave.
-    if (que === "error") setError(mensajeErrorFeria(rpcError!.message, rpcError!.details));
+    if (que === "error") {
+      const productos = productosActivos ?? [];
+      setError(
+        mensajeFaltaDegustacion(rpcError!, { productos, lotes: [] }) ??
+          mensajeErrorFeria(rpcError!.message, rpcError!.details),
+      );
+    }
     else router.refresh();
   }
 
