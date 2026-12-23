@@ -94,9 +94,11 @@ export async function guardarUnaVez<O extends OperacionUnaVez>(
 /**
  * ¿Este error prueba que el primer intento (el que se cortó) NO quedó? Solo un
  * error de negocio devuelto por `guardar_una_vez`: `P0001` o las clases 22 y
- * 23. Un 42501 (sesión perdida), un 57014 o un `PGRST…` no prueban nada.
+ * 23. Un 42501 (sesión perdida), un 57014 o un `PGRST…` no prueban nada, y
+ * tampoco `CLAVE_INVALIDA`: la clave existe, pero la guardó otro usuario.
  */
-export function resuelveCorte(error: { code?: string | null }): boolean {
+export function resuelveCorte(error: { code?: string | null; message?: string }): boolean {
+  if (error.message === "CLAVE_INVALIDA") return false;
   return /^(P0001|2[23][0-9A-Z]{3})$/.test(error.code ?? "");
 }
 

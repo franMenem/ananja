@@ -100,6 +100,10 @@ describe("qué error resuelve un corte", () => {
     expect(resuelveCorte({ code })).toBe(false);
   });
 
+  it("CLAVE_INVALIDA es P0001 y tampoco prueba nada", () => {
+    expect(resuelveCorte({ code: "P0001", message: "CLAVE_INVALIDA" })).toBe(false);
+  });
+
   it("clasifica la respuesta", () => {
     expect(resultadoDeGuardar(null)).toBe("exito");
     expect(resultadoDeGuardar({ code: "" })).toBe("corte");
