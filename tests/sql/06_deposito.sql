@@ -57,6 +57,15 @@ create function t.falta(p_lote text, p_disponible int) returns jsonb language sq
   select jsonb_build_object('lote_id', t.id(p_lote), 'disponible', p_disponible)
 $$;
 
+-- Desde la 0103 entrega, venta y edición suman `faltantes` al detalle de antes.
+create function t.con_faltantes(p jsonb) returns jsonb language sql stable as $$
+  select p || jsonb_build_object('faltantes', jsonb_build_array(jsonb_build_object(
+    'tipo', case when p ? 'lote_id' then 'lote' else 'total' end,
+    'producto_id', p->'producto_id',
+    'producto', (select nombre from productos where id = (p->>'producto_id')::uuid),
+    'lote_id', p->'lote_id', 'disponible', p->'disponible')))
+$$;
+
 -- ══ IGUAL QUE ANTES ══════════════════════════════════════════════════════
 begin;
 select t.lote('L1', 10, 10, 0);
@@ -66,10 +75,10 @@ select t.como('admin');
 
 -- Entrega y devolución.
 select t.error(format('select t.entrega(''rev'', %L::jsonb)', t.items(11, 'L1')), 'STOCK_LOTE_INSUFICIENTE',
-  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10));
+  t.con_faltantes(jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10)));
 select t.error(format('select t.entrega(''rev'', %L::jsonb)', t.items(15)), 'STOCK_INSUFICIENTE',
-  jsonb_build_object('producto', (select nombre from productos where id = t.id('b250')),
-    'producto_id', t.id('b250'), 'disponible', 14));
+  t.con_faltantes(jsonb_build_object('producto', (select nombre from productos where id = t.id('b250')),
+    'producto_id', t.id('b250'), 'disponible', 14)));
 create temp table e as select t.entrega('rev', t.items(3, 'L1')) as id;
 select t.ok(t.stock('L1', 'b250') = 7, 'entrega descuenta');
 select t.error(format('select t.devolucion(''rev'', %L::jsonb)', t.items(4, 'L1')), 'DEVOLUCION_EXCEDE_PEDIDO',
@@ -88,10 +97,10 @@ select t.como('admin');
 
 -- Venta directa: crear.
 select t.error(t.q_crear(1000, t.items(11, 'L1')), 'STOCK_LOTE_INSUFICIENTE',
-  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10));
+  t.con_faltantes(jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10)));
 select t.error(t.q_crear(1000, t.items(11)), 'STOCK_INSUFICIENTE',
-  jsonb_build_object('producto', (select nombre from productos where id = t.id('b250')),
-    'producto_id', t.id('b250'), 'disponible', 10));
+  t.con_faltantes(jsonb_build_object('producto', (select nombre from productos where id = t.id('b250')),
+    'producto_id', t.id('b250'), 'disponible', 10)));
 select t.error(t.q_crear(1000, t.items(1, 'L1'), 1001), 'COBRADO_INVALIDO');
 select t.sin_detail(t.q_crear(1000, t.items(1, 'L1'), 1001));
 select t.error(t.q_crear(1000, t.items(1, 'L1'), 500), 'CREDITO_REQUIERE_CLIENTE');
@@ -100,10 +109,10 @@ select t.error(t.q_crear(1000, t.items(1, 'L1'), 500), 'CREDITO_REQUIERE_CLIENTE
 create temp table v as select t.venta_directa('v1', 1000, 400, (select id from clientes)) as id;
 select t.como('admin');
 select t.error(t.q_editar(id, 1000, t.items(11, 'L1'), 400, (select id from clientes)), 'STOCK_LOTE_INSUFICIENTE',
-  jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10)) from v;
+  t.con_faltantes(jsonb_build_object('lote_id', t.id('L1'), 'producto_id', t.id('b250'), 'disponible', 10))) from v;
 select t.error(t.q_editar(id, 1000, t.items(11), 400, (select id from clientes)), 'STOCK_INSUFICIENTE',
-  jsonb_build_object('producto', (select nombre from productos where id = t.id('b250')),
-    'producto_id', t.id('b250'), 'disponible', 10)) from v;
+  t.con_faltantes(jsonb_build_object('producto', (select nombre from productos where id = t.id('b250')),
+    'producto_id', t.id('b250'), 'disponible', 10))) from v;
 select t.error(t.q_editar(id, 300, t.items(1, 'L1'), null, (select id from clientes)), 'MONTO_MENOR_A_COBRADO') from v;
 select t.error(t.q_editar(id, 1000, t.items(1, 'L1'), 1001), 'COBRADO_INVALIDO') from v;
 select t.sin_detail(t.q_editar(id, 1000, t.items(1, 'L1'), 1001)) from v;
