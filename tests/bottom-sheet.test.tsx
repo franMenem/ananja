@@ -203,3 +203,42 @@ describe("BottomSheet: scroll del fondo", () => {
     expect(document.documentElement.style.overflow).toBe("");
   });
 });
+
+describe("BottomSheet — foco al cerrar la de arriba", () => {
+  const dos = (arriba: boolean) => (
+    <>
+      <BottomSheet open ariaLabel="Abajo">
+        <button id="guardar">Guardar</button>
+      </BottomSheet>
+      <BottomSheet open={arriba} ariaLabel="Arriba">
+        <button id="entrar">Entrar</button>
+      </BottomSheet>
+    </>
+  );
+  const panelDeAbajo = () => document.querySelector('[aria-label="Abajo"] > [tabindex="-1"]');
+
+  it("si quien la abrió era body (un botón que se deshabilitó), el foco va a la hoja que queda", () => {
+    render(dos(false));
+    (document.activeElement as HTMLElement).blur();
+    render(dos(true));
+    render(dos(false));
+    expect(document.activeElement).toBe(panelDeAbajo());
+  });
+
+  it("si quien la abrió no puede tomar el foco, también", () => {
+    render(dos(false));
+    act(() => $("guardar").focus());
+    render(dos(true));
+    $("guardar").setAttribute("disabled", "");
+    render(dos(false));
+    expect(document.activeElement).toBe(panelDeAbajo());
+  });
+
+  it("si puede tomarlo, vuelve a quien la abrió", () => {
+    render(dos(false));
+    act(() => $("guardar").focus());
+    render(dos(true));
+    render(dos(false));
+    expect(document.activeElement).toBe($("guardar"));
+  });
+});

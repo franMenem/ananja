@@ -34,7 +34,7 @@ const FOCUSABLES =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Hojas abiertas, en orden de apertura: solo la última atiende teclado. */
-const pila: symbol[] = [];
+const pila: { panel: HTMLDivElement | null }[] = [];
 
 /**
  * Hoja inferior — el patrón de modal del rediseño (design/handoff README § Modales):
@@ -46,7 +46,8 @@ const pila: symbol[] = [];
  * design/handoff README § Radios, bordes y sombras.
  *
  * Mientras está abierta: el foco entra a la hoja y Tab queda adentro; Escape
- * pide cerrar (salvo `bloqueada`); al cerrar el foco vuelve a quien la abrió.
+ * pide cerrar (salvo `bloqueada`); al cerrar el foco vuelve a quien la abrió (o
+ * a la hoja que quede arriba, si quien la abrió no puede tomarlo).
  *
  * Scroll del fondo: bloqueado con `overflow: hidden` en `<html>` y `<body>`
  * mientras haya alguna hoja abierta (`lib/bloqueo-scroll.ts`, con contador y
@@ -95,8 +96,8 @@ function HojaAbierta({
   });
 
   useEffect(() => {
-    const id = Symbol("hoja");
-    pila.push(id);
+    const hoja = { panel: panel.current };
+    pila.push(hoja);
     const soltarScroll = bloqueoScroll.bloquear();
 
     // Si el contenido no tomó el foco (autoFocus), entra al panel mismo, no a
@@ -109,7 +110,7 @@ function HojaAbierta({
     }
 
     function onKey(e: KeyboardEvent) {
-      if (pila[pila.length - 1] !== id) return;
+      if (pila[pila.length - 1] !== hoja) return;
       if (e.key === "Escape") {
         e.preventDefault();
         if (!ultimo.current.bloqueada) ultimo.current.onClose?.();
@@ -139,12 +140,15 @@ function HojaAbierta({
 
     return () => {
       document.removeEventListener("keydown", onKey);
-      const i = pila.indexOf(id);
+      const i = pila.indexOf(hoja);
       if (i >= 0) pila.splice(i, 1);
       soltarScroll();
       if (disparador instanceof HTMLElement && disparador.isConnected) {
         disparador.focus({ preventScroll: true });
       }
+      // Quien la abrió ya no toma el foco (un botón deshabilitado deja
+      // `body`): con otra hoja abajo, el foco va a esa.
+      if (document.activeElement === document.body) pila[pila.length - 1]?.panel?.focus({ preventScroll: true });
     };
   }, [disparador]);
 
